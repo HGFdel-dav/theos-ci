@@ -98,6 +98,12 @@ def main(argv=None):
             fitted = 'transform = CGAffineTransformMake(fitted.a, fitted.b, fitted.c, fitted.d, fitted.tx, fitted.ty);'
             assert effects.count(fitted) == 1
             variants['visual-edge-overflow'] = (pet, effects.replace(fitted, '(void)fitted;'))
+            clock = 'MSMusicAnimationElapsed(&_rhythmAnimation)'
+            assert effects.count(clock) == 1
+            variants['music-artwork-uses-song-position'] = (pet, effects.replace(clock, 'self.musicPosition'))
+            cycle = '([_role isEqualToString:@"music"] && _library.roles[@"music"].count > 1)'
+            assert effects.count(cycle) == 1
+            variants['music-repeats-one-clip-forever'] = (pet, effects.replace(cycle, 'NO'))
             for name, (pet_source, effects_source) in variants.items():
                 (work / 'pet_atlas_excerpt.inc').write_text(excerpt(pet_source))
                 (work / 'MiniSightPetEffects.m').write_text(effects_source)
@@ -107,8 +113,8 @@ def main(argv=None):
                     print(result.stdout, end='')
                     if result.returncode:
                         raise RuntimeError('baseline runtime failed: ' + result.stderr)
-                    if result.stdout.count('NATIVE PASS: ') != 21:
-                        raise RuntimeError('missing original 11 / atlas 6 / in-place-land 1 / daily-action 1 / measured-input 1 native groups plus summary')
+                    if result.stdout.count('NATIVE PASS: ') != 22:
+                        raise RuntimeError('missing original 11 / atlas 6 / in-place-land 1 / daily-action 1 / measured-input 1 / independent-artwork-clock 1 native groups plus summary')
                 elif result.returncode != 1 or 'FAIL:' not in result.stderr:
                     raise RuntimeError(name + ' did not fail by a runtime assertion: ' + result.stderr)
                 else:

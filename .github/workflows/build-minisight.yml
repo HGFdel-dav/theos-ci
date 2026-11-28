@@ -31,7 +31,7 @@ jobs:
         working-directory: debs/MiniSight
         run: |
           set -euo pipefail
-          test "$(sed -n 's/^Version: //p' control)" = "0.8.59"
+          test "$(sed -n 's/^Version: //p' control)" = "0.8.60"
           python3 ../MiniSightRhythmService/scripts/check_manifest.py
           make -f ../MiniSightRhythmService/build/Pair.mk source-check
           make -f ../MiniSightRhythmService/build/Pair.mk live-check
@@ -41,6 +41,11 @@ jobs:
           python3 tools/check_repairs_20261107.py
           python3 scripts/test_minisight_pet_paths_20261122.py --mutations
           python3 scripts/test_minisight_daily_actions_20261125.py
+          python3 scripts/test_companion_actions_20261128.py
+          python3 scripts/test_music_animation_clock_20261128.py
+          python3 scripts/test_music_source_authority_20261128.py
+          python3 scripts/test_music_diagnostics_20261128.py
+          python3 scripts/test_minisight_effects_runtime_20261116.py --require-native
           python3 scripts/test_minisight_resource_fallback_20261125.py --require-native
           python3 scripts/test_minisight_rhythm_20261125.py
           python3 scripts/test_pet_keyboard_20261127.py

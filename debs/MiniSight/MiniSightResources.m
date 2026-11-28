@@ -1,6 +1,7 @@
 #import "MiniSightResources.h"
 #import "MiniSightBridgeIO.h"
 #import "MiniSightShownReadback.h"
+#import "MiniSightCompanionActions.h"
 #import <ImageIO/ImageIO.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <math.h>
@@ -9,6 +10,9 @@
 static NSString *MSResourceContainer;
 static NSString *MSAtlasIdentity;
 static UIImage *MSAtlas;
++ (NSString *)companionActionManifestWithContainer:(NSString *)container metadata:(NSDictionary *)metadata {
+    return MSCompanionManifest(container, metadata, NO);
+}
 + (NSDictionary<NSString *, NSString *> *)runtimeFields {
     static NSDictionary *fields; static dispatch_once_t once;
     dispatch_once(&once, ^{ fields = @{
@@ -291,6 +295,10 @@ static UIImage *MSLoadDefaultAtlas(NSString *container) {
             if (parts.count == 3 && [parts[0] isEqualToString:@"actionpacks"] &&
                 [[NSUUID alloc] initWithUUIDString:parts[1]] && [parts[2] isEqualToString:@"actions.json"]) {
                 snapshot[@"_minisightActionManifest"] = [[container stringByAppendingPathComponent:@"Documents/MiniSight"] stringByAppendingPathComponent:action];
+            }
+            if (!usingDefault && atlas && !action) {
+                NSString *companion=MSCompanionManifest(container,petMeta,NO);
+                if(companion.length) snapshot[@"_minisightActionManifest"]=companion;
             }
             dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(container, snapshot.copy, [snapshot[@"_minisightShown"] boolValue], atlas); });
         }
