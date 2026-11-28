@@ -23,6 +23,7 @@ typedef NS_ENUM(unsigned, PXWMGeometryGate) {
     PXWMDiagnosticGate diagnosticIncidentGate;
 }
 @property(nonatomic, weak) id bridge;
+@property(nonatomic, strong) dispatch_source_t exitSource;
 @property(nonatomic, weak) UIView *canvas;
 @property(nonatomic, weak) UIView *card;
 @property(nonatomic, copy) NSString *bundle;
@@ -304,6 +305,9 @@ static BOOL PXWMBindingIsActive(PXWMContext *context) {
            !objc_getAssociatedObject(bridge, PXWMOpenTicketKey) &&
            PXWMNativeBindingActive(&context->native, context->native.serial);
 }
+
+#include "PXWindowExitWatch.inc"
+#include "PXUserQuitObserve.inc"
 
 /* The host UIWindow covers the display; native resizing changes its inner
  * PXHostCard, not the display-filling window or the hosted content transform. */
@@ -1683,6 +1687,11 @@ static void PXWMBottomHeld(id self, SEL command, id gesture) {
 static PXWMContext *PXWMDetachBinding(id bridge) {
     PXWMContext *context = objc_getAssociatedObject(bridge, PXWMContextKey);
     if (context) {
+        if (context.exitSource) {
+            dispatch_source_cancel(context.exitSource);
+            context.exitSource = nil;
+            PXWMLog(context, @"exit_watch_detached", @{});
+        }
         PXWMNativeClose(&context->native);
         context.generation++;
         context.pendingGesture = nil; context.savePending = NO;
@@ -1749,6 +1758,7 @@ static void PXWMOpen(id self,SEL command,id bundle,id canvas,id overlay,void (^c
             if (PXWMNativeReturned(&ticket->native, current, matches, returnedNormally)) {
                 objc_setAssociatedObject(self, PXWMContextKey, ticket, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 [PXWMContexts addObject:ticket];
+                PXWMArmExit(ticket, 0);
                 PXWindowInputDiagnosticsBind(self,ticket.canvas,ticket.bundle,ticket->native.serial,ticket.openedAt);
                 /* Remember the card while canvas and bundle still match exactly. */
                 if (!ticket.card) ticket.card = PXWMFindCard(ticket.canvas);
@@ -1945,6 +1955,7 @@ BOOL PXWindowMemoryInstall(Class panel,Class bridge,Class hostController) {
         !PXCloneClassInstanceMethodMatches(bridge,close,@encode(void),@[]) ||
         !PXCloneClassInstanceMethodMatches(hostController,controllerLayout,@encode(void),@[])) return NO;
     if (!PXWMContexts) PXWMContexts = [NSHashTable weakObjectsHashTable];
+    PXUQInstall();
     (void)PXWindowInputDiagnosticsInstall(bridge); // Optional observer never gates original startup.
 #define PXWM_HOOK(klass,selector,replacement,target,type) \
     do { if (!(target)) { IMP saved = NULL; \
@@ -2007,6 +2018,7 @@ BOOL PXWindowMemoryInstall(Class panel,Class bridge,Class hostController) {
     BOOL ready = PXWMOriginalOpen && PXWMOriginalMove && PXWMOriginalResize && PXWMOriginalLayout &&
                  PXWMOriginalClose && PXWMOriginalControllerLayout;
     [store diagnostic:@"hook_status" details:@{@"ready":@(ready),
+        @"quitObserveReady":@(PXUQQuitOriginal != NULL), @"killScopeReady":@(PXUQKillOriginal != NULL),
         @"cardFrameReady":@(PXWMOriginalCardSetFrame != NULL),
         @"cardInitReady":@(PXWMOriginalCardInit != NULL),
         @"dockExpansionReady":@(PXWMOriginalRestoreDockTapped != NULL),

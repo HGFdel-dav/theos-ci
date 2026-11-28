@@ -51,6 +51,7 @@ class WindowMemoryContextPropertySyntax(unittest.TestCase):
 typedef signed char BOOL;
 typedef unsigned long NSUInteger;
 typedef double CFTimeInterval;
+typedef id dispatch_source_t; /* ARC-managed object in the Apple dispatch SDK. */
 __attribute__((objc_root_class))
 @interface NSObject
 @end
