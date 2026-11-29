@@ -46,7 +46,7 @@ class WindowContinuity(unittest.TestCase):
         self.assertIn('current.generation!=generation',s)
         self.assertIn('current.continuityScheduleGeneration==generation',s)
         self.assertIn('PXWMProbeContentGeometry(context,3)',s)
-        probe=s.split('static void PXWMProbeContentGeometry(PXWMContext *context, unsigned stage) {',1)[1].split('/* Sample a live window',1)[0]
+        probe=s.split('static void PXWMProbeContentGeometry(PXWMContext *context, unsigned stage) {',1)[1].split('\n}\n',1)[0]
         for field in ['@"probeSchema":@3','@"measured"','@"cardX"','@"shownX"','@"positionMismatch"','@"ta"','@"tb"','@"tc"','@"td"','@"tx"','@"ty"','@"canvasMatch"']:
             self.assertIn(field,probe)
         for forbidden in ['PXWMQueueContentSync(','.frame =','.transform =','PXWMOriginalLayout(']:

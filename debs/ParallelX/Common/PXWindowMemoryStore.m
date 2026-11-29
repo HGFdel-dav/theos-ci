@@ -35,10 +35,12 @@ static BOOL PXWMBundle(NSString *bundle) {
             [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_"].invertedSet].location == NSNotFound;
 }
 
+#if !defined(PXWM_STORE_SETTINGS_ONLY)
 static NSArray *PXWMPackGeometry(PXWMGeometry g) {
     return @[@(g.frame.x), @(g.frame.y), @(g.frame.width), @(g.frame.height),
              @(g.reference.x), @(g.reference.y), @(g.reference.width), @(g.reference.height)];
 }
+#endif
 
 static BOOL PXWMUnpackGeometry(id object, PXWMGeometry *out) {
     if (![object isKindOfClass:NSArray.class] || [object count] != 8 || !out) return NO;
@@ -53,6 +55,7 @@ static BOOL PXWMUnpackGeometry(id object, PXWMGeometry *out) {
     return YES;
 }
 
+#if !defined(PXWM_STORE_SETTINGS_ONLY)
 BOOL PXWindowMemoryGeometry(NSDictionary *snapshot, NSString *bundle,
                             unsigned orientation, PXWMGeometry *out) {
     if (orientation > 3 || !PXWMBundle(bundle) || ![snapshot isKindOfClass:NSDictionary.class] ||
@@ -63,6 +66,7 @@ BOOL PXWindowMemoryGeometry(NSDictionary *snapshot, NSString *bundle,
     if (![frames isKindOfClass:NSDictionary.class]) return NO;
     return PXWMUnpackGeometry(frames[[@(orientation) stringValue]], out);
 }
+#endif
 
 static BOOL PXWMUInt(id value) {
     return [value isKindOfClass:NSNumber.class] && isfinite([value doubleValue]) &&
@@ -99,7 +103,9 @@ static BOOL PXWMValidState(id value) {
     dispatch_queue_t _worker;
     NSLock *_memoryLock;
     NSDictionary *_snapshot;
+#if !defined(PXWM_STORE_RUNTIME_ONLY)
     NSString *_errorText;
+#endif
     NSString *_root;
     NSString *_parent;
     struct stat _directoryIdentity;
@@ -133,7 +139,9 @@ static BOOL PXWMValidState(id value) {
     _worker = dispatch_queue_create("com.niubiprass.parallelxclone.window-memory", DISPATCH_QUEUE_SERIAL);
     _memoryLock = [NSLock new];
     _snapshot = PXWMDefaults();
+#if !defined(PXWM_STORE_RUNTIME_ONLY)
     _errorText = @"";
+#endif
     _directory = -1;
     _notifyToken = -1;
     __weak typeof(self) weakSelf = self;
@@ -165,9 +173,11 @@ static BOOL PXWMValidState(id value) {
 - (BOOL)isLoaded {
     [_memoryLock lock]; BOOL loaded = _loaded; [_memoryLock unlock]; return loaded;
 }
+#if !defined(PXWM_STORE_RUNTIME_ONLY)
 - (NSString *)errorText {
     [_memoryLock lock]; NSString *message = _errorText; [_memoryLock unlock]; return message;
 }
+#endif
 - (void)receiveDiagnosticStatus:(uint64_t)value {
     [_memoryLock lock];
     BOOL localFailure=(_diagnosticStatus&255)>PXWMDiagnosticVerified &&
@@ -180,6 +190,7 @@ static BOOL PXWMValidState(id value) {
         [NSNotificationCenter.defaultCenter postNotificationName:PXWindowDiagnosticStatusNotification object:self];
     });
 }
+#if !defined(PXWM_STORE_RUNTIME_ONLY)
 - (uint64_t)diagnosticStatus {
     uint64_t value=0,local=0;
     [_memoryLock lock]; local=_diagnosticStatus; [_memoryLock unlock];
@@ -203,6 +214,7 @@ static BOOL PXWMValidState(id value) {
     NSString *reason=current<reasons.count ? reasons[current] : @"未知故障";
     return [NSString stringWithFormat:@"诊断未完整保存：%@（错误 %u）。窗口记忆本身不受此状态控制。",reason,code];
 }
+#endif
 - (void)reportDiagnosticState:(PXWMDiagnosticIOState)state error:(NSError *)error {
     CFAbsoluteTime now=CFAbsoluteTimeGetCurrent();
     if (state!=PXWMDiagnosticVerified) {
@@ -246,7 +258,9 @@ static BOOL PXWMValidState(id value) {
     [_memoryLock lock];
     if (snapshot) { _snapshot = snapshot; _loaded = YES; }
     if (error) _loaded = NO;
+#if !defined(PXWM_STORE_RUNTIME_ONLY)
     _errorText = error.localizedDescription ?: @"";
+#endif
     [_memoryLock unlock];
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSNotificationCenter.defaultCenter postNotificationName:PXWindowMemoryDidLoadNotification object:self];
@@ -369,7 +383,7 @@ static BOOL PXWMValidState(id value) {
             if ([key isKindOfClass:NSString.class] && key.length<=64 &&
                 [values[key] isKindOfClass:NSNumber.class] && isfinite([values[key] doubleValue])) safe[key]=values[key];
         }
-        NSDictionary *entry=@{@"time":@(observed),@"build":@"clone0.121",@"pid":@(getpid()),
+        NSDictionary *entry=@{@"time":@(observed),@"build":@"clone0.122",@"pid":@(getpid()),
             @"session":self->_diagnosticSession,@"sequence":@(++self->_diagnosticSequence),
             @"event":name.length && name.length<=96 ? name : @"invalid_event",@"state":safe};
         NSError *error=nil;
@@ -421,17 +435,30 @@ static BOOL PXWMValidState(id value) {
      geometry:(PXWMGeometry)geometry epoch:(uint64_t)epoch enabled:(BOOL)enabled
    completion:(void (^)(BOOL))completion {
     NSString *action = [operation copy];
+#if defined(PXWM_STORE_SETTINGS_ONLY)
+    (void)bundle; (void)geometry; (void)epoch;
+#else
     NSString *identifier = [bundle copy];
+#endif
+#if defined(PXWM_STORE_RUNTIME_ONLY)
+    (void)enabled; (void)completion;
+#else
     void (^done)(BOOL) = [completion copy];
+#endif
     dispatch_async(_worker, ^{
         NSError *error = nil;
         int lock = [self lockDocument:&error];
         NSDictionary *current = lock >= 0 ? [self readState:&error] : nil;
         NSMutableDictionary *next = [current mutableCopy];
-        BOOL stale = NO, changed = NO, noRememberedSize = NO;
+        BOOL stale = NO, changed = NO;
+#if !defined(PXWM_STORE_SETTINGS_ONLY)
+        BOOL noRememberedSize = NO;
         BOOL positionOnly = [action isEqual:@"position"];
+        BOOL geometrySave = [action isEqual:@"save"] || positionOnly;
+#endif
         if (next) {
-            if ([action isEqual:@"save"] || positionOnly) {
+#if !defined(PXWM_STORE_SETTINGS_ONLY)
+            if (geometrySave) {
                 stale = !PXWMMaySave([current[@"enabled"] boolValue], epoch,
                                     [current[@"epoch"] unsignedLongLongValue], YES, YES, YES);
                 if (!stale) {
@@ -458,7 +485,13 @@ static BOOL PXWMValidState(id value) {
                         }
                     }
                 }
-            } else if ([action isEqual:@"clear"]) {
+            }
+#endif
+#if !defined(PXWM_STORE_RUNTIME_ONLY)
+#if !defined(PXWM_STORE_SETTINGS_ONLY)
+            else
+#endif
+            if ([action isEqual:@"clear"]) {
                 next[@"apps"] = @{};
                 next[@"epoch"] = @([current[@"epoch"] unsignedLongLongValue] + 1); changed = YES;
             } else if ([action isEqual:@"enable"]) {
@@ -467,6 +500,7 @@ static BOOL PXWMValidState(id value) {
             } else if ([action isEqual:@"diagnostics"]) {
                 next[@"diagnostics"] = @(enabled); changed = YES;
             }
+#endif
             if (changed) next[@"revision"] = @([current[@"revision"] unsignedLongLongValue] + 1);
         }
         BOOL ok = next && !error && (stale || !changed ||
@@ -478,6 +512,12 @@ static BOOL PXWMValidState(id value) {
         if (lock >= 0) { flock(lock, LOCK_UN); close(lock); }
         if (!ok && !error) error = PXWMError(6, @"窗口记忆操作未完成");
         [self publish:ok ? confirmed : nil error:error];
+#if defined(PXWM_STORE_SETTINGS_ONLY)
+        [self diagnostic:[NSString stringWithFormat:@"%@_%@", action, ok ? @"verified" : @"failed"]
+                  details:@{ @"orientation": @(orientation), @"revision": confirmed[@"revision"] ?: @0,
+                             @"appHash": @0, @"errno": @(error.code), @"changed": @(changed),
+                             @"positionOnly": @NO, @"hasReadback": @NO, @"savedW": @0, @"savedH": @0 }];
+#else
         PXWMGeometry readback = {0};
         BOOL hasReadback = PXWindowMemoryGeometry(confirmed, identifier, orientation, &readback);
         [self diagnostic:stale ? @"save_discarded_after_reset" :
@@ -488,13 +528,17 @@ static BOOL PXWMValidState(id value) {
                              @"errno": @(error.code), @"changed": @(changed), @"positionOnly": @(positionOnly),
                              @"hasReadback": @(hasReadback), @"savedW": @(readback.frame.width),
                              @"savedH": @(readback.frame.height) }];
+#endif
         if (ok && changed) {
             int notified = notify_post(PXWindowMemoryNotification.UTF8String);
             [self diagnostic:@"settings_notification" details:@{@"result":@(notified)}];
         }
+#if !defined(PXWM_STORE_RUNTIME_ONLY)
         if (done) dispatch_async(dispatch_get_main_queue(), ^{ done(ok); });
+#endif
     });
 }
+#if !defined(PXWM_STORE_SETTINGS_ONLY)
 - (void)saveGeometry:(PXWMGeometry)geometry bundle:(NSString *)bundle
         orientation:(unsigned)orientation observedEpoch:(uint64_t)epoch {
     if (!PXWMBundle(bundle) || orientation > 3 || !PXWMValidGeometry(geometry)) {
@@ -509,6 +553,8 @@ static BOOL PXWMValidState(id value) {
     }
     [self change:@"position" bundle:bundle orientation:orientation geometry:geometry epoch:epoch enabled:YES completion:nil];
 }
+#endif
+#if !defined(PXWM_STORE_RUNTIME_ONLY)
 - (void)setMemoryEnabled:(BOOL)enabled completion:(void (^)(BOOL))completion {
     [self change:@"enable" bundle:@"" orientation:0 geometry:(PXWMGeometry){0} epoch:0 enabled:enabled completion:completion];
 }
@@ -518,4 +564,5 @@ static BOOL PXWMValidState(id value) {
 - (void)clearMemoryWithCompletion:(void (^)(BOOL))completion {
     [self change:@"clear" bundle:@"" orientation:0 geometry:(PXWMGeometry){0} epoch:0 enabled:NO completion:completion];
 }
+#endif
 @end

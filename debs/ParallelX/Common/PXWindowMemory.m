@@ -39,6 +39,9 @@ __attribute__((objc_direct_members))
 /* A rebind of a parked card is not a request to expand it. */
 @property(nonatomic) BOOL deferredDockFrame;
 @property(nonatomic, copy) NSString *probeSignature;
+@property(nonatomic, strong) dispatch_source_t diagnosticProbeTimer;
+@property(nonatomic) BOOL diagnosticProbeEligible;
+@property(nonatomic) NSUInteger diagnosticProbeNext;
 @property(nonatomic) CFTimeInterval diagnosticProbeTime;
 @property(nonatomic) unsigned diagnosticProbeFlags;
 @property(nonatomic) BOOL diagnosticProbeKnown;
@@ -76,6 +79,9 @@ __attribute__((objc_direct_members))
 @property(nonatomic) CFTimeInterval openedAt;
 @end
 @implementation PXWMContext
+- (void)dealloc {
+    if (_diagnosticProbeTimer) dispatch_source_cancel(_diagnosticProbeTimer);
+}
 @end
 
 @interface PXWMGesture : NSObject
@@ -925,18 +931,48 @@ static void PXWMProbeContentGeometry(PXWMContext *context, unsigned stage) {
               @"diagIncident":@(measured && (positionMismatch || scaleMismatch || canvasMismatch))});
 }
 
-/* Sample a live window at 1s (first 30s) then 5s (about 8 minutes). Only state
- * changes are written, so a healthy window stays silent. */
-static void PXWMScheduleProbe(PXWMContext *context, NSUInteger tick) {
-    if (!context) return;
-    __weak PXWMContext *weakContext = context;
+static void PXWMStopProbe(PXWMContext *context) {
+    dispatch_source_t timer = context.diagnosticProbeTimer;
+    if (!timer) return;
+    context.diagnosticProbeTimer = nil;
+    dispatch_source_cancel(timer);
+}
+
+static void PXWMArmProbe(dispatch_source_t timer, NSUInteger tick) {
     int64_t delay = tick < 30 ? NSEC_PER_SEC : 5 * NSEC_PER_SEC;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay), dispatch_get_main_queue(), ^{
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, delay),
+                              DISPATCH_TIME_FOREVER, 100 * NSEC_PER_MSEC);
+}
+
+/* Diagnostics only. Keep the old 30 fast and 101 slow samples when enabled. */
+static void PXWMUpdateProbe(PXWMContext *context, BOOL enabled) {
+    if (!context.diagnosticProbeEligible) return;
+    if (!enabled || !PXWMBindingIsActive(context)) {
+        PXWMStopProbe(context);
+        return;
+    }
+    if (context.diagnosticProbeTimer || context.diagnosticProbeNext > 130) return;
+    dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
+                                                      dispatch_get_main_queue());
+    if (!timer) return;
+    context.diagnosticProbeTimer = timer;
+    __weak PXWMContext *weakContext = context;
+    __weak dispatch_source_t weakTimer = timer;
+    dispatch_source_set_event_handler(timer, ^{
         PXWMContext *current = weakContext;
-        if (!current || !PXWMBindingIsActive(current)) return;
+        dispatch_source_t firingTimer = weakTimer;
+        if (!current || !firingTimer || current.diagnosticProbeTimer != firingTimer) return;
+        if (!PXWMBindingIsActive(current) || ![PXWindowMemoryStore.shared.snapshot[@"diagnostics"] boolValue]) {
+            PXWMStopProbe(current);
+            return;
+        }
         PXWMProbeContentGeometry(current, 4);
-        if (tick < 130) PXWMScheduleProbe(current, tick + 1);
+        if (current.diagnosticProbeTimer != firingTimer) return;
+        if (++current.diagnosticProbeNext <= 130) PXWMArmProbe(firingTimer, current.diagnosticProbeNext);
+        else PXWMStopProbe(current);
     });
+    PXWMArmProbe(timer, context.diagnosticProbeNext);
+    dispatch_activate(timer);
 }
 
 /* The vendor gives the card its default frame here, before any window exists.
@@ -1459,9 +1495,9 @@ static void PXWMSettleSave(PXWMGesture *stamp, NSUInteger attempt) {
         });
         return; // keep savePending set so a late restore cannot overwrite the user
     }
+    context.savePending = NO; context.pendingGesture = nil;
     if (!normal) {
         context.continuityActive=NO; context.continuityMove=NO;
-        context.savePending = NO;
         PXWMLog(context, @"save_skipped_non_normal_or_reset", @{ @"gate":@(context.geometryGate), @"samples":@(stamp.samples) });
         return;
     }
@@ -1472,7 +1508,6 @@ static void PXWMSettleSave(PXWMGesture *stamp, NSUInteger attempt) {
     stamp.orientation = orientation;
     if (!orientationResolved) {
         context.continuityActive=NO; context.continuityMove=NO;
-        context.savePending = NO;
         PXWMLog(context, @"save_skipped_direction_change", @{ @"known":@(orientationKnown), @"started":@(orientation), @"current":@(key) });
         return;
     }
@@ -1481,12 +1516,10 @@ static void PXWMSettleSave(PXWMGesture *stamp, NSUInteger attempt) {
         !PXWMMayCommitGesture(stamp.orientationKnown, stamp.orientation, key,
                               stamp.generation, context.generation)) {
         context.continuityActive=NO; context.continuityMove=NO;
-        context.savePending = NO;
         PXWMLog(context, @"save_skipped_direction_change", @{ @"known":@(stamp.orientationKnown),
                    @"started":@(stamp.orientation), @"current":@(key), @"samples":@(stamp.samples) });
         return;
     }
-    context.savePending = NO;
     NSDictionary *snapshot = PXWindowMemoryStore.shared.snapshot;
     if (!PXWMMaySave([snapshot[@"enabled"] boolValue], stamp.epoch,
                     [snapshot[@"epoch"] unsignedLongLongValue], !animation, normal, YES)) {
@@ -1695,6 +1728,7 @@ static void PXWMBottomHeld(id self, SEL command, id gesture) {
 static PXWMContext *PXWMDetachBinding(id bridge) {
     PXWMContext *context = objc_getAssociatedObject(bridge, PXWMContextKey);
     if (context) {
+        PXWMStopProbe(context);
         if (context.exitSource) {
             dispatch_source_cancel(context.exitSource);
             context.exitSource = nil;
@@ -1834,8 +1868,9 @@ static void PXWMOpen(id self,SEL command,id bundle,id canvas,id overlay,void (^c
                      * animation later lands on the native default, put the
                      * remembered frame back once, without animation. */
                     PXWMScheduleInitialSettle(ticket);
+                    ticket.diagnosticProbeEligible = YES;
                     PXWMProbeContentGeometry(ticket, 0);
-                    PXWMScheduleProbe(ticket, 0);
+                    PXWMUpdateProbe(ticket, [bindSnapshot[@"diagnostics"] boolValue]);
                 }
                 PXWMLog(ticket, @"native_window_bound", @{});
             } else {
@@ -2016,9 +2051,12 @@ BOOL PXWindowMemoryInstall(Class panel,Class bridge,Class hostController) {
               queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             (void)note;
             (void)PXUQInstall();
+            NSDictionary *snapshot = store.snapshot;
             [store diagnostic:@"runtime_snapshot_received" details:@{@"loaded":@(store.isLoaded),
-                       @"revision":store.snapshot[@"revision"] ?: @0}];
+                       @"revision":snapshot[@"revision"] ?: @0}];
+            BOOL diagnostics = [snapshot[@"diagnostics"] boolValue];
             for (PXWMContext *context in PXWMContexts.allObjects) {
+                PXWMUpdateProbe(context, diagnostics);
                 PXWMTryRestore(context);
                 if (context && !context.resolved) PXWMScheduleRestore(context);
             }
@@ -2056,7 +2094,10 @@ static void PXWMScheduleRestore(PXWMContext *context) {
         context.restoreRetryLoggedGate = context.geometryGate;
         PXWMLog(context, @"restore_retry_scheduled", @{@"attempt":@(attempt),@"gate":@(context.geometryGate)});
     }
+    __weak PXWMContext *weakContext = context;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),dispatch_get_main_queue(), ^{
+        PXWMContext *context = weakContext;
+        if (!context) return;
         context.restoreRetryScheduled = NO;
         if (!PXWMBindingIsActive(context) || context.generation != generation ||
             context.interacting || context.savePending || context.resolved) return;

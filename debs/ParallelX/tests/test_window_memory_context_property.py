@@ -52,6 +52,7 @@ typedef signed char BOOL;
 typedef unsigned long NSUInteger;
 typedef double CFTimeInterval;
 typedef id dispatch_source_t; /* ARC-managed object in the Apple dispatch SDK. */
+extern void dispatch_source_cancel(dispatch_source_t source);
 __attribute__((objc_root_class))
 @interface NSObject
 @end
