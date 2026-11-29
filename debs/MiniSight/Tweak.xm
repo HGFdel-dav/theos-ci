@@ -38,6 +38,7 @@
 #import "MiniSightBlip.h"
 #import "MiniSightMusicMonitor.h"
 #import "MiniSightRhythmClient.h"
+#import "MSPetSongSampleRelay.h"
 #import "MiniSightMusicPresentationPolicy.h"
 #import <Photos/Photos.h>
 #import <notify.h>
@@ -742,7 +743,7 @@ static NSString *const kMiniSightCenterY   = @"MiniSightCenterY";
 static NSString *const kMiniSightText      = @"Minis 操作中";
 // 版本号：与 DEBIAN/control 的 Version 同步。诊断日志会打印它，
 // 便于装机后确认跑的是哪一版（strings MiniSight.dylib | grep 也能看到）。
-static NSString *const kMiniSightVersion   = @"0.8.60";
+static NSString *const kMiniSightVersion   = @"0.8.61";
 
 #pragma mark - 全局状态
 
@@ -899,19 +900,19 @@ static NSTimeInterval MiniSightSnapshotMotionPosition(NSDictionary *snapshot) {
     double age = NSDate.date.timeIntervalSince1970 - [stamp doubleValue];
     return fmax(0., [pos doubleValue]) + fmin(5., fmax(0., age));
 }
-static double MiniSightSnapshotMeasuredPosition(NSDictionary *snapshot) {
+typedef struct { double position, rate, sampleWall; } MiniSightProgressSample;
+static MiniSightProgressSample MiniSightSnapshotMeasuredSample(NSDictionary *snapshot) {
+    MiniSightProgressSample missing = {NAN,NAN,NAN};
     id valid = snapshot[@"progressAvailable"], rate = snapshot[@"motionRate"];
-    id position = snapshot[@"motionTime"], stamp = snapshot[@"time"];
-    if (![valid isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)valid) != CFBooleanGetTypeID() || ![valid boolValue]) return NAN;
+    id position = snapshot[@"progressPosition"], stamp = snapshot[@"progressSampleTime"];
+    if (![valid isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)valid) != CFBooleanGetTypeID() || ![valid boolValue]) return missing;
     for (id value in @[rate ?: NSNull.null, position ?: NSNull.null, stamp ?: NSNull.null])
-        if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID() || !isfinite([value doubleValue])) return NAN;
-    // The receiver's seek comparator assumes normal playback rate. Other rates
-    // keep beat input enabled but do not manufacture normal-rate seek evidence.
+        if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID() || !isfinite([value doubleValue])) return missing;
     double age = NSDate.date.timeIntervalSince1970 - [stamp doubleValue];
-    double value = [position doubleValue];
-    if ([rate doubleValue] != 1. || age < -1. || age > 5. || value < 0. || value > 3600.) return NAN;
-    value += fmax(0., age);
-    return value <= 3600. ? value : NAN;
+    double value = [position doubleValue], speed = [rate doubleValue];
+    if ([stamp doubleValue] <= 0. || age < 0. || age > 6. || value < 0. || value > 3600. || speed <= 0. || speed > 4.) return missing;
+    // NO wall-time interpolation here. The sampling date is immutable evidence.
+    return (MiniSightProgressSample){value,speed,[stamp doubleValue]};
 }
 static NSUInteger MiniSightSnapshotMusicToken(NSDictionary *snapshot) {
     // v1 legacy snapshots have only the lyric generation; new snapshots carry
@@ -933,8 +934,9 @@ static void MiniSightUpdateMusic(void) {
         gMiniSightPet.musicPlaying = [snapshot[@"playing"] boolValue] && [snapshot[@"motionEnabled"] boolValue];
         gMiniSightPet.lyricsSuppressed = gMiniSightBubbleShown || gMiniSightConfirming ||
             MiniSightChatPanel.existingPanel.isVisible || gMiniSightBurst;
-        MiniSightRhythmConfigurePetWithPosition(gMiniSightPet, gMiniSightPet.musicPlaying,
-                                   MiniSightSnapshotMusicToken(snapshot), MiniSightSnapshotMeasuredPosition(snapshot));
+        MiniSightProgressSample progress = MiniSightSnapshotMeasuredSample(snapshot);
+        MiniSightRhythmConfigurePetWithEvidence(gMiniSightPet, gMiniSightPet.musicPlaying,
+                                   MiniSightSnapshotMusicToken(snapshot), progress.position, progress.rate, progress.sampleWall);
     };
     if (!monitor.presentationHandler) monitor.presentationHandler = ^{ return MiniSightMusicPresentation(); };
     NSDictionary *presentation = MiniSightMusicPresentation();
@@ -945,8 +947,9 @@ static void MiniSightUpdateMusic(void) {
     gMiniSightPet.musicPosition = MiniSightSnapshotMotionPosition(snapshot);
     gMiniSightPet.musicPlaying = motion && allowed && [snapshot[@"playing"] boolValue];
     gMiniSightPet.lyricsSuppressed = gMiniSightBubbleShown || gMiniSightConfirming || MiniSightChatPanel.existingPanel.isVisible || gMiniSightBurst;
-    MiniSightRhythmConfigurePetWithPosition(gMiniSightPet, motion && allowed && [snapshot[@"playing"] boolValue],
-                               MiniSightSnapshotMusicToken(snapshot), MiniSightSnapshotMeasuredPosition(snapshot));
+    MiniSightProgressSample progress = MiniSightSnapshotMeasuredSample(snapshot);
+    MiniSightRhythmConfigurePetWithEvidence(gMiniSightPet, motion && allowed && [snapshot[@"playing"] boolValue],
+                               MiniSightSnapshotMusicToken(snapshot), progress.position, progress.rate, progress.sampleWall);
 }
 
 static BOOL MiniSightGravityEnabled(void) {
@@ -2949,6 +2952,17 @@ static void MiniSightDarwinCallback(CFNotificationCenterRef center,
                                     CFDictionaryRef userInfo) {
     NSString *note = (__bridge NSString *)name;
     if (note.length == 0) return;
+    if ([note isEqualToString:@"com.openminis.minisight.song.sample"]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSString *container = MiniSightAppContainer();
+            MSPSRelayServe(container,^BOOL {
+                BOOL known=NO;
+                return [container isEqual:MiniSightAppContainer()] &&
+                    [MiniSightMusicMonitor deviceIsUnlockedWithKnown:&known] && known;
+            });
+        });
+        return; // No launch/play action in this notification handler.
+    }
     if ([note isEqualToString:kMiniSightShow]) {
         dispatch_async(dispatch_get_main_queue(), ^{ MiniSightShow(); });
         return;
@@ -3104,6 +3118,9 @@ static void MiniSightBringMinisFront(void) {
         MSDiagEvent(@"name_wake", @"stop", @"ok", @{@"source": @"plugin", @"reason": @"feature_removed", @"active": @NO});
         // 立刻注册 Darwin 通知：回调里会懒加载 UI，不会漏掉启动早期的事件
         CFNotificationCenterRef center = CFNotificationCenterGetDarwinNotifyCenter();
+        CFNotificationCenterAddObserver(center, NULL, MiniSightDarwinCallback,
+            CFSTR("com.openminis.minisight.song.sample"), NULL,
+            CFNotificationSuspensionBehaviorDeliverImmediately);
         CFNotificationCenterAddObserver(center,
                                         (__bridge const void *)kMiniSightStarted,
                                         MiniSightDarwinCallback,

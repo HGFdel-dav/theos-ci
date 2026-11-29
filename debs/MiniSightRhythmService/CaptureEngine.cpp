@@ -5,6 +5,7 @@
 
 namespace MSHFServer {
 
+CaptureZeroStorage gCaptureZeroStorage{};
 CaptureEngineState gCapture{};
 
 namespace {
@@ -53,6 +54,7 @@ bool DescribeSource(Candidate *candidate, SourceDescription *description) {
                              kAudioUnitScope_Output, 0, &format,
                              &formatSize) != noErr ||
         formatSize != sizeof(format)) {
+        gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::FormatQueryRejected);
         return false;
     }
     const MSRhythmAdmission::Format admitted = {format.mFormatID,
@@ -64,7 +66,10 @@ bool DescribeSource(Candidate *candidate, SourceDescription *description) {
     static_assert(static_cast<unsigned>(CaptureLayout::NonInterleavedStereoFloat32) ==
         static_cast<unsigned>(MSRhythmAdmission::Layout::NonInterleavedStereoFloat32),
         "Admission and capture layouts must agree");
-    if (layout == CaptureLayout::Unsupported) return false;
+    if (layout == CaptureLayout::Unsupported) {
+        gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::FormatRejected);
+        return false;
+    }
 
     UInt32 maximumFrames = 0;
     UInt32 maximumFramesSize = sizeof(maximumFrames);
@@ -73,9 +78,11 @@ bool DescribeSource(Candidate *candidate, SourceDescription *description) {
                              kAudioUnitScope_Global, 0, &maximumFrames,
                              &maximumFramesSize) != noErr ||
         maximumFramesSize != sizeof(maximumFrames) || maximumFrames == 0) {
+        gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::QuantumRejected);
         return false;
     }
     if (maximumFrames > kMaximumQuantum) {
+        gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::QuantumRejected);
         return false;
     }
 
@@ -86,6 +93,7 @@ bool DescribeSource(Candidate *candidate, SourceDescription *description) {
     description->layout = layout;
     description->maximumFrames = maximumFrames;
     description->valid = true;
+    gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::SourceAdmitted);
     return true;
 }
 
@@ -547,7 +555,9 @@ SourceDrainHandle BeginTransition(const SourceDescription *description) {
 }
 
 bool RegisterCandidate(AudioUnit unit, bool initialized) {
+    gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::CandidateSeen);
     if (!IsEligibleUnit(unit)) {
+        gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::CandidateRejected);
         return false;
     }
     Candidate *candidate = FindCandidate(unit);
@@ -564,10 +574,12 @@ bool RegisterCandidate(AudioUnit unit, bool initialized) {
         }
     }
     if (!candidate) {
+        gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::CandidateRejected);
         ++gCapture.candidateSaturationCount;
         return false;
     }
 
+    gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::CandidateAdmitted);
     bool becameInitialized = initialized && !candidate->initialized;
     if (!becameInitialized) {
         return true;
@@ -695,6 +707,7 @@ void CaptureRenderedAudio(CaptureSource *source,
                           AudioUnitRenderActionFlags actionFlags,
                           UInt32 frames, const AudioBufferList *buffers) {
     if (!ValidateBuffers(source, frames, buffers)) {
+        gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::InvalidBuffer);
         gCapture.captureFaults.fetch_or(CaptureFaultInvalidBuffer,
                                 std::memory_order_release);
         gCapture.refreshRequested.store(true, std::memory_order_release);
@@ -709,6 +722,7 @@ void CaptureRenderedAudio(CaptureSource *source,
     uint64_t sampleRead = gCapture.sampleRead.load(std::memory_order_acquire);
     if (descriptorWrite - descriptorRead >= kDescriptorCapacity ||
         sampleWrite - sampleRead + frames > kRingCapacity) {
+        gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::RingFull);
         gCapture.captureFaults.fetch_or(CaptureFaultRingOverrun,
                                 std::memory_order_release);
         return;
@@ -733,6 +747,7 @@ void CaptureRenderedAudio(CaptureSource *source,
     descriptor.flags = silence ? QuantumFlagSilence : 0;
     gCapture.sampleWrite.store(sampleWrite + frames, std::memory_order_relaxed);
     gCapture.descriptorWrite.store(descriptorWrite + 1, std::memory_order_release);
+    gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::CopyAccepted);
 }
 
 /// Drains complete descriptors on the serial control queue and feeds the
@@ -790,17 +805,20 @@ void DrainAudioRing(uint64_t now) {
                     ResetRhythmState();
             }
             bool silence = (descriptor.flags & QuantumFlagSilence) != 0;
+            bool nonzero = false;
             for (uint32_t index = 0; index < descriptor.frameCount; ++index) {
                 float sample = AppendRollingSample(
                     silence ? 0.0f
                             : gCapture.sampleRing[(descriptor.sampleStart + index) %
                                           kRingCapacity]);
+                nonzero = nonzero || (std::isfinite(sample) && sample != 0.0f);
                 MSHFAudioActivity::Observation observation;
                 if (gAnalyzer.activityAccumulator.Append(sample, sampleRate,
                                                 &observation)) {
                     gAnalyzer.activityGate.Observe(observation);
                 }
             }
+            if (nonzero) gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::NonzeroPCM);
             received = true;
         }
         gCapture.sampleRead.store(descriptor.sampleStart + descriptor.frameCount,

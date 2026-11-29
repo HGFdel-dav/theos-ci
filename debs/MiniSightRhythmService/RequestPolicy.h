@@ -9,6 +9,7 @@ enum class Action : uint8_t {
     Reject = 0,
     Subscribe,
     Unsubscribe,
+    Health,
 };
 
 inline Action Classify(const MSHFPacketHeader &header,
@@ -28,6 +29,11 @@ inline Action Classify(const MSHFPacketHeader &header,
         header.payloadLength == 0 && serverInstanceID != 0 &&
         header.serverInstanceID == serverInstanceID) {
         return Action::Unsubscribe;
+    }
+    if (header.type == MSHFMessageTypeHealthRequest &&
+        header.payloadLength == 0 && serverInstanceID != 0 &&
+        header.serverInstanceID == serverInstanceID) {
+        return Action::Health;
     }
     return Action::Reject;
 }

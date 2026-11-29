@@ -33,7 +33,7 @@ plugin=s.parent/'MiniSight'
 if plugin.is_dir():
  fields=dict(line.split(':',1) for line in (plugin/'control').read_text().splitlines() if ':' in line)
  fields={k:v.strip() for k,v in fields.items()}
- assert fields['Package']=='com.niubiprass.minisight' and fields['Version']=='0.8.60'
+ assert fields['Package']=='com.niubiprass.minisight' and fields['Version']=='0.8.61'
  assert 'static NSString *const kMiniSightVersion   = @"'+fields['Version']+'";' in (plugin/'Tweak.xm').read_text(), 'runtime version marker drift'
  assert (plugin/'MiniSight.plist').read_bytes().strip()==b'{ Filter = { Bundles = ( "com.apple.springboard" ); }; }', 'main injection scope changed'
  assert fields['Depends']=='mobilesubstrate, firmware (>= 15.5)'
@@ -45,7 +45,9 @@ if plugin.is_dir():
  assert 'CaptureEngine.cpp' not in pm and 'FeatureServer.cpp' not in pm
  assert 'MINISIGHT_RHYTHM_LIVE_BUILD=$(MINISIGHT_RHYTHM_LIVE_BUILD)' in pm
  client=(plugin/'MiniSightRhythmClient.m').read_text()
- for x in ['count<16','Latest-value mailbox','eligibilityHandler','MiniSightRhythmConfigurePetWithPosition','position=NAN','[self sendLease:NO]']:assert x in client,x
+ for x in ['count<16','Latest-value mailbox','eligibilityHandler','MiniSightRhythmConfigurePetWithPosition','MiniSightRhythmConfigurePetWithEvidence','[self sendLease:NO]']:assert x in client,x
  assert 'position=pet.musicPosition' not in client and 'lyricsLine' not in client
  pet=(plugin/'MiniSightPet.m').read_text();assert '[self mayPerformMusicMotion]' in pet
+subprocess.run([sys.executable,str(s/'scripts/test_capture_diagnostics.py'),'--service',str(s)],check=True,timeout=120)
+subprocess.run([sys.executable,str(s/'scripts/test_capture_storage.py'),'--service',str(s)],check=True,timeout=120)
 print(json.dumps({'status':'PASS','mode':a.mode,'capture':a.capture,'transport':a.transport,'manifest_files':m['count'],'standalone_service':True,'no_actual_audio':True}))

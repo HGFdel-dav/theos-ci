@@ -4,6 +4,7 @@
 
 namespace MSHFServer {
 
+AnalyzerZeroStorage gAnalyzerZeroStorage{};
 FeatureAnalyzerState gAnalyzer{};
 
 #include "RhythmBridge.inc"

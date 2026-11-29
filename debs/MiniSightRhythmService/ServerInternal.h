@@ -25,6 +25,7 @@
 #include "MiniSightRhythmWire.h"
 #include "MiniSightRhythmAnalyzer.h"
 #include "CaptureAdmission.h"
+#include "CaptureDiagnostics.h"
 
 namespace MSHFServer {
 
@@ -156,11 +157,38 @@ struct BandWeight {
 };
 
 struct RuntimeState {
+    MSHFCaptureDiagnostics::Counters diagnostics{};
     dispatch_queue_t controlQueue = nullptr;
     void *controlQueueKey = nullptr;
     uint64_t serverInstanceID = 0;
     mach_timebase_info_data_t timebase{};
 };
+
+// Zero-only storage stays loader-zero-filled, not repeated in on-disk __data.
+// Array references retain sizeof/iteration semantics; capacities/alignment stay exact.
+struct CaptureZeroStorage {
+    alignas(64) float sampleRing[kRingCapacity]{};
+    QuantumDescriptor descriptorRing[kDescriptorCapacity]{};
+};
+extern CaptureZeroStorage gCaptureZeroStorage;
+
+struct AnalyzerZeroStorage {
+    float rhythmMagnitude[kFFTBinCount]{};
+    float rollingSamples[kAnalysisFrames]{};
+    float rawWindow[kAnalysisFrames]{};
+    float fftInput[kAnalysisFrames]{};
+    float fftSplitReal[kFFTComplexCount]{};
+    float fftSplitImag[kFFTComplexCount]{};
+    float fftPower[kFFTBinCount]{};
+    float hannWindow[kAnalysisFrames]{};
+    BandWeight bandWeights[kMaximumBandWeights]{};
+    uint16_t bandWeightOffsets[kFeatureCount + 1]{};
+    float bandWeightSums[kFeatureCount]{};
+    float bandDecibels[kFeatureCount]{};
+    float spectrumTargets[kFeatureCount]{};
+    float smoothedSpectrum[kFeatureCount]{};
+};
+extern AnalyzerZeroStorage gAnalyzerZeroStorage;
 
 struct CaptureEngineState {
     Candidate candidates[kCandidateCapacity]{};
@@ -185,8 +213,8 @@ struct CaptureEngineState {
     uint64_t sourceDrainTimeoutCount = 0;
     uint64_t sourceQuarantineCount = 0;
     uint64_t streamEpoch = 0;
-    alignas(64) float sampleRing[kRingCapacity]{};
-    QuantumDescriptor descriptorRing[kDescriptorCapacity]{};
+    float (&sampleRing)[kRingCapacity] = gCaptureZeroStorage.sampleRing;
+    QuantumDescriptor (&descriptorRing)[kDescriptorCapacity] = gCaptureZeroStorage.descriptorRing;
     std::atomic<uint64_t> sampleWrite{0};
     std::atomic<uint64_t> sampleRead{0};
     std::atomic<uint64_t> descriptorWrite{0};
@@ -197,8 +225,8 @@ struct CaptureEngineState {
 struct FeatureAnalyzerState {
     MiniSightRhythmCapture::SampleClock rhythmClock{};
     MSRhythmAnalyzer *rhythmAnalyzer = nullptr;
-    float rhythmMagnitude[kFFTBinCount]{};
-    float rollingSamples[kAnalysisFrames]{};
+    float (&rhythmMagnitude)[kFFTBinCount] = gAnalyzerZeroStorage.rhythmMagnitude;
+    float (&rollingSamples)[kAnalysisFrames] = gAnalyzerZeroStorage.rollingSamples;
     uint32_t rollingWrite = 0;
     uint32_t rollingCount = 0;
     uint64_t lastAudioNs = 0;
@@ -206,18 +234,18 @@ struct FeatureAnalyzerState {
     MSHFAudioActivity::Gate activityGate{};
     bool dspDiscontinuity = false;
     bool nonFiniteInputPending = false;
-    float rawWindow[kAnalysisFrames]{};
-    float fftInput[kAnalysisFrames]{};
-    float fftSplitReal[kFFTComplexCount]{};
-    float fftSplitImag[kFFTComplexCount]{};
-    float fftPower[kFFTBinCount]{};
-    float hannWindow[kAnalysisFrames]{};
-    BandWeight bandWeights[kMaximumBandWeights]{};
-    uint16_t bandWeightOffsets[kFeatureCount + 1]{};
-    float bandWeightSums[kFeatureCount]{};
-    float bandDecibels[kFeatureCount]{};
-    float spectrumTargets[kFeatureCount]{};
-    float smoothedSpectrum[kFeatureCount]{};
+    float (&rawWindow)[kAnalysisFrames] = gAnalyzerZeroStorage.rawWindow;
+    float (&fftInput)[kAnalysisFrames] = gAnalyzerZeroStorage.fftInput;
+    float (&fftSplitReal)[kFFTComplexCount] = gAnalyzerZeroStorage.fftSplitReal;
+    float (&fftSplitImag)[kFFTComplexCount] = gAnalyzerZeroStorage.fftSplitImag;
+    float (&fftPower)[kFFTBinCount] = gAnalyzerZeroStorage.fftPower;
+    float (&hannWindow)[kAnalysisFrames] = gAnalyzerZeroStorage.hannWindow;
+    BandWeight (&bandWeights)[kMaximumBandWeights] = gAnalyzerZeroStorage.bandWeights;
+    uint16_t (&bandWeightOffsets)[kFeatureCount + 1] = gAnalyzerZeroStorage.bandWeightOffsets;
+    float (&bandWeightSums)[kFeatureCount] = gAnalyzerZeroStorage.bandWeightSums;
+    float (&bandDecibels)[kFeatureCount] = gAnalyzerZeroStorage.bandDecibels;
+    float (&spectrumTargets)[kFeatureCount] = gAnalyzerZeroStorage.spectrumTargets;
+    float (&smoothedSpectrum)[kFeatureCount] = gAnalyzerZeroStorage.smoothedSpectrum;
     float smoothedRMS = 0;
     float smoothedPeak = 0;
     float bandSampleRate = 0;
@@ -285,6 +313,9 @@ bool ProduceFeatureFrame(uint64_t now, FeatureFrame *frame);
 bool ConfigureDSP();
 bool ConfigureInfrastructure();
 uint32_t ClientCountOnControlQueue();
+// Called only by the serial control diagnostic handler. Fixed, anonymous data.
+constexpr uint16_t kCaptureHealthSize = 12 + 4 * MSHFCaptureDiagnostics::kCount;
+void EncodeCaptureHealthOnControlQueue(uint8_t *payload);
 
 } // namespace MSHFServer
 

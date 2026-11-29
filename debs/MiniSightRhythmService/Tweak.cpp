@@ -33,9 +33,14 @@ OSStatus HookedAudioUnitRender(AudioUnit unit,
                                AudioUnitRenderActionFlags *actionFlags,
                                const AudioTimeStamp *timestamp, UInt32 bus,
                                UInt32 frames, AudioBufferList *buffers) {
-    if (!gOriginalAudioUnitRender) return kAudioUnitErr_Uninitialized;
+    gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::RenderCallback);
+    if (!gOriginalAudioUnitRender) {
+        gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::RenderError);
+        return kAudioUnitErr_Uninitialized;
+    }
     OSStatus status = gOriginalAudioUnitRender(unit, actionFlags, timestamp, bus,
                                                frames, buffers);
+    if (status != noErr) gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::RenderError);
     if (!MSRhythmAdmission::RenderMayCopy(true, status,
             gCapture.captureEnabled.load(std::memory_order_acquire), true, true)) {
         return status;
@@ -177,6 +182,7 @@ OSStatus HookedAudioUnitSetProperty(AudioUnit unit, AudioUnitPropertyID property
 }
 
 void InstallHooks() {
+    gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::HookAttempt);
     MSHookFunction((void *)AudioUnitRender, (void *)&HookedAudioUnitRender,
                    (void **)&gOriginalAudioUnitRender);
     MSHookFunction((void *)AudioUnitInitialize,
@@ -194,6 +200,11 @@ void InstallHooks() {
     MSHookFunction((void *)AudioComponentInstanceDispose,
                    (void *)&HookedAudioComponentInstanceDispose,
                    (void **)&gOriginalAudioComponentInstanceDispose);
+    // Trampoline presence is not proof of actual callback coverage.
+    if (gOriginalAudioUnitRender && gOriginalAudioUnitInitialize &&
+        gOriginalAudioUnitUninitialize && gOriginalAudioUnitSetProperty &&
+        gOriginalAudioComponentInstanceNew && gOriginalAudioComponentInstanceDispose)
+        gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::HookTrampolinesReady);
 }
 
 } // namespace
@@ -219,6 +230,7 @@ void RunControlSync(dispatch_block_t block) {
 
 #if MINISIGHT_ENABLE_RHYTHM_CAPTURE
 __attribute__((constructor)) static void MiniSightRhythmServiceInitialize() {
+    gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::Loaded);
     if (mach_timebase_info(&gRuntime.timebase) != KERN_SUCCESS ||
         gRuntime.timebase.denom == 0) {
         return;

@@ -1,7 +1,7 @@
 {
   "ass2_commit": "20d26f5061fa7db132da5148e18d814947f1905e",
   "beatdetektor_commit": "85a662048e4a906ddb40a511f9fa2ab7a7712c80",
-  "count": 47,
+  "count": 51,
   "files": {
     "ActiveSourceToken.h": {
       "bytes": 1252,
@@ -19,13 +19,17 @@
       "bytes": 583,
       "sha256": "65aecd3318bf496329e4752f9548d2e2797c11a46553a8ad5ededf6ad0d70d77"
     },
+    "CaptureDiagnostics.h": {
+      "bytes": 1458,
+      "sha256": "d90b7300e2f0ede03befc39b8ca58cfc22cde61f10fb062f87656b228b45f643"
+    },
     "CaptureEngine.cpp": {
-      "bytes": 31972,
-      "sha256": "88a3cce6af3cdff680a6a8af44bc68e0947a71ed27b13245cadcba3e0d3cc341"
+      "bytes": 33200,
+      "sha256": "f2799ad77add8a47b94908693555909841b0d4bdcf33ce8d605370fa5bb7152c"
     },
     "FeatureAnalyzer.cpp": {
-      "bytes": 10778,
-      "sha256": "ccd0fdd10f57a5a89a6e7ecf2b9127605078575a037a1b7ea26f37a86970007d"
+      "bytes": 10822,
+      "sha256": "add08c12a4f2735aee0a302141d33d0bf970cd2c6aba34bfde8bcf0d5c30d5b4"
     },
     "FeatureDSP.h": {
       "bytes": 4478,
@@ -40,8 +44,8 @@
       "sha256": "3012314ef0f7103e9d82e9c73cdb43e7e89c98b170f0026825233992aa02f561"
     },
     "FeatureServer.cpp": {
-      "bytes": 16038,
-      "sha256": "5f20707677be7359668537ad2885d8501d34ec24677bbb1eb0314d6cb14b168f"
+      "bytes": 17580,
+      "sha256": "68d31740825215547e732e9171e836716d1536ee745f9e9d9b36a62cb92e337a"
     },
     "LICENSE": {
       "bytes": 1056,
@@ -52,8 +56,8 @@
       "sha256": "03a7147bfa609e3077cdd401e3df99199939a63c3d9926ee8d3c2c4e725e575d"
     },
     "MSHFProtocol.h": {
-      "bytes": 6624,
-      "sha256": "a5bd150c1d2e101562ad1d0d19e4ccd63d652d750a1e42a692cf9c81ee27336e"
+      "bytes": 6790,
+      "sha256": "2dba527038d4c800acf99ef0d996af40abe163f9abe1730e22867b968bfbb1e1"
     },
     "Makefile": {
       "bytes": 2011,
@@ -80,8 +84,8 @@
       "sha256": "ebdd06940b28ce6e8989834a0be244f1e3d790b2ba6193d8084f0205cc03a9b7"
     },
     "RequestPolicy.h": {
-      "bytes": 1009,
-      "sha256": "17528bf8abc143bc7980332fa27b5b710a03bea70d211f624aee2f0550b3c6c8"
+      "bytes": 1230,
+      "sha256": "0bab27c56eb061f2cc2d0b00b7155d69bea59a2eddfdeda58cba4c9d22bf4444"
     },
     "RhythmBridge.inc": {
       "bytes": 3015,
@@ -92,12 +96,12 @@
       "sha256": "a3410e914295a198fdd71def84bb950741455b2e59e0c013ff0f656002161e55"
     },
     "ServerInternal.h": {
-      "bytes": 9524,
-      "sha256": "174ad2eb2629056127fc17080c26d5634f2058a59cfa4789920e516df2fc55a4"
+      "bytes": 11459,
+      "sha256": "eec03ebdd7c54e2e021b12e6685eb56861ea2b3b5e3eda4361d25f6ea57b5de2"
     },
     "Tweak.cpp": {
-      "bytes": 10333,
-      "sha256": "4f5dac4cc859f05c3823a44aa1412ed702e653162f21f25568f8162a3693f272"
+      "bytes": 11127,
+      "sha256": "75ebc3f8611b111c7df1831050166061d25eab70dc4252ab35237b62c5ca3081"
     },
     "build/Flags.mk": {
       "bytes": 1351,
@@ -112,8 +116,8 @@
       "sha256": "d2e99d003034290f4b1dd9796814fa61a0324172a4c4eb98b5b476b07b20851a"
     },
     "scripts/check_contract.py": {
-      "bytes": 4840,
-      "sha256": "5042160c4d7235b8710c2eac18533a81fd3695d94a8fbfa91f1ebfc50f765c53"
+      "bytes": 5103,
+      "sha256": "c65068570e0d71088073c16063f36428810d6a645b1b41f0080e4c99f83b0da4"
     },
     "scripts/check_local.py": {
       "bytes": 3894,
@@ -133,11 +137,19 @@
     },
     "scripts/package_pair.py": {
       "bytes": 8931,
-      "sha256": "ff170ed7cb87fc3c3a8a01972970189a778645082e76d1c1048ef0579ce4d3ac"
+      "sha256": "1eabc22ae928764c80818a2f6b1755a7494dbae95ba8a27e1c8d4a638bfcc756"
     },
     "scripts/sync_source.py": {
       "bytes": 2945,
       "sha256": "d63fdce848ace8e195912e0db9751f55d3b430c669c270e33cb4ec4d7894b9ae"
+    },
+    "scripts/test_capture_diagnostics.py": {
+      "bytes": 881,
+      "sha256": "c0769c31fdce2743efa06b871f6cd251ea60bc87fe26e94e9eff6cfe7f11bf28"
+    },
+    "scripts/test_capture_storage.py": {
+      "bytes": 4000,
+      "sha256": "437305dffcff16fe277c4cb7a7fa5bfb6fd182786d4d73a928bec5ea19255d36"
     },
     "scripts/test_release_pair.py": {
       "bytes": 4599,
@@ -149,7 +161,7 @@
     },
     "scripts/test_single_support.py": {
       "bytes": 12709,
-      "sha256": "8ec0b2570e9d32079643809810ec176382f83da11fa03f0500fecf0c97da64ea"
+      "sha256": "319b14c797019ed628d3e4f46d03da81401f5a547a3539de1b537af97fb4098c"
     },
     "shared/MiniSightRhythmAnalyzer.cpp": {
       "bytes": 9601,
@@ -187,13 +199,17 @@
       "bytes": 5827,
       "sha256": "8941ec41de78dc5abdab5eb4c11c4e6016074b824ae335efb2ff405a2e2b88a9"
     },
+    "tests/DiagnosticsTests.cpp": {
+      "bytes": 1663,
+      "sha256": "01cbb7c0aa4ae290ce437e3ac91fcd63d0b06884ceecdeab4ce1c5c64043dc5f"
+    },
     "tests/RealWrapperSmoke.cpp": {
       "bytes": 1729,
       "sha256": "692d2679b4ff2a2af1eaac71743d1c0139c41872ecc7c970af4778bb71716215"
     }
   },
   "format": 1,
-  "scope": "plugin-only unified package build/test adapter; unchanged .57 runtime and shared imports; no artifacts",
+  "scope": "local diagnostic counters/optional health readback; existing capture scopes, PCM format and pinned shared imports unchanged; not built or run on device",
   "shared_imports": {
     "MiniSightRhythmAnalyzer.cpp": "1cfcadc65bcc9db84e88bdd14a55fe75455cc05959cbce3e12e84c6a7d9225b0",
     "MiniSightRhythmAnalyzer.h": "c220a0cee65149b92af9cf5cd28a286f8962c2130c0e29718050f32fb1d47990",

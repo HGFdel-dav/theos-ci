@@ -19,6 +19,19 @@ uint32_t ClientCountOnControlQueue() {
     return count;
 }
 
+void EncodeCaptureHealthOnControlQueue(uint8_t *payload) {
+    // Best-effort process-lifetime evidence, not an atomic global snapshot.
+    MSHFWriteU32(payload, MSHFCaptureDiagnostics::kVersion);
+    MSHFWriteU32(payload + 4, ClientCountOnControlQueue());
+    uint32_t flags = (gCapture.captureEnabled.load(std::memory_order_acquire) ? 1u : 0u) |
+        (gCapture.activeSourceToken.load(std::memory_order_acquire) ? 2u : 0u) |
+        (gCapture.transitionScheduled ? 4u : 0u);
+    MSHFWriteU32(payload + 8, flags);
+    for (unsigned i = 0; i < MSHFCaptureDiagnostics::kCount; ++i)
+        MSHFWriteU32(payload + 12 + 4 * i,
+            gRuntime.diagnostics.values[i].load(std::memory_order_relaxed));
+}
+
 namespace {
 
 void ExpireClients(uint64_t now);
@@ -134,6 +147,7 @@ void StartCaptureForSubscribers() {
 }
 
 void ScheduleIdleExpiry(uint16_t graceSeconds) {
+    gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::Idle);
     uint64_t generation = ++gServer.idleGeneration;
     gCapture.captureEnabled.store(false, std::memory_order_release);
     ResetRhythmState();
@@ -211,6 +225,7 @@ void HandleSubscribe(const sockaddr_in &address,
         return;
     }
 
+    gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::Subscribed);
     client->address = address;
     bool resetPacing = newClient || client->featureMask != mask ||
                        client->featureRate != rate;
@@ -262,6 +277,16 @@ void HandleDatagram(const uint8_t *packet, size_t length,
     Client *client = FindClient(header.clientSessionID, address);
     if (!client ||
         header.sequence <= client->lastRequestSequence) {
+        return;
+    }
+    if (action == MSHFRequestPolicy::Action::Health) {
+        // Same loopback filter, current server, existing endpoint/session and
+        // increasing request sequence. No discovery, subscription or keepalive.
+        client->lastRequestSequence = header.sequence;
+        uint8_t health[kCaptureHealthSize]{};
+        EncodeCaptureHealthOnControlQueue(health);
+        SendPacket(address, client->sessionID, MSHFMessageTypeHealthResponse,
+                   health, sizeof(health));
         return;
     }
     RemoveClient(client);
@@ -327,8 +352,10 @@ void SendFeatureFrames(const FeatureFrame &frame, bool bypassRatePacing) {
             continue;
         }
         EncodeFeaturePayload(payload, client.featureMask, frame);
-        SendPacket(client.address, client.sessionID, MSHFMessageTypeFeature,
+        const bool sent = SendPacket(client.address, client.sessionID, MSHFMessageTypeFeature,
                    payload, MSHFFeaturePayloadLength(client.featureMask));
+        gRuntime.diagnostics.Hit(sent ? MSHFCaptureDiagnostics::Event::PublishOK
+                                     : MSHFCaptureDiagnostics::Event::PublishFailed);
     }
 }
 

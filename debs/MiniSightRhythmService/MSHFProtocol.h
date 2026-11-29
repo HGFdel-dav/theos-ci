@@ -45,6 +45,9 @@ enum MSHFMessageType {
     MSHFMessageTypeSubscribe = 1,
     MSHFMessageTypeUnsubscribe = 2,
     MSHFMessageTypeFeature = 3,
+    // Optional service-only diagnostic: empty request, versioned fixed response.
+    MSHFMessageTypeHealthRequest = 4,
+    MSHFMessageTypeHealthResponse = 5,
 };
 
 enum MSHFFeatureMask {
@@ -155,7 +158,7 @@ static inline bool MSHFDecodeHeader(const uint8_t *bytes, size_t length,
 
     return cursor == bytes + MSHF_PROTOCOL_HEADER_SIZE &&
            header->type >= MSHFMessageTypeSubscribe &&
-           header->type <= MSHFMessageTypeFeature &&
+           header->type <= MSHFMessageTypeHealthResponse &&
            header->payloadLength <=
                MSHF_PROTOCOL_MAX_PACKET_SIZE - MSHF_PROTOCOL_HEADER_SIZE &&
            length == (size_t)MSHF_PROTOCOL_HEADER_SIZE +
