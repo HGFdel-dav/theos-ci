@@ -10,7 +10,7 @@
 #endif
 // dlsym has no type information: distinguish code from a pointer-sized data
 // export BEFORE calling/dereferencing it. This is not proof of private API ABI.
-static void *MSPSSymbol(void *handle, const char *name, BOOL function) {
+static inline void *MSPSSymbol(void *handle, const char *name, BOOL function) {
     void *symbol = handle ? dlsym(handle, name) : NULL;
     const void *address = symbol;
 #if __has_feature(ptrauth_calls)
