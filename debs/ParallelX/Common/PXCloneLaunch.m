@@ -84,21 +84,26 @@ static NSDictionary *PXLaunchCandidateDiagnostic(id bridge, NSString *bundle,
                       (account ? PXLaunchDiagAccount : 0);
     NSMutableDictionary *detail = [NSMutableDictionary dictionary];
     if (bridge) {
-        if (PXCloneInstanceMethodMatches(bridge, NSSelectorFromString(@"bundleID"), @encode(id), @[])) {
+        // Each ABI check both marks the field known and guards its typed read.
+        SEL bundleID = NSSelectorFromString(@"bundleID");
+        if (PXCloneInstanceMethodMatches(bridge, bundleID, @encode(id), @[])) {
             checked |= PXLaunchDiagBundle;
-            if ([PXLaunchObject(bridge, @"bundleID") isEqual:bundle]) passed |= PXLaunchDiagBundle;
+            if ([PXCloneSendId(bridge, bundleID) isEqual:bundle]) passed |= PXLaunchDiagBundle;
         }
-        if (PXCloneInstanceMethodMatches(bridge, NSSelectorFromString(@"scene"), @encode(id), @[])) {
+        SEL scene = NSSelectorFromString(@"scene");
+        if (PXCloneInstanceMethodMatches(bridge, scene, @encode(id), @[])) {
             checked |= PXLaunchDiagScene;
-            if (PXLaunchObject(bridge, @"scene")) passed |= PXLaunchDiagScene;
+            if (PXCloneSendId(bridge, scene)) passed |= PXLaunchDiagScene;
         }
-        if (PXCloneInstanceMethodMatches(bridge, NSSelectorFromString(@"hasHostedSurface"), @encode(BOOL), @[])) {
+        SEL surface = NSSelectorFromString(@"hasHostedSurface");
+        if (PXCloneInstanceMethodMatches(bridge, surface, @encode(BOOL), @[])) {
             checked |= PXLaunchDiagSurface;
-            if (PXLaunchBool(bridge, @"hasHostedSurface")) passed |= PXLaunchDiagSurface;
+            if (PXCloneSendBool(bridge, surface)) passed |= PXLaunchDiagSurface;
         }
-        BOOL canvasKnown = PXCloneInstanceMethodMatches(bridge, NSSelectorFromString(@"canvas"), @encode(id), @[]);
+        SEL canvasSelector = NSSelectorFromString(@"canvas");
+        BOOL canvasKnown = PXCloneInstanceMethodMatches(bridge, canvasSelector, @encode(id), @[]);
         if (canvasKnown) checked |= PXLaunchDiagCanvas;
-        id canvas = canvasKnown ? PXLaunchObject(bridge, @"canvas") : nil;
+        id canvas = canvasKnown ? PXCloneSendId(bridge, canvasSelector) : nil;
         if ([canvas isKindOfClass:UIView.class]) {
             passed |= PXLaunchDiagCanvas;
             UIView *view = canvas;
@@ -883,7 +888,7 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     // A bounded, content-free event ring survives a missed live log capture.
     // No account display names, credentials, messages or app content.
     NSDictionary *event = @{ @"time": @(NSDate.date.timeIntervalSince1970),
-                             @"build": @"clone0.120", @"token": @(_flow.token),
+                             @"build": @"clone0.121", @"token": @(_flow.token),
                              @"stage": stage, @"code": @(code),
                              @"bundle": _bundle ?: @"", @"targetHash": @(_container.hash) };
     NSMutableDictionary *entry = [event mutableCopy];

@@ -319,10 +319,8 @@ static BOOL PXWMValidState(id value) {
     }
     return fd;
 }
-- (BOOL)writeDocument:(id)document name:(const char *)name error:(NSError **)error {
+- (BOOL)writeEncodedDocument:(NSData *)data name:(const char *)name error:(NSError **)error {
     if (![self directoryCurrent:error]) return NO;
-    NSData *data = [NSPropertyListSerialization dataWithPropertyList:document
-                    format:NSPropertyListBinaryFormat_v1_0 options:0 error:error];
     if (!data || data.length > 2 * 1024 * 1024) return NO;
     int errorNumber = 0;
     PXCloneTraceIOResult result = PXCloneWriteTraceAt(_directory, name, data.bytes, data.length, &errorNumber);
@@ -333,6 +331,11 @@ static BOOL PXWMValidState(id value) {
         return NO;
     }
     return [self directoryCurrent:error];
+}
+- (BOOL)writeDocument:(id)document name:(const char *)name error:(NSError **)error {
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:document
+                    format:NSPropertyListBinaryFormat_v1_0 options:0 error:error];
+    return data && [self writeEncodedDocument:data name:name error:error];
 }
 - (NSDictionary *)readState:(NSError **)error {
     BOOL absent = NO;
@@ -366,7 +369,7 @@ static BOOL PXWMValidState(id value) {
             if ([key isKindOfClass:NSString.class] && key.length<=64 &&
                 [values[key] isKindOfClass:NSNumber.class] && isfinite([values[key] doubleValue])) safe[key]=values[key];
         }
-        NSDictionary *entry=@{@"time":@(observed),@"build":@"clone0.120",@"pid":@(getpid()),
+        NSDictionary *entry=@{@"time":@(observed),@"build":@"clone0.121",@"pid":@(getpid()),
             @"session":self->_diagnosticSession,@"sequence":@(++self->_diagnosticSequence),
             @"event":name.length && name.length<=96 ? name : @"invalid_event",@"state":safe};
         NSError *error=nil;
@@ -391,7 +394,7 @@ static BOOL PXWMValidState(id value) {
                         format:NSPropertyListBinaryFormat_v1_0 options:0 error:&archiveError];
                     if (!encoded || encoded.length>PXWMDiagnosticArchiveBytes) {
                         result=PXWMDiagnosticArchiveSizeFailed;error=archiveError;
-                    } else if (![self writeDocument:next name:PXWMIncidentFile error:&archiveError]) {
+                    } else if (![self writeEncodedDocument:encoded name:PXWMIncidentFile error:&archiveError]) {
                         result=[archiveError.userInfo[@"traceIOResult"] unsignedIntegerValue]==PXCloneTraceIOReadbackFailed ?
                             PXWMDiagnosticArchiveReadbackFailed : PXWMDiagnosticArchiveWriteFailed;
                         error=archiveError;

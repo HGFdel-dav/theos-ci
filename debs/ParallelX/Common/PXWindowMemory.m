@@ -16,6 +16,7 @@ typedef NS_ENUM(unsigned, PXWMGeometryGate) {
 };
 
 @class PXWMGesture;
+__attribute__((objc_direct_members))
 @interface PXWMContext : NSObject {
 @public
     PXWMNativeLifecycle native;
@@ -146,20 +147,23 @@ static unsigned long long PXWMAppHash(NSString *bundle) {
     return PXWMIdentifierHash(bundle.UTF8String);
 }
 static void PXWMLog(PXWMContext *context, NSString *event, NSDictionary *details) {
+    PXWindowMemoryStore *store = PXWindowMemoryStore.shared;
+    NSDictionary *snapshot = store.snapshot;
+    if (![snapshot[@"diagnostics"] boolValue]) return;
     NSMutableDictionary *state = [details mutableCopy] ?: [NSMutableDictionary dictionary];
     if (context) {
         state[@"appHash"] = @(PXWMAppHash(context.bundle));
         state[@"generation"] = @(context.generation);
         state[@"openSerial"] = @(context->native.serial);
         state[@"orientation"] = @(context.key);
-        NSDictionary *snapshot=PXWindowMemoryStore.shared.snapshot;
         state[@"epoch"] = state[@"epoch"] ?: snapshot[@"epoch"] ?: @0;
         state[@"revision"] = state[@"revision"] ?: snapshot[@"revision"] ?: @0;
-        state[@"monotonicMs"] = @((uint64_t)(CACurrentMediaTime()*1000));
+        CFTimeInterval now = CACurrentMediaTime();
+        state[@"monotonicMs"] = @((uint64_t)(now*1000));
         if (context.openedAt > 0)
-            state[@"elapsedMs"] = @((unsigned long long)(1000 * (CACurrentMediaTime() - context.openedAt)));
+            state[@"elapsedMs"] = @((unsigned long long)(1000 * (now - context.openedAt)));
     }
-    [PXWindowMemoryStore.shared diagnostic:event details:state];
+    [store diagnostic:event details:state];
 }
 static PXWMRect PXWMFromRect(CGRect rect) {
     return (PXWMRect){rect.origin.x, rect.origin.y, rect.size.width, rect.size.height};
@@ -849,7 +853,7 @@ static PXWMContext *PXWMContextForCardFrame(UIView *card) {
  * means the window frame is right while the content is still laid out for
  * another size. Sizes only; never any content, name or identifier. */
 static void PXWMProbeContentGeometry(PXWMContext *context, unsigned stage) {
-    if (!context) return;
+    if (!context || ![PXWindowMemoryStore.shared.snapshot[@"diagnostics"] boolValue]) return;
     UIView *card = context.card;
     if (!card) card = PXWMFindCard(context.canvas);
     if (!card) return;

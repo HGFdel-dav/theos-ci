@@ -41,6 +41,8 @@ ParallelXClone_FILES = Tweak.xm \
 	Common/PXWindowInputDiagnostics.m \
 	Common/PXWindowMemoryStore.m
 ParallelXClone_CFLAGS = -fobjc-arc -I$(THEOS_PROJECT_DIR) -Wno-unused-parameter -fvisibility=hidden -DPXCLONE_STRIP_LOGS=1
+# The Swift inventory runs on explicit quit; favor size on that cold path.
+ParallelXClone_SWIFTFLAGS = -Osize
 ParallelXClone_LDFLAGS = -Wl,-x -Wl,-dead_strip
 ParallelXClone_FRAMEWORKS = Foundation UIKit QuartzCore
 
@@ -56,7 +58,7 @@ ParallelXPrefsUI_FILES = Prefs/PXCloneAccountsController.m \
 	Common/PXClonePrefs.m \
 	Common/PXCloneTrace.m \
 	Common/PXCloneRuntime.m
-ParallelXPrefsUI_CFLAGS = -fobjc-arc -I$(THEOS_PROJECT_DIR) -Wno-unused-parameter -fvisibility=hidden
+ParallelXPrefsUI_CFLAGS = -fobjc-arc -I$(THEOS_PROJECT_DIR) -Wno-unused-parameter -fvisibility=hidden -Oz
 ParallelXPrefsUI_LDFLAGS = -Wl,-x -Wl,-dead_strip
 ParallelXPrefsUI_FRAMEWORKS = Foundation UIKit
 ParallelXPrefsUI_PRIVATE_FRAMEWORKS = Preferences

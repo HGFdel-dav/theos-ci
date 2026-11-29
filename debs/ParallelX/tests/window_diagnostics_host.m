@@ -7,13 +7,14 @@
 @interface PXWindowMemoryStore (DiagnosticTestBoundary)
 - (int)lockDocument:(NSError **)error;
 - (id)readDocument:(const char *)name absent:(BOOL *)absent error:(NSError **)error;
-- (BOOL)writeDocument:(id)value name:(const char *)name error:(NSError **)error;
+- (BOOL)writeEncodedDocument:(NSData *)data name:(const char *)name error:(NSError **)error;
 - (void)receiveDiagnosticStatus:(uint64_t)value;
 @end
 @interface PXWMDiagnosticTestStore : PXWindowMemoryStore
 @property(nonatomic) unsigned fault;
-@property(nonatomic) unsigned archiveWrites;
-@property(nonatomic) uint64_t observedHealth;
+@property(atomic) unsigned archiveWrites;
+@property(atomic) uint64_t observedHealth;
+@property(atomic,strong) NSData *lastArchiveData;
 @end
 @implementation PXWMDiagnosticTestStore
 - (int)lockDocument:(NSError **)error {
@@ -27,13 +28,13 @@
  }
  return [super readDocument:name absent:absent error:error];
 }
-- (BOOL)writeDocument:(id)value name:(const char *)name error:(NSError **)error {
+- (BOOL)writeEncodedDocument:(NSData *)data name:(const char *)name error:(NSError **)error {
  BOOL recent=strstr(name,"diagnostics")!=NULL,archive=strstr(name,"incidents")!=NULL;
- if (archive) self.archiveWrites++;
+ if (archive) { self.archiveWrites++; self.lastArchiveData=data; }
  if ((recent && (self.fault==4||self.fault==6)) || (archive && (self.fault==5||self.fault==7))) {
   if(error)*error=[NSError errorWithDomain:@"fixture" code:EIO userInfo:@{@"traceIOResult":@(self.fault>=6?PXCloneTraceIOReadbackFailed:PXCloneTraceIOWriteFailed)}];return NO;
  }
- return [super writeDocument:value name:name error:error];
+ return [super writeEncodedDocument:data name:name error:error];
 }
 - (void)receiveDiagnosticStatus:(uint64_t)value {
  if ((value>>48)==(uint64_t)(getpid()&65535)) self.observedHealth=value;
@@ -221,6 +222,41 @@ static int history(void) {
  CHECK(![inputArchive[@"incidents"][0][@"recovered"] boolValue]);
  printf("PASS history checks=%u\n",checks);return 0;
 }
+static int archiveEncoding(PXWMDiagnosticTestStore *store,NSString *log,NSString *inc) {
+ [store diagnostic:@"exit_requested" details:@{@"reason":@1}];
+ spin(^BOOL{return (store.observedHealth&255)==PXWMDiagnosticVerified;});
+ CHECK((store.observedHealth&255)==PXWMDiagnosticVerified);CHECK(store.archiveWrites==1);
+ NSData *written=[NSData dataWithContentsOfFile:inc];
+ CHECK(written && [written isEqual:store.lastArchiveData]);
+ NSDictionary *archive=[NSDictionary dictionaryWithContentsOfFile:inc];
+ CHECK(PXWMDiagnosticValidArchive(archive));CHECK([archive[@"quitEvents"] count]==1);
+ NSArray *recent=[NSArray arrayWithContentsOfFile:log];CHECK(recent.count==1);
+ NSDictionary *first=recent.firstObject;CHECK([first isEqual:archive[@"quitEvents"][0]]);
+
+ // A valid archive can retain extra plist metadata. Seed it just below the cap;
+ // an otherwise valid new quit event must overflow the cap, not overwrite it.
+ CHECK(written.length<PXWMDiagnosticArchiveBytes-512);
+ NSMutableDictionary *padded=[archive mutableCopy];
+ padded[@"fixturePadding"]=[NSMutableData dataWithLength:PXWMDiagnosticArchiveBytes-written.length-512];
+ NSData *old=[NSPropertyListSerialization dataWithPropertyList:padded
+     format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+ CHECK(old.length>PXWMDiagnosticArchiveBytes-1024 && old.length<=PXWMDiagnosticArchiveBytes);
+ CHECK([old writeToFile:inc atomically:YES]);
+ NSMutableDictionary *details=[NSMutableDictionary dictionary];
+ for(unsigned i=0;i<64;i++)
+  details[[NSString stringWithFormat:@"fixture_numeric_detail_for_size_limit_%02u",i]]=@(i);
+ [store diagnostic:@"exit_requested" details:details];
+ spin(^BOOL{return (store.observedHealth&255)==PXWMDiagnosticArchiveSizeFailed;});
+ CHECK((store.observedHealth&255)==PXWMDiagnosticArchiveSizeFailed);CHECK(store.archiveWrites==1);
+ CHECK([[NSData dataWithContentsOfFile:inc] isEqual:old]);
+ recent=[NSArray arrayWithContentsOfFile:log];CHECK(recent.count==2);
+ NSDictionary *second=recent.lastObject;
+ CHECK([recent.firstObject isEqual:first]);CHECK([second[@"event"] isEqual:@"exit_requested"]);
+ CHECK([second[@"session"] isEqual:first[@"session"]]);CHECK([second[@"state"] isEqual:details]);
+ CHECK([second[@"sequence"] unsignedLongLongValue]==[first[@"sequence"] unsignedLongLongValue]+1);
+ CHECK(store.isLoaded && [store.snapshot[@"diagnostics"] boolValue]);
+ printf("PASS archiveEncoding checks=%u\n",checks);return 0;
+}
 int main(int argc,const char **argv) { @autoreleasepool {
  if(argc!=2)return 2;
  if(!strcmp(argv[1],"history"))return history();
@@ -232,6 +268,7 @@ int main(int argc,const char **argv) { @autoreleasepool {
  NSString *root=[PXCloneCurrentPrefsPath(NULL) stringByDeletingLastPathComponent];
  NSString *log=[root stringByAppendingPathComponent:@"com.niubiprass.clonex.window-memory-diagnostics.plist"];
  NSString *inc=[root stringByAppendingPathComponent:@"com.niubiprass.clonex.window-memory-incidents.plist"];
+ if([action isEqual:@"archiveEncoding"])return archiveEncoding(store,log,inc);
  if([action isEqual:@"rollover"]) {
   for(unsigned i=0;i<350;i++) [store diagnostic:@"fixture" details:@{@"appHash":@10,@"openSerial":@1,@"index":@(i),@"diagIncident":@(i==20)}];
   CHECK(barrier(store));

@@ -1,7 +1,7 @@
 from pathlib import Path
 import os,subprocess,tempfile,unittest,shutil,sys
 ROOT=Path(__file__).resolve().parents[1]
-CASES=['history','rollover','corrupt','symlink','fifo','quitHistory','quitValidation','quitRollover','quitLegacy','quitCorrupt']+['fault'+str(i) for i in range(1,8)]
+CASES=['history','rollover','corrupt','symlink','fifo','quitHistory','quitValidation','quitRollover','quitLegacy','quitCorrupt','archiveEncoding']+['fault'+str(i) for i in range(1,8)]
 class WindowDiagnostics(unittest.TestCase):
  def portable(self,mutation=None):
   with tempfile.TemporaryDirectory(prefix='px-diagnostic-') as t:
