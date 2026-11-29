@@ -19,6 +19,15 @@ class WindowDiagnosticReader(unittest.TestCase):
   self.assertEqual(len(x['groups'][0]['events']),2)
   self.assertEqual(x['groups'][0]['events'][0]['reasonName'],'budget_exhausted')
   self.assertFalse(x['incidents'][0]['contentRecovered'])
+ def test_quit_archive_and_hook_status_remain_readable_without_recent(self):
+  e=self.event();e.update(event='switcher_quit_observed',sequence=2)
+  h=self.event();h.update(event='switcher_hook_status',sequence=1)
+  h['state']={'hookID':1,'status':3}
+  x=r.summarize([e],{'schema':1,'incidents':[],'quitEvents':[e],'quitHooks':{'1':h}})
+  events=[a for group in x['groups'] for a in group['events']]
+  self.assertEqual(len(events),2)
+  self.assertEqual([a['evidenceSource'] for a in events if a['event']=='switcher_hook_status'],['quit_hook_status'])
+  self.assertIn('quitEvents<=32',x['limits'])
  def test_host_dispatch_never_claims_remote_input_processed(self):
   e=self.event();e['event']='input_host_dispatch';e['state'].update(inputSchema=1,launchToken=0,phaseMask=10,receiverMask=2,dispatchReturned=True)
   x=r.describe(e)

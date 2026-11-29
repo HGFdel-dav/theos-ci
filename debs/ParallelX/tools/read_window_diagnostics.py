@@ -48,6 +48,8 @@ def summarize(recent,archive=None):
   if identity in seen:return
   seen.add(identity);groups.setdefault(k,[]).append(dict(describe(e),evidenceSource=source))
  for e in recent:add(e,'recent')
+ for e in archive.get('quitEvents',[]):add(e,'quit_archive')
+ for e in archive.get('quitHooks',{}).values():add(e,'quit_hook_status')
  incidents=[]
  for item in archive.get('incidents',[]):
   for slot in ('before','after'):
@@ -63,7 +65,7 @@ def summarize(recent,archive=None):
   events.sort(key=lambda e:(e.get('time',0),e.get('sequence',0)))
   result.append({'session':k[0],'build':k[1],'pid':k[2],'appHash':k[3],'openSerial':k[4],'events':events})
  return {'schema':1,'groups':result,'incidents':incidents,
-  'limits':'recent<=256; incidents<=4; each before<=12 after<=12 plus trigger/outcome; after<=120s; missing events are unknown'}
+  'limits':'recent<=256; incidents<=4; quitEvents<=32; quitHooks<=2; each before<=12 after<=12 plus trigger/outcome; after<=120s; missing events are unknown'}
 def main():
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('--recent',required=True);p.add_argument('--incidents');args=p.parse_args()
  print(json.dumps(summarize(load(args.recent),load(args.incidents) if args.incidents else None),ensure_ascii=False,indent=2))

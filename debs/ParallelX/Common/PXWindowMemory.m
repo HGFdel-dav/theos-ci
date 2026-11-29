@@ -21,6 +21,7 @@ typedef NS_ENUM(unsigned, PXWMGeometryGate) {
     PXWMNativeLifecycle native;
     PXWMDiagnosticGate diagnosticGate;
     PXWMDiagnosticGate diagnosticIncidentGate;
+    BOOL userQuitConsumed; // Only an explicit native user-quit invocation may set this.
 }
 @property(nonatomic, weak) id bridge;
 @property(nonatomic, strong) dispatch_source_t exitSource;
@@ -1669,15 +1670,18 @@ static void PXWMPrepareForNativePark(UIWindow *window) {
     PXWMLog(context, @"native_park_no_size_save", @{});
 }
 static void PXWMDockTapped(id self, SEL command, id sender) {
+    if (NSThread.isMainThread) PXUQPanelOwner=self;
     if ([sender isKindOfClass:UIView.class])
         PXWMPrepareForNativePark([(UIView *)sender window]);
     if (PXWMOriginalDockTapped) PXWMOriginalDockTapped(self, command, sender);
 }
 static void PXWMBottomDoubleTapped(id self, SEL command) {
+    if (NSThread.isMainThread) PXUQPanelOwner=self;
     PXWMPrepareForNativePark(nil);
     if (PXWMOriginalBottomDoubleTapped) PXWMOriginalBottomDoubleTapped(self, command);
 }
 static void PXWMBottomHeld(id self, SEL command, id gesture) {
+    if (NSThread.isMainThread) PXUQPanelOwner=self;
     if ([gesture isKindOfClass:UIGestureRecognizer.class] &&
         [(UIGestureRecognizer *)gesture state] == UIGestureRecognizerStateBegan)
         PXWMPrepareForNativePark([(UIGestureRecognizer *)gesture view].window);
@@ -1925,6 +1929,7 @@ static Class PXWMVendorClass(NSString *suffix) {
 BOOL PXWindowMemoryInstall(Class panel,Class bridge,Class hostController) {
     if (!NSThread.isMainThread) return NO;
     PXWindowMemoryStore *store = PXWindowMemoryStore.shared;
+    BOOL quitReady = PXUQInstall();
     if (!PXWMForegroundNotifying) {
         PXWMForegroundNotifying = YES;
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
@@ -1936,7 +1941,7 @@ BOOL PXWindowMemoryInstall(Class panel,Class bridge,Class hostController) {
     }
     if (PXWMOriginalOpen && PXWMOriginalMove && PXWMOriginalResize && PXWMOriginalLayout &&
         PXWMOriginalClose && PXWMOriginalControllerLayout && PXWMOriginalCardSetFrame &&
-        PXWMOriginalRestoreDockTapped && PXWMOriginalExternalOpen) return YES;
+        PXWMOriginalRestoreDockTapped && PXWMOriginalExternalOpen) return quitReady;
     [store reload];
     PXWMCardClass = PXWMVendorClass(@"PXHostCard");
     if (!hostController) hostController = PXWMVendorClass(@"PXHostViewController");
@@ -1955,7 +1960,6 @@ BOOL PXWindowMemoryInstall(Class panel,Class bridge,Class hostController) {
         !PXCloneClassInstanceMethodMatches(bridge,close,@encode(void),@[]) ||
         !PXCloneClassInstanceMethodMatches(hostController,controllerLayout,@encode(void),@[])) return NO;
     if (!PXWMContexts) PXWMContexts = [NSHashTable weakObjectsHashTable];
-    PXUQInstall();
     (void)PXWindowInputDiagnosticsInstall(bridge); // Optional observer never gates original startup.
 #define PXWM_HOOK(klass,selector,replacement,target,type) \
     do { if (!(target)) { IMP saved = NULL; \
@@ -2007,6 +2011,7 @@ BOOL PXWindowMemoryInstall(Class panel,Class bridge,Class hostController) {
               object:store
               queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             (void)note;
+            (void)PXUQInstall();
             [store diagnostic:@"runtime_snapshot_received" details:@{@"loaded":@(store.isLoaded),
                        @"revision":store.snapshot[@"revision"] ?: @0}];
             for (PXWMContext *context in PXWMContexts.allObjects) {
@@ -2018,7 +2023,7 @@ BOOL PXWindowMemoryInstall(Class panel,Class bridge,Class hostController) {
     BOOL ready = PXWMOriginalOpen && PXWMOriginalMove && PXWMOriginalResize && PXWMOriginalLayout &&
                  PXWMOriginalClose && PXWMOriginalControllerLayout;
     [store diagnostic:@"hook_status" details:@{@"ready":@(ready),
-        @"quitObserveReady":@(PXUQQuitOriginal != NULL), @"killScopeReady":@(PXUQKillOriginal != NULL),
+        @"userQuitSourceReady":@(PXUQSourceOriginal != NULL), @"userQuitConfirmReady":@(PXUQConfirmOriginal != NULL),
         @"cardFrameReady":@(PXWMOriginalCardSetFrame != NULL),
         @"cardInitReady":@(PXWMOriginalCardInit != NULL),
         @"dockExpansionReady":@(PXWMOriginalRestoreDockTapped != NULL),
@@ -2026,7 +2031,7 @@ BOOL PXWindowMemoryInstall(Class panel,Class bridge,Class hostController) {
         @"actionExpansionReady":@(PXWMOriginalConfiguredAction != NULL && PXWMOriginalConfiguredActionSearch != NULL),
         @"parkBoundaryReady":@(PXWMOriginalDockTapped != NULL && PXWMOriginalBottomDoubleTapped != NULL &&
                               PXWMOriginalBottomHeld != NULL)}];
-    return ready;
+    return ready && quitReady;
 }
 
 /* The original can bind a valid app window before its source geometry is ready.

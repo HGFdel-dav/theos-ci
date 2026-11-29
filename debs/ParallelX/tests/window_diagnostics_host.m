@@ -12,6 +12,7 @@
 @end
 @interface PXWMDiagnosticTestStore : PXWindowMemoryStore
 @property(nonatomic) unsigned fault;
+@property(nonatomic) unsigned archiveWrites;
 @property(nonatomic) uint64_t observedHealth;
 @end
 @implementation PXWMDiagnosticTestStore
@@ -28,6 +29,7 @@
 }
 - (BOOL)writeDocument:(id)value name:(const char *)name error:(NSError **)error {
  BOOL recent=strstr(name,"diagnostics")!=NULL,archive=strstr(name,"incidents")!=NULL;
+ if (archive) self.archiveWrites++;
  if ((recent && (self.fault==4||self.fault==6)) || (archive && (self.fault==5||self.fault==7))) {
   if(error)*error=[NSError errorWithDomain:@"fixture" code:EIO userInfo:@{@"traceIOResult":@(self.fault>=6?PXCloneTraceIOReadbackFailed:PXCloneTraceIOWriteFailed)}];return NO;
  }
@@ -48,6 +50,124 @@ static BOOL barrier(PXWindowMemoryStore *store) {
 static NSDictionary *event(unsigned sequence,unsigned serial,BOOL fault,NSString *session) {
  return @{@"event":@"fixture",@"build":@"clone0.117",@"pid":@7,@"session":session,@"sequence":@(sequence),
   @"time":@(1000+sequence*.1),@"state":@{@"appHash":@10,@"openSerial":@(serial),@"diagIncident":@(fault)}};
+}
+static NSDictionary *quitEvent(unsigned sequence,NSString *name,NSDictionary *details) {
+ NSMutableDictionary *e=[event(sequence,1,NO,@"00000000-0000-0000-0000-000000000001") mutableCopy];
+ NSMutableDictionary *state=[e[@"state"] mutableCopy];[state addEntriesFromDictionary:details];
+ e[@"event"]=name;e[@"state"]=state;return [e copy];
+}
+static int quitHistory(void) {
+ NSString *session=@"00000000-0000-0000-0000-000000000001";
+ NSDictionary *empty=@{@"schema":@1,@"incidents":@[]}, *control=empty, *archive=empty;
+ NSDictionary *h1=quitEvent(9000,@"switcher_hook_status",@{@"hookID":@1,@"status":@1});
+ NSDictionary *h2=quitEvent(9001,@"switcher_hook_status",@{@"hookID":@2,@"status":@5});
+ archive=PXWMDiagnosticMerge(archive,@[],h1);archive=PXWMDiagnosticMerge(archive,@[],h2);
+ CHECK(PXWMDiagnosticValidArchive(archive));CHECK(!archive[@"quitEvents"]);
+ CHECK([PXWMDiagnosticMerge(archive,@[],h2) isEqual:archive]);
+ NSMutableArray *recent=[NSMutableArray arrayWithObjects:h1,h2,nil], *clean=[NSMutableArray array];
+ for(unsigned i=0;i<350;i++) {
+  NSString *name=@[@"switcher_observe_skipped",@"exit_requested",@"host_process_exit"][i%3];
+  NSDictionary *q=quitEvent(10000+i,name,@{@"diagIncident":@YES});
+  archive=PXWMDiagnosticMerge(archive,recent,q);
+  CHECK([archive[@"incidents"] isEqual:control[@"incidents"]]);
+  CHECK([PXWMDiagnosticMerge(archive,recent,q) isEqual:archive]);
+  [recent addObject:q];while(recent.count>256)[recent removeObjectAtIndex:0];
+  NSMutableDictionary *e=[event(i,i>=51 && i<=60 ? i : 1,
+      i==20 || i==43 || i==45 || i==46 || i==50 || (i>=51 && i<=60),session) mutableCopy];
+  if(i==40)e[@"event"]=@"restore_postlayout_geometry_verified";
+  if(i==41 || i==42 || i==47) {
+   e[@"event"]=@"content_geometry_probe";
+   e[@"state"]=@{@"appHash":@10,@"openSerial":@1,@"diagIncident":@NO,@"measured":@YES,
+       @"bundleMatch":@(i!=41),@"canvasMatch":@YES,@"cardMatch":@YES};
+  }
+  if(i==44)e[@"event"]=@"native_close_no_transient_save";
+  if(i==46 || i==48 || i==49 || i==50) {
+   e[@"event"]=i==48 ? @"input_host_dispatch" : (i==49 ? @"input_closed" : @"input_host_arrived");
+   NSMutableDictionary *state=[e[@"state"] mutableCopy];state[@"inputSchema"]=@1;e[@"state"]=state;
+  }
+  control=PXWMDiagnosticMerge(control,clean,e);archive=PXWMDiagnosticMerge(archive,recent,e);
+  CHECK([archive[@"incidents"] isEqual:control[@"incidents"]]);
+  if(i==41)CHECK(![archive[@"incidents"][0][@"recovered"] boolValue]);
+  if(i==42)CHECK([archive[@"incidents"][0][@"recovered"] boolValue]);
+  if(i==43)CHECK([archive[@"incidents"] count]==2);
+  if(i==49) {
+   CHECK([archive[@"incidents"] count]==4);
+   CHECK([[archive[@"incidents"] lastObject][@"closed"] boolValue]);
+   CHECK(![[archive[@"incidents"] lastObject][@"recovered"] boolValue]);
+  }
+  [recent addObject:e];while(recent.count>256)[recent removeObjectAtIndex:0];
+  [clean addObject:e];while(clean.count>256)[clean removeObjectAtIndex:0];
+ }
+ CHECK(recent.count==256);CHECK(![recent containsObject:h1] && ![recent containsObject:h2]);
+ CHECK([archive[@"quitEvents"] count]==32);CHECK([archive[@"quitHooks"] count]==2);
+ CHECK([archive[@"quitEvents"][0][@"sequence"] unsignedIntValue]==10318);
+ CHECK([[archive[@"quitEvents"] lastObject][@"sequence"] unsignedIntValue]==10349);
+ CHECK([archive[@"quitHooks"][@"1"] isEqual:h1]);CHECK([archive[@"quitHooks"][@"2"] isEqual:h2]);
+ CHECK([archive[@"incidents"] count]==4);CHECK(PXWMDiagnosticValidArchive(archive));
+ NSDictionary *frozen=archive;
+ for(unsigned i=350;i<650;i++) archive=PXWMDiagnosticMerge(archive,recent,event(i,99,NO,session));
+ CHECK([archive isEqual:frozen]);
+ for(unsigned status=0;status<=5;status++) {
+  NSDictionary *h=quitEvent(11000+status,@"switcher_hook_status",@{@"hookID":@1,@"status":@(status)});
+  archive=PXWMDiagnosticMerge(archive,recent,h);CHECK(PXWMDiagnosticValidArchive(archive));
+  CHECK([archive[@"quitHooks"][@"1"] isEqual:h]);CHECK([archive[@"quitHooks"][@"2"] isEqual:h2]);
+  CHECK([archive[@"quitEvents"] isEqual:frozen[@"quitEvents"]]);
+ }
+ NSMutableDictionary *restart=[h1 mutableCopy];restart[@"session"]=@"00000000-0000-0000-0000-000000000002";
+ restart[@"sequence"]=@1;archive=PXWMDiagnosticMerge(archive,@[],restart);
+ CHECK([archive[@"quitHooks"][@"1"] isEqual:restart]);CHECK([archive[@"quitHooks"][@"2"] isEqual:h2]);
+ NSData *encoded=[NSPropertyListSerialization dataWithPropertyList:archive format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+ CHECK(encoded && encoded.length<=PXWMDiagnosticArchiveBytes);
+ id decoded=[NSPropertyListSerialization propertyListWithData:encoded options:0 format:NULL error:NULL];
+ CHECK(PXWMDiagnosticValidArchive(decoded));CHECK([decoded isEqual:archive]);
+ printf("PASS quitHistory checks=%u\n",checks);return 0;
+}
+static int quitValidation(void) {
+ NSDictionary *empty=@{@"schema":@1,@"incidents":@[]};CHECK(PXWMDiagnosticValidArchive(empty));
+ NSDictionary *q=quitEvent(1,@"switcher_observe_skipped",@{@"reason":@1});
+ NSDictionary *hook=quitEvent(2,@"switcher_hook_status",@{@"hookID":@1,@"status":@5});
+ CHECK(PXWMDiagnosticValidQuitEvent(q));CHECK(PXWMDiagnosticValidQuitEvent(hook));
+ CHECK(PXWMDiagnosticValidArchive(@{@"schema":@1,@"incidents":@[],@"quitEvents":@[],@"quitHooks":@{}}));
+ NSMutableArray *full=[NSMutableArray array];
+ for(unsigned i=0;i<32;i++)[full addObject:quitEvent(i,@"exit_requested",@{})];
+ CHECK(PXWMDiagnosticValidArchive(@{@"schema":@1,@"incidents":@[],@"quitEvents":full}));
+ [full addObject:q];
+ for(id bad in @[@42,@{},NSNull.null,full,@[@42],@[hook]]) {
+  CHECK(!PXWMDiagnosticValidArchive(@{@"schema":@1,@"incidents":@[],@"quitEvents":bad}));
+ }
+ for(NSDictionary *change in @[@{@"event":@"fixture"},@{@"event":@"exit"},@{@"event":@"host_process_exited"},
+      @{@"event":@42},@{@"build":@42},@{@"time":@(NAN)},@{@"pid":@(INFINITY)},
+      @{@"sequence":@(NAN)},@{@"sequence":@"1"},@{@"session":@"short"},
+      @{@"state":@{@"bundle":@"private.bundle"}},@{@"state":@{@"reason":@(INFINITY)}},
+      @{@"state":@[@1]},@{@"privateBundle":@"private.bundle"}]) {
+  NSMutableDictionary *bad=[q mutableCopy];[bad addEntriesFromDictionary:change];
+  CHECK(!PXWMDiagnosticValidQuitEvent(bad));
+  CHECK(!PXWMDiagnosticValidArchive(@{@"schema":@1,@"incidents":@[],@"quitEvents":@[bad]}));
+  if(PXWMDiagnosticQuitName(bad[@"event"]))CHECK([PXWMDiagnosticMerge(empty,@[],bad) isEqual:empty]);
+ }
+ NSMutableDictionary *state=[NSMutableDictionary dictionary];
+ for(unsigned i=0;i<129;i++)state[[NSString stringWithFormat:@"n%u",i]]=@1;
+ NSMutableDictionary *bad=[q mutableCopy];bad[@"state"]=state;CHECK(!PXWMDiagnosticValidQuitEvent(bad));
+ bad[@"state"]=@{[@"x" stringByPaddingToLength:65 withString:@"x" startingAtIndex:0]:@1};
+ CHECK(!PXWMDiagnosticValidQuitEvent(bad));
+ bad=[q mutableCopy];bad[@"event"]=[@"exit_" stringByPaddingToLength:97 withString:@"x" startingAtIndex:0];
+ CHECK(!PXWMDiagnosticValidQuitEvent(bad));
+ bad=[q mutableCopy];bad[@"build"]=[@"x" stringByPaddingToLength:65 withString:@"x" startingAtIndex:0];
+ CHECK(!PXWMDiagnosticValidQuitEvent(bad));
+ for(id hooks in @[@42,@[],NSNull.null,@{@"3":hook},@{@"1":q},@{@"2":hook},@{@"1":@42},
+      @{@"1":hook,@"2":hook,@"3":hook},@{@1:hook}]) {
+  CHECK(!PXWMDiagnosticValidArchive(@{@"schema":@1,@"incidents":@[],@"quitHooks":hooks}));
+ }
+ for(NSDictionary *details in @[@{@"hookID":@0,@"status":@5},@{@"hookID":@3,@"status":@5},
+      @{@"hookID":@1.5,@"status":@5},@{@"hookID":@"1",@"status":@5},@{@"status":@5},
+      @{@"hookID":@1},@{@"hookID":@1,@"status":@"ready"},@{@"hookID":@1,@"status":@(-1)},
+      @{@"hookID":@1,@"status":@6},@{@"hookID":@1,@"status":@1.5},@{@"hookID":@1,@"status":@(NAN)}]) {
+  bad=[hook mutableCopy];bad[@"state"]=details;CHECK(!PXWMDiagnosticValidQuitEvent(bad));
+  CHECK(!PXWMDiagnosticValidArchive(@{@"schema":@1,@"incidents":@[],@"quitHooks":@{@"1":bad}}));
+  CHECK([PXWMDiagnosticMerge(empty,@[],bad) isEqual:empty]);
+ }
+ // Newly created archives always carry finite metadata and numeric-only details.
+ printf("PASS quitValidation checks=%u\n",checks);return 0;
 }
 static int history(void) {
  NSString *session=@"00000000-0000-0000-0000-000000000001";
@@ -104,6 +224,8 @@ static int history(void) {
 int main(int argc,const char **argv) { @autoreleasepool {
  if(argc!=2)return 2;
  if(!strcmp(argv[1],"history"))return history();
+ if(!strcmp(argv[1],"quitHistory"))return quitHistory();
+ if(!strcmp(argv[1],"quitValidation"))return quitValidation();
  PXWMDiagnosticTestStore *store=[PXWMDiagnosticTestStore new];
  spin(^BOOL{return store.isLoaded || store.errorText.length>0;});CHECK(store.isLoaded);
  NSString *action=[NSString stringWithUTF8String:argv[1]];
@@ -117,6 +239,72 @@ int main(int argc,const char **argv) { @autoreleasepool {
   CHECK(recent.count==256);CHECK([archive[@"incidents"] count]==1);
   CHECK([archive[@"incidents"][0][@"trigger"][@"state"][@"index"] unsignedIntValue]==20);
   CHECK([archive[@"incidents"][0][@"after"] count]==12);CHECK((store.observedHealth&255)==PXWMDiagnosticVerified);
+ } else if([action isEqual:@"quitRollover"]) {
+  [store diagnostic:@"switcher_hook_status" details:@{@"hookID":@1,@"status":@1}];
+  [store diagnostic:@"switcher_hook_status" details:@{@"hookID":@2,@"status":@5}];CHECK(barrier(store));
+  NSDictionary *startup=[NSDictionary dictionaryWithContentsOfFile:inc][@"quitHooks"];
+  CHECK(startup.count==2);CHECK(store.archiveWrites==2);
+  [store diagnostic:@"fixture" details:@{@"appHash":@10,@"openSerial":@1,@"diagIncident":@YES}];CHECK(barrier(store));
+  NSArray *legacy=[NSDictionary dictionaryWithContentsOfFile:inc][@"incidents"];
+  for(unsigned i=0;i<40;i++) {
+   [store diagnostic:@[@"switcher_observe_skipped",@"exit_requested",@"host_process_exit"][i%3]
+       details:@{@"appHash":@10,@"openSerial":@1,@"diagIncident":@YES,@"index":@(i)}];
+   if(i%25==24)CHECK(barrier(store));
+  }
+  CHECK(barrier(store));
+  NSDictionary *archive=[NSDictionary dictionaryWithContentsOfFile:inc];
+  CHECK(PXWMDiagnosticValidArchive(archive));CHECK([archive[@"quitEvents"] count]==32);
+  CHECK([archive[@"quitEvents"][0][@"state"][@"index"] unsignedIntValue]==8);
+  CHECK([archive[@"quitHooks"] isEqual:startup]);CHECK([archive[@"incidents"] isEqual:legacy]);
+  unsigned writes=store.archiveWrites;
+  for(unsigned i=0;i<257;i++) {
+   [store diagnostic:@"fixture" details:@{@"appHash":@10,@"openSerial":@99,@"index":@(i)}];
+   if(i%25==24)CHECK(barrier(store));
+  }
+  CHECK(barrier(store));CHECK(store.archiveWrites==writes);
+  CHECK([[NSDictionary dictionaryWithContentsOfFile:inc] isEqual:archive]);
+  NSArray *recent=[NSArray arrayWithContentsOfFile:log];CHECK(recent.count==256);
+  for(NSDictionary *e in recent)CHECK([e[@"event"] isEqual:@"fixture"]);
+  CHECK((store.observedHealth&255)==PXWMDiagnosticVerified);
+  CHECK([NSData dataWithContentsOfFile:inc].length<=PXWMDiagnosticArchiveBytes);
+  PXWMDiagnosticTestStore *reopened=[PXWMDiagnosticTestStore new];
+  spin(^BOOL{return reopened.isLoaded || reopened.errorText.length>0;});CHECK(reopened.isLoaded);
+  [reopened diagnostic:@"switcher_hook_status" details:@{@"hookID":@1,@"status":@5}];CHECK(barrier(reopened));
+  NSDictionary *updated=[NSDictionary dictionaryWithContentsOfFile:inc];CHECK(PXWMDiagnosticValidArchive(updated));
+  CHECK([updated[@"quitHooks"][@"1"][@"state"][@"status"] unsignedIntValue]==5);
+  CHECK([updated[@"quitHooks"][@"2"] isEqual:startup[@"2"]]);
+  CHECK(![updated[@"quitHooks"][@"1"][@"session"] isEqual:startup[@"1"][@"session"]]);
+  CHECK([updated[@"quitEvents"] isEqual:archive[@"quitEvents"]]);
+  CHECK([updated[@"incidents"] isEqual:legacy]);
+ } else if([action isEqual:@"quitLegacy"]) {
+  NSDictionary *e=event(10,1,YES,@"00000000-0000-0000-0000-000000000001");
+  NSDictionary *legacy=PXWMDiagnosticMerge(@{@"schema":@1,@"incidents":@[]},@[],e);
+  CHECK(!legacy[@"quitHooks"] && !legacy[@"quitEvents"]);CHECK(PXWMDiagnosticValidArchive(legacy));
+  CHECK([legacy writeToFile:inc atomically:YES]);
+  [store diagnostic:@"fixture" details:@{}];CHECK(barrier(store));CHECK(store.archiveWrites==0);
+  CHECK([[NSDictionary dictionaryWithContentsOfFile:inc] isEqual:legacy]);
+  [store diagnostic:@"exit_requested" details:@{@"reason":@1}];
+  [store diagnostic:@"switcher_hook_status" details:@{@"hookID":@2,@"status":@3}];CHECK(barrier(store));
+  NSDictionary *upgraded=[NSDictionary dictionaryWithContentsOfFile:inc];CHECK(PXWMDiagnosticValidArchive(upgraded));
+  CHECK([upgraded[@"schema"] isEqual:@1]);CHECK([upgraded[@"incidents"] isEqual:legacy[@"incidents"]]);
+  CHECK([upgraded[@"quitEvents"] count]==1);CHECK([upgraded[@"quitHooks"] count]==1);
+  CHECK((store.observedHealth&255)==PXWMDiagnosticVerified);
+ } else if([action isEqual:@"quitCorrupt"]) {
+  NSDictionary *q=quitEvent(1,@"exit_requested",@{});
+  NSDictionary *hook=quitEvent(2,@"switcher_hook_status",@{@"hookID":@1,@"status":@5});
+  NSMutableArray *over=[NSMutableArray array];for(unsigned i=0;i<33;i++)[over addObject:q];
+  for(NSDictionary *bad in @[@{@"schema":@1,@"incidents":@[],@"quitEvents":@"wrong"},
+       @{@"schema":@1,@"incidents":@[],@"quitEvents":over},
+       @{@"schema":@1,@"incidents":@[],@"quitEvents":@[hook]},
+       @{@"schema":@1,@"incidents":@[],@"quitHooks":@{@"2":hook}},
+       @{@"schema":@1,@"incidents":@[],@"quitHooks":@{@"1":@42}}]) {
+   CHECK([bad writeToFile:inc atomically:YES]);NSData *bytes=[NSData dataWithContentsOfFile:inc];
+   unsigned writes=store.archiveWrites;
+   [store diagnostic:@"exit_requested" details:@{@"reason":@1}];CHECK(barrier(store));
+   CHECK((store.observedHealth&255)==PXWMDiagnosticArchiveReadFailed);CHECK(store.archiveWrites==writes);
+   CHECK([[NSData dataWithContentsOfFile:inc] isEqual:bytes]);CHECK(store.isLoaded);
+   CHECK([NSArray arrayWithContentsOfFile:log].count>0);
+  }
  } else if([action hasPrefix:@"fault"]) {
   unsigned mode=(unsigned)[[action substringFromIndex:5] intValue];CHECK(mode>=1 && mode<=7);
   NSDictionary *snapshot=store.snapshot;store.fault=mode;

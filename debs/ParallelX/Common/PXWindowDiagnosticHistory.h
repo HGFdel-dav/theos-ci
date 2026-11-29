@@ -29,10 +29,38 @@ static inline BOOL PXWMDiagnosticSameWindow(NSDictionary *a,NSDictionary *b) {
         [a[@"pid"] isEqual:b[@"pid"]] && x[@"appHash"] && x[@"openSerial"] &&
         [x[@"appHash"] isEqual:y[@"appHash"]] && [x[@"openSerial"] isEqual:y[@"openSerial"]];
 }
+static inline BOOL PXWMDiagnosticQuitName(id name) {
+    return [name isKindOfClass:NSString.class] && ([name hasPrefix:@"switcher_"] ||
+        [name hasPrefix:@"exit_"] || [name isEqual:@"host_process_exit"]);
+}
+static inline BOOL PXWMDiagnosticValidQuitEvent(id item) {
+    if (!PXWMDiagnosticValidEvent(item) || !PXWMDiagnosticQuitName(item[@"event"])) return NO;
+    for (id key in item)
+        if (![@[@"event",@"build",@"session",@"sequence",@"time",@"pid",@"state"] containsObject:key]) return NO;
+    for (NSString *key in @[@"pid",@"sequence"])
+        if (item[key] && (![item[key] isKindOfClass:NSNumber.class] || !isfinite([item[key] doubleValue]))) return NO;
+    if ([item[@"event"] isEqual:@"switcher_hook_status"]) {
+        NSDictionary *state=item[@"state"]; double status=[state[@"status"] doubleValue];
+        return ([state[@"hookID"] isEqual:@1] || [state[@"hookID"] isEqual:@2]) && state[@"status"] &&
+            status>=0 && status<=5 && floor(status)==status;
+    }
+    return YES;
+}
 static inline BOOL PXWMDiagnosticValidArchive(id archive) {
     if (![archive isKindOfClass:NSDictionary.class] || ![archive[@"schema"] isEqual:@1] ||
         ![archive[@"incidents"] isKindOfClass:NSArray.class] ||
         [archive[@"incidents"] count]>PXWMDiagnosticIncidentLimit) return NO;
+    id quits=archive[@"quitEvents"], hooks=archive[@"quitHooks"];
+    if (quits && (![quits isKindOfClass:NSArray.class] || [quits count]>32)) return NO;
+    for (id item in quits)
+        if (!PXWMDiagnosticValidQuitEvent(item) || [item[@"event"] isEqual:@"switcher_hook_status"]) return NO;
+    if (hooks && (![hooks isKindOfClass:NSDictionary.class] || [hooks count]>2)) return NO;
+    for (id key in hooks) {
+        id item=hooks[key];
+        if (!([key isEqual:@"1"] || [key isEqual:@"2"]) || !PXWMDiagnosticValidQuitEvent(item) ||
+            ![item[@"event"] isEqual:@"switcher_hook_status"] ||
+            ![item[@"state"][@"hookID"] isEqual:([key isEqual:@"1"] ? @1 : @2)]) return NO;
+    }
     for (id item in archive[@"incidents"]) {
         if (![item isKindOfClass:NSDictionary.class] || !PXWMDiagnosticValidEvent(item[@"trigger"]) ||
             ![item[@"before"] isKindOfClass:NSArray.class] || [item[@"before"] count]>PXWMDiagnosticBeforeLimit ||
@@ -55,6 +83,22 @@ static inline BOOL PXWMDiagnosticValidArchive(id archive) {
  * A new faulty opening may evict the oldest of four, explicitly bounded. */
 static inline NSDictionary *PXWMDiagnosticMerge(NSDictionary *previous,NSArray *recent,
                                                NSDictionary *event) {
+    if (PXWMDiagnosticQuitName(event[@"event"])) {
+        if (!PXWMDiagnosticValidQuitEvent(event)) return previous;
+        NSMutableDictionary *next=[previous mutableCopy];
+        if ([event[@"event"] isEqual:@"switcher_hook_status"]) {
+            NSMutableDictionary *hooks=[previous[@"quitHooks"] mutableCopy] ?: [NSMutableDictionary dictionary];
+            hooks[[event[@"state"][@"hookID"] isEqual:@1] ? @"1" : @"2"]=event;
+            next[@"quitHooks"]=hooks;
+        } else {
+            NSMutableArray *quits=[previous[@"quitEvents"] mutableCopy] ?: [NSMutableArray array];
+            if ([quits containsObject:event]) return previous;
+            [quits addObject:event];
+            while (quits.count>32) [quits removeObjectAtIndex:0];
+            next[@"quitEvents"]=quits;
+        }
+        return next;
+    }
     NSMutableArray *incidents=[previous[@"incidents"] mutableCopy] ?: [NSMutableArray array];
     BOOL found=NO;
     for (NSUInteger cursor=incidents.count;cursor>0;cursor--) {
@@ -101,7 +145,7 @@ static inline NSDictionary *PXWMDiagnosticMerge(NSDictionary *previous,NSArray *
         event[@"state"][@"appHash"] && event[@"state"][@"openSerial"] && event[@"session"]) {
         NSMutableArray *before=[NSMutableArray array];
         for (NSDictionary *entry in recent) {
-            if (PXWMDiagnosticSameWindow(entry,event) &&
+            if (!PXWMDiagnosticQuitName(entry[@"event"]) && PXWMDiagnosticSameWindow(entry,event) &&
                 ![entry[@"sequence"] isEqual:event[@"sequence"]]) [before addObject:entry];
         }
         if (before.count>PXWMDiagnosticBeforeLimit)
@@ -109,5 +153,6 @@ static inline NSDictionary *PXWMDiagnosticMerge(NSDictionary *previous,NSArray *
         [incidents addObject:@{@"trigger":event,@"before":before,@"after":@[]}];
         while (incidents.count>PXWMDiagnosticIncidentLimit) [incidents removeObjectAtIndex:0];
     }
-    return @{@"schema":@1,@"incidents":incidents};
+    NSMutableDictionary *next=[previous mutableCopy];
+    next[@"incidents"]=incidents; return next;
 }
