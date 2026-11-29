@@ -43,8 +43,8 @@
 static unsigned checks;
 #define CHECK(x) do { checks++;if(!(x)){fprintf(stderr,"FAIL line %d %s\n",__LINE__,#x);return 1;} } while(0)
 static BOOL barrier(PXWindowMemoryStore *store) {
- // The existing no-change settings transaction completes on the same worker
- // after all preceding log writes; unlike a notification, it cannot be stale.
+ // The settings transaction runs on the serial writer after queued work.
+ // It also logs its own settings verification/notification; not a read-only fence.
  return drain(store);
 }
 static NSDictionary *event(unsigned sequence,unsigned serial,BOOL fault,NSString *session) {
@@ -259,12 +259,25 @@ int main(int argc,const char **argv) { @autoreleasepool {
   unsigned writes=store.archiveWrites;
   for(unsigned i=0;i<257;i++) {
    [store diagnostic:@"fixture" details:@{@"appHash":@10,@"openSerial":@99,@"index":@(i)}];
-   if(i%25==24)CHECK(barrier(store));
+   if(i%25==24 || i==256) {
+    // Wait on the actual last persisted row. A settings write here would itself
+    // insert non-fixture records into the 256 entries this test is measuring.
+    __block BOOL persisted=NO;
+    spin(^BOOL { @autoreleasepool {
+     NSDictionary *last=[NSArray arrayWithContentsOfFile:log].lastObject;
+     persisted=[last[@"event"] isEqual:@"fixture"] && [last[@"state"][@"openSerial"] isEqual:@99] &&
+               [last[@"state"][@"index"] isEqual:@(i)]; return persisted;
+    }}); CHECK(persisted);
+   }
   }
-  CHECK(barrier(store));CHECK(store.archiveWrites==writes);
+  CHECK(store.archiveWrites==writes);
   CHECK([[NSDictionary dictionaryWithContentsOfFile:inc] isEqual:archive]);
   NSArray *recent=[NSArray arrayWithContentsOfFile:log];CHECK(recent.count==256);
-  for(NSDictionary *e in recent)CHECK([e[@"event"] isEqual:@"fixture"]);
+  unsigned expectedIndex=1;
+  for(NSDictionary *e in recent) {
+   CHECK([e[@"event"] isEqual:@"fixture"]);CHECK([e[@"state"][@"openSerial"] isEqual:@99]);
+   CHECK([e[@"state"][@"index"] isEqual:@(expectedIndex)]);++expectedIndex;
+  }
   CHECK((store.observedHealth&255)==PXWMDiagnosticVerified);
   CHECK([NSData dataWithContentsOfFile:inc].length<=PXWMDiagnosticArchiveBytes);
   PXWMDiagnosticTestStore *reopened=[PXWMDiagnosticTestStore new];
