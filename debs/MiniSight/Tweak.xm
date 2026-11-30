@@ -227,7 +227,6 @@ static void MiniSightReplyToPluginProbe(void) {
 
 static void MiniSightReconcileAppPresentation(void) {
     NSCAssert([NSThread isMainThread], @"MiniSight presentation is main-thread owned");
-    MiniSightUpdateMusic();
     BOOL appOwns = MiniSightAppOwnsPresentation();
     BOOL wantsOverlay = MiniSightShown() && (MiniSightAlwaysShow() || gMiniSightBurst);
     if (appOwns) {
@@ -743,7 +742,7 @@ static NSString *const kMiniSightCenterY   = @"MiniSightCenterY";
 static NSString *const kMiniSightText      = @"Minis 操作中";
 // 版本号：与 DEBIAN/control 的 Version 同步。诊断日志会打印它，
 // 便于装机后确认跑的是哪一版（strings MiniSight.dylib | grep 也能看到）。
-static NSString *const kMiniSightVersion   = @"0.8.61";
+static NSString *const kMiniSightVersion   = @"0.8.62";
 
 #pragma mark - 全局状态
 

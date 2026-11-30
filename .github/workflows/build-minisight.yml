@@ -31,7 +31,7 @@ jobs:
         working-directory: debs/MiniSight
         run: |
           set -euo pipefail
-          test "$(sed -n 's/^Version: //p' control)" = "0.8.61"
+          test "$(sed -n 's/^Version: //p' control)" = "0.8.62"
           python3 ../MiniSightRhythmService/scripts/check_manifest.py
           make -f ../MiniSightRhythmService/build/Pair.mk source-check
           make -f ../MiniSightRhythmService/build/Pair.mk live-check

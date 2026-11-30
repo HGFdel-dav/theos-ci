@@ -117,7 +117,7 @@
     },
     "scripts/check_contract.py": {
       "bytes": 5103,
-      "sha256": "c65068570e0d71088073c16063f36428810d6a645b1b41f0080e4c99f83b0da4"
+      "sha256": "4983944e661630d895eb06d1aa686f62331c1b81bcae77757e0e84af53fc9b2c"
     },
     "scripts/check_local.py": {
       "bytes": 3894,
@@ -137,7 +137,7 @@
     },
     "scripts/package_pair.py": {
       "bytes": 8931,
-      "sha256": "1eabc22ae928764c80818a2f6b1755a7494dbae95ba8a27e1c8d4a638bfcc756"
+      "sha256": "df9b7b6713b5618d5bae47f241e711cbe42efd2f798fc4cbeab5d74046f6ec85"
     },
     "scripts/sync_source.py": {
       "bytes": 2945,
@@ -161,7 +161,7 @@
     },
     "scripts/test_single_support.py": {
       "bytes": 12709,
-      "sha256": "319b14c797019ed628d3e4f46d03da81401f5a547a3539de1b537af97fb4098c"
+      "sha256": "4e0f1159c7d6b0e94a316ca834a636a516d531b6a2fd8867e87bf3bce50214ae"
     },
     "shared/MiniSightRhythmAnalyzer.cpp": {
       "bytes": 9601,
@@ -209,7 +209,7 @@
     }
   },
   "format": 1,
-  "scope": "local diagnostic counters/optional health readback; existing capture scopes, PCM format and pinned shared imports unchanged; not built or run on device",
+  "scope": "plugin-only unified package build/test adapter; unchanged .57 runtime and shared imports; no artifacts",
   "shared_imports": {
     "MiniSightRhythmAnalyzer.cpp": "1cfcadc65bcc9db84e88bdd14a55fe75455cc05959cbce3e12e84c6a7d9225b0",
     "MiniSightRhythmAnalyzer.h": "c220a0cee65149b92af9cf5cd28a286f8962c2130c0e29718050f32fb1d47990",
