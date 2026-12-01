@@ -1,25 +1,13 @@
 #include "ServerInternal.h"
 
-#include <sched.h>
-#include <unistd.h>
 
 namespace MSHFServer {
 
 CaptureZeroStorage gCaptureZeroStorage{};
 CaptureEngineState gCapture{};
+ObservationRegistry gObservations{};
 
-namespace {
-
-Candidate *FindCandidate(AudioUnit unit) {
-    for (Candidate &candidate : gCapture.candidates) {
-        if (candidate.used && candidate.unit == unit) {
-            return &candidate;
-        }
-    }
-    return nullptr;
-}
-
-bool IsEligibleUnit(AudioUnit unit) {
+bool NativeUnitIsEligible(AudioUnit unit) {
     if (!unit) {
         return false;
     }
@@ -32,16 +20,16 @@ bool IsEligibleUnit(AudioUnit unit) {
                kAudioUnitScope_Output, 0);
 }
 
-bool DescribeSource(Candidate *candidate, SourceDescription *description) {
-    if (!candidate || !candidate->used || !candidate->initialized ||
-        !description) {
-        return false;
-    }
-
-    AudioComponent component = AudioComponentInstanceGetComponent(candidate->unit);
+bool SnapshotNativeSource(AudioUnit unit, SourceDescription *description, uint64_t ticket) {
+    if (description) *description = {};
+    if (!unit || !description || !gObservations.reserved(ticket)) return false;
+    const uint64_t snapshotEpoch = gCapture.formatEpoch.load(std::memory_order_seq_cst);
+    description->unit = unit;
+    AudioComponent component = AudioComponentInstanceGetComponent(unit);
     AudioComponentDescription componentDescription{};
-    if (!component ||
+    if (!component || !gObservations.reserved(ticket) ||
         AudioComponentGetDescription(component, &componentDescription) != noErr ||
+        !gObservations.reserved(ticket) ||
         !MSRhythmAdmission::AppleOutputMixer(componentDescription.componentType,
             componentDescription.componentSubType,
             componentDescription.componentManufacturer, kAudioUnitScope_Output, 0)) {
@@ -50,13 +38,15 @@ bool DescribeSource(Candidate *candidate, SourceDescription *description) {
 
     AudioStreamBasicDescription format{};
     UInt32 formatSize = sizeof(format);
-    if (AudioUnitGetProperty(candidate->unit, kAudioUnitProperty_StreamFormat,
+    if (AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat,
                              kAudioUnitScope_Output, 0, &format,
                              &formatSize) != noErr ||
         formatSize != sizeof(format)) {
         gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::FormatQueryRejected);
         return false;
     }
+    if (!gObservations.reserved(ticket) ||
+        gCapture.formatEpoch.load(std::memory_order_seq_cst) != snapshotEpoch) return false;
     const MSRhythmAdmission::Format admitted = {format.mFormatID,
         format.mFormatFlags, format.mBitsPerChannel, format.mChannelsPerFrame,
         format.mBytesPerFrame, format.mBytesPerPacket, format.mFramesPerPacket,
@@ -73,7 +63,7 @@ bool DescribeSource(Candidate *candidate, SourceDescription *description) {
 
     UInt32 maximumFrames = 0;
     UInt32 maximumFramesSize = sizeof(maximumFrames);
-    if (AudioUnitGetProperty(candidate->unit,
+    if (AudioUnitGetProperty(unit,
                              kAudioUnitProperty_MaximumFramesPerSlice,
                              kAudioUnitScope_Global, 0, &maximumFrames,
                              &maximumFramesSize) != noErr ||
@@ -86,8 +76,9 @@ bool DescribeSource(Candidate *candidate, SourceDescription *description) {
         return false;
     }
 
-    description->unit = candidate->unit;
-    description->candidateGeneration = candidate->generation;
+    if (!gObservations.reserved(ticket) ||
+        gCapture.formatEpoch.load(std::memory_order_seq_cst) != snapshotEpoch) return false;
+    description->unit = unit;
     description->bus = 0;
     description->format = format;
     description->layout = layout;
@@ -96,6 +87,8 @@ bool DescribeSource(Candidate *candidate, SourceDescription *description) {
     gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::SourceAdmitted);
     return true;
 }
+
+namespace {
 
 bool DescriptionsEqual(const SourceDescription &left,
                        const SourceDescription &right) {
@@ -108,6 +101,7 @@ bool DescriptionsEqual(const SourceDescription &left,
     CaptureSource comparable{};
     comparable.unit = left.unit;
     comparable.candidateGeneration = left.candidateGeneration;
+    comparable.formatEpoch = left.formatEpoch;
     comparable.bus = left.bus;
     comparable.format = left.format;
     comparable.layout = left.layout;
@@ -199,12 +193,10 @@ void ResetCaptureState() {
 }
 
 bool PendingSourceStillValid() {
-    if (!gCapture.pendingSource.valid) {
-        return false;
-    }
-    Candidate *candidate = FindCandidate(gCapture.pendingSource.unit);
-    return candidate && candidate->initialized &&
-           candidate->generation == gCapture.pendingSource.candidateGeneration;
+    if (!gCapture.pendingSource.valid || !FormatEpochIsCurrent(gCapture.pendingSource.formatEpoch)) return false;
+    SourceDescription observed{};
+    return gObservations.read(gCapture.pendingSource.candidateGeneration, &observed) &&
+        observed.valid && observed.unit == gCapture.pendingSource.unit;
 }
 
 void ContinueTransition();
@@ -270,11 +262,19 @@ void ContinueTransition() {
     uint64_t sourceGeneration = NextSourceGeneration();
     source->unit = gCapture.pendingSource.unit;
     source->candidateGeneration = gCapture.pendingSource.candidateGeneration;
+    source->formatEpoch = gCapture.pendingSource.formatEpoch;
     source->streamEpoch = gCapture.streamEpoch;
     source->bus = gCapture.pendingSource.bus;
     source->format = gCapture.pendingSource.format;
     source->layout = gCapture.pendingSource.layout;
     source->maximumFrames = gCapture.pendingSource.maximumFrames;
+    // Recheck after drain/reset/slot initialization, immediately before publication.
+    // This is an admission fence, not a lock against host buffer destruction.
+    if (!FormatEpochIsCurrent(source->formatEpoch)) {
+        memset(&gCapture.pendingSource, 0, sizeof(gCapture.pendingSource));
+        gCapture.refreshRequested.store(true, std::memory_order_release);
+        return;
+    }
     source->sourceGeneration.store(sourceGeneration,
                                    std::memory_order_release);
     source->gate.store(0, std::memory_order_release);
@@ -286,14 +286,6 @@ void ContinueTransition() {
     memset(&gCapture.pendingSource, 0, sizeof(gCapture.pendingSource));
 }
 
-void SelectCandidate(Candidate *candidate) {
-    SourceDescription description{};
-    if (DescribeBestSource(candidate, &description)) {
-        BeginTransition(&description);
-    } else {
-        BeginTransition(nullptr);
-    }
-}
 
 bool ValidateBuffers(const CaptureSource *source, UInt32 frames,
                      const AudioBufferList *buffers) {
@@ -360,21 +352,54 @@ void WriteCapturedSegment(const CaptureSource *source,
 
 } // namespace
 
-/// Admits one callback into a source slot unless teardown has closed its gate.
-/// This operation is lock-free and never waits.
+// Epochs reject old work; they are NOT locks over native AudioUnit memory.
+// Native cleanup/reconfiguration cannot wait for our worker or socket syscall.
+void BeginFormatChange() {
+    gCapture.formatSettersInFlight.fetch_add(1, std::memory_order_seq_cst);
+    gCapture.formatEpoch.fetch_add(1, std::memory_order_seq_cst);
+    gCapture.refreshRequested.store(true, std::memory_order_release);
+}
+
+void EndFormatChange() {
+    gCapture.formatEpoch.fetch_add(1, std::memory_order_seq_cst);
+    gCapture.formatSettersInFlight.fetch_sub(1, std::memory_order_seq_cst);
+    gCapture.refreshRequested.store(true, std::memory_order_release);
+}
+
+bool FormatEpochIsCurrent(uint64_t epoch) {
+    return gCapture.formatSettersInFlight.load(std::memory_order_seq_cst) == 0 &&
+           gCapture.formatEpoch.load(std::memory_order_seq_cst) == epoch &&
+           gCapture.formatSettersInFlight.load(std::memory_order_seq_cst) == 0;
+}
+
+bool ReadStableFormatEpoch(uint64_t *epoch) {
+    const uint64_t snapshot = gCapture.formatEpoch.load(std::memory_order_seq_cst);
+    if (!FormatEpochIsCurrent(snapshot)) return false;
+    *epoch = snapshot;
+    return true;
+}
+
+bool TryEnterFormatCommit(uint64_t epoch) {
+    if (!epoch || !FormatEpochIsCurrent(epoch)) return false;
+    gCapture.formatCommitsInFlight.fetch_add(1, std::memory_order_seq_cst);
+    if (FormatEpochIsCurrent(epoch)) return true;
+    gCapture.formatCommitsInFlight.fetch_sub(1, std::memory_order_seq_cst);
+    return false;
+}
+
+void ExitFormatCommit() {
+    gCapture.formatCommitsInFlight.fetch_sub(1, std::memory_order_seq_cst);
+}
+
+/// Makes one bounded admission attempt; contention drops this observation.
+/// Strong CAS avoids spurious failure without retrying on the render thread.
 bool GateEnter(CaptureSource *source) {
     uint64_t value = source->gate.load(std::memory_order_acquire);
-    while ((value & kGateClosed) == 0) {
-        if ((value & kGateCountMask) == kGateCountMask) {
-            return false;
-        }
-        if (source->gate.compare_exchange_weak(
-                value, value + 1, std::memory_order_acquire,
-                std::memory_order_relaxed)) {
-            return true;
-        }
-    }
-    return false;
+    if ((value & kGateClosed) != 0 ||
+        (value & kGateCountMask) == kGateCountMask) return false;
+    return source->gate.compare_exchange_strong(
+        value, value + 1, std::memory_order_acquire,
+        std::memory_order_relaxed);
 }
 
 /// Releases one render callback previously admitted by `GateEnter`.
@@ -412,80 +437,34 @@ CaptureSource *ActiveSourceOnControlQueue() {
                : nullptr;
 }
 
-bool WaitForSourceDrain(SourceDrainHandle handle) {
-    if (!handle.source || handle.sourceGeneration == 0) {
-        return true;
-    }
-    uint32_t yields = 0;
-    const uint64_t startNs = MonotonicNanoseconds();
-    MSHFLifecyclePolicy::Backoff backoff{};
-    while (handle.source->sourceGeneration.load(std::memory_order_acquire) ==
-               handle.sourceGeneration &&
-           (handle.source->gate.load(std::memory_order_acquire) &
-            kGateCountMask) != 0) {
-        if (yields++ < MSHFLifecyclePolicy::kFastYieldCount) {
-            sched_yield();
-        } else {
-            const uint64_t elapsedNs = MonotonicNanoseconds() - startNs;
-            if (MSHFLifecyclePolicy::ShouldQuarantine(elapsedNs)) {
-                RunControlSync(^{
-                  QuarantineSource(handle);
-                  ++gCapture.sourceDrainTimeoutCount;
-                });
-                return false;
+bool DescribeBestSource(uint64_t preferred, SourceDescription *description) {
+    if (!description) return false;
+    *description = {};
+    uint64_t epoch = 0;
+    if (!ReadStableFormatEpoch(&epoch)) return false;
+    SourceDescription value{};
+    if (preferred && gObservations.read(preferred, &value) && value.valid) {
+        *description = value; description->candidateGeneration = preferred;
+    } else {
+        for (size_t index = 0; index < kCandidateCapacity; ++index) {
+            uint64_t token = 0;
+            if (gObservations.readAt(index, &value, &token) && value.valid &&
+                (!description->valid || token > description->candidateGeneration)) {
+                *description = value; description->candidateGeneration = token;
             }
-            const uint64_t delayNs =
-                MSHFLifecyclePolicy::NextDelay(&backoff);
-            usleep(static_cast<useconds_t>(
-                std::max<uint64_t>(delayNs / 1000, 1)));
         }
     }
-    return true;
-}
-
-Candidate *NewestInitializedCandidate() {
-    Candidate *newest = nullptr;
-    for (Candidate &candidate : gCapture.candidates) {
-        if (candidate.used && candidate.initialized &&
-            (!newest || candidate.order > newest->order)) {
-            newest = &candidate;
-        }
-    }
-    return newest;
-}
-
-bool DescribeBestSource(Candidate *preferred,
-                        SourceDescription *description) {
-    if (!description) {
-        return false;
-    }
-    if (preferred && DescribeSource(preferred, description)) {
-        return true;
-    }
-
-    Candidate *best = nullptr;
-    SourceDescription bestDescription{};
-    for (Candidate &candidate : gCapture.candidates) {
-        if (&candidate == preferred || !candidate.used ||
-            !candidate.initialized || (best && candidate.order <= best->order)) {
-            continue;
-        }
-        SourceDescription candidateDescription{};
-        if (DescribeSource(&candidate, &candidateDescription)) {
-            best = &candidate;
-            bestDescription = candidateDescription;
-        }
-    }
-    if (!best) {
-        return false;
-    }
-    *description = bestDescription;
+    if (!description->valid || !FormatEpochIsCurrent(epoch)) return false;
+    description->formatEpoch = epoch;
     return true;
 }
 
 bool SourceMatchesDescription(const CaptureSource *source,
                               const SourceDescription &description) {
-    if (!source || !description.valid || source->unit != description.unit ||
+    if (!source || !description.valid ||
+        source->formatEpoch != description.formatEpoch ||
+        !FormatEpochIsCurrent(description.formatEpoch) ||
+        source->unit != description.unit ||
         source->candidateGeneration != description.candidateGeneration ||
         source->bus != description.bus || source->layout != description.layout ||
         source->maximumFrames != description.maximumFrames) {
@@ -554,136 +533,11 @@ SourceDrainHandle BeginTransition(const SourceDescription *description) {
     return drainHandle;
 }
 
-bool RegisterCandidate(AudioUnit unit, bool initialized) {
-    gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::CandidateSeen);
-    if (!IsEligibleUnit(unit)) {
-        gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::CandidateRejected);
-        return false;
-    }
-    Candidate *candidate = FindCandidate(unit);
-    if (!candidate) {
-        for (Candidate &slot : gCapture.candidates) {
-            if (!slot.used) {
-                candidate = &slot;
-                memset(candidate, 0, sizeof(*candidate));
-                candidate->unit = unit;
-                candidate->used = true;
-                candidate->generation = ++gCapture.candidateGeneration;
-                break;
-            }
-        }
-    }
-    if (!candidate) {
-        gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::CandidateRejected);
-        ++gCapture.candidateSaturationCount;
-        return false;
-    }
-
-    gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::CandidateAdmitted);
-    bool becameInitialized = initialized && !candidate->initialized;
-    if (!becameInitialized) {
-        return true;
-    }
-    candidate->initialized = true;
-    candidate->order = ++gCapture.candidateOrder;
-    SourceDescription description{};
-    if (DescribeSource(candidate, &description)) {
-        SelectCandidate(candidate);
-    }
-    return true;
-}
-
-void RequestRefreshForPropertyChange(AudioUnit unit) {
-    Candidate *candidate = FindCandidate(unit);
-    if (!candidate || !candidate->initialized) {
-        return;
-    }
-    CaptureSource *active = ActiveSourceOnControlQueue();
-    bool activeCandidate = active && active->unit == unit &&
-                           active->candidateGeneration ==
-                               candidate->generation;
-    bool pendingCandidate = gCapture.pendingSource.valid &&
-                            gCapture.pendingSource.unit == unit &&
-                            gCapture.pendingSource.candidateGeneration ==
-                                candidate->generation;
-    if (activeCandidate || pendingCandidate || !active) {
-        gCapture.refreshRequested.store(true, std::memory_order_release);
-    }
-}
-
-CandidateRollback DeactivateCandidate(AudioUnit unit) {
-    Candidate *candidate = FindCandidate(unit);
-    if (!candidate) {
-        return {};
-    }
-    CandidateRollback rollback{candidate, *candidate, {}};
-    SourceDrainHandle existingDrain{};
-    if (gCapture.drainingSource && gCapture.drainingSource->unit == unit) {
-        existingDrain = CurrentDrainHandle();
-    } else {
-        for (uint32_t slot = 0; slot < kSourceSlotCount; ++slot) {
-            CaptureSource *source = &gCapture.sourceSlots[slot];
-            if (gCapture.sourceQuarantined[slot] && source->unit == unit) {
-                existingDrain = {source,
-                                 gCapture.quarantinedGeneration[slot]};
-                break;
-            }
-        }
-    }
-    CaptureSource *active = ActiveSourceOnControlQueue();
-    bool wasActive = active && active->unit == unit;
-    candidate->initialized = false;
-    candidate->generation = ++gCapture.candidateGeneration;
-
-    if (wasActive || (gCapture.pendingSource.valid && gCapture.pendingSource.unit == unit)) {
-        Candidate *replacement = NewestInitializedCandidate();
-        SourceDescription description{};
-        SourceDrainHandle newDrain =
-            DescribeBestSource(replacement, &description)
-                ? BeginTransition(&description)
-                : BeginTransition(nullptr);
-        rollback.drainHandle = newDrain.source ? newDrain : existingDrain;
-        return rollback;
-    }
-    rollback.drainHandle = existingDrain;
-    return rollback;
-}
-
-void RestoreCandidate(const CandidateRollback &rollback) {
-    if (!rollback.candidate) {
-        return;
-    }
-    *rollback.candidate = rollback.previous;
-    if (rollback.drainHandle.source &&
-        rollback.drainHandle.source->unit == rollback.previous.unit) {
-        SelectCandidate(rollback.candidate);
-    } else {
-        RefreshActiveSource();
-    }
-}
-
-void RestoreCandidateWithoutPublication(const CandidateRollback &rollback) {
-    if (rollback.candidate) {
-        *rollback.candidate = rollback.previous;
-    }
-}
-
-void CommitCandidateDeactivation(const CandidateRollback &rollback,
-                                 bool dispose) {
-    if (!rollback.candidate || !dispose) {
-        return;
-    }
-    uint64_t generation = rollback.candidate->generation;
-    memset(rollback.candidate, 0, sizeof(*rollback.candidate));
-    rollback.candidate->generation = generation;
-}
-
 void RefreshActiveSource() {
     CaptureSource *active = ActiveSourceOnControlQueue();
-    Candidate *candidate = active ? FindCandidate(active->unit)
-                                  : NewestInitializedCandidate();
+    const uint64_t preferred = active ? active->candidateGeneration : 0;
     SourceDescription description{};
-    if (DescribeBestSource(candidate, &description)) {
+    if (DescribeBestSource(preferred, &description)) {
         if (SourceMatchesDescription(active, description) ||
             (gCapture.transitionScheduled &&
              DescriptionsEqual(gCapture.pendingSource, description))) {
@@ -706,6 +560,13 @@ void RefreshActiveSource() {
 void CaptureRenderedAudio(CaptureSource *source,
                           AudioUnitRenderActionFlags actionFlags,
                           UInt32 frames, const AudioBufferList *buffers) {
+    // Atomic-only admission; no waiting, allocation, dispatch or mutex on RT.
+    FormatCommitScope commit(source ? source->formatEpoch : 0);
+    if (!commit.entered()) {
+        gCapture.captureFaults.fetch_or(CaptureFaultWriterBusy,
+                                       std::memory_order_release);
+        return;
+    }
     if (!ValidateBuffers(source, frames, buffers)) {
         gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::InvalidBuffer);
         gCapture.captureFaults.fetch_or(CaptureFaultInvalidBuffer,
@@ -739,8 +600,12 @@ void CaptureRenderedAudio(CaptureSource *source,
                              frames - firstCount, silence);
     }
 
+    // A native change may have invalidated this copy; it never waited for us.
+    // Do not publish partially obsolete work; uncommitted ring bytes are free.
+    if (!FormatEpochIsCurrent(source->formatEpoch)) return;
     QuantumDescriptor &descriptor =
         gCapture.descriptorRing[descriptorWrite % kDescriptorCapacity];
+    descriptor.formatEpoch = source->formatEpoch;
     descriptor.streamEpoch = source->streamEpoch;
     descriptor.sampleStart = sampleWrite;
     descriptor.frameCount = frames;
@@ -754,6 +619,13 @@ void CaptureRenderedAudio(CaptureSource *source,
 /// rolling analyzer/activity gate. Faults flush pending PCM while preserving
 /// the gate's latched state and breaking incomplete qualification evidence.
 void DrainAudioRing(uint64_t now) {
+    uint64_t formatEpoch = 0;
+    const bool stableFormat = ReadStableFormatEpoch(&formatEpoch);
+    if (!stableFormat) {
+        ResetDSPState(false);
+    } else {
+        SynchronizeAnalyzerFormat(formatEpoch);
+    }
     uint32_t captureFaults =
         gCapture.captureFaults.exchange(0, std::memory_order_acq_rel);
     if (captureFaults != 0) {
@@ -788,15 +660,16 @@ void DrainAudioRing(uint64_t now) {
     while (read < write) {
         const QuantumDescriptor &descriptor =
             gCapture.descriptorRing[read % kDescriptorCapacity];
-        if (descriptor.streamEpoch != gCapture.streamEpoch ||
+        if (!stableFormat || !source ||
+            descriptor.formatEpoch != formatEpoch ||
+            source->formatEpoch != formatEpoch ||
+            !FormatEpochIsCurrent(formatEpoch) ||
+            descriptor.streamEpoch != gCapture.streamEpoch ||
             descriptor.frameCount > kMaximumQuantum) {
-            ResetRhythmState();
-            gAnalyzer.rollingCount = 0;
-            gAnalyzer.rollingWrite = 0;
-            gAnalyzer.activityAccumulator.Reset();
-            gAnalyzer.activityGate.BreakContinuity();
-            gAnalyzer.dspDiscontinuity = true;
+            ResetDSPState(false);
+            received = false;
         } else {
+            SynchronizeAnalyzerFormat(formatEpoch);
             // Descriptor/ring offsets are not timestamps. Count only fresh,
             // complete drained quanta; dropped intervals invalidate continuity.
             if (gServer.requestedFeatureMask & MSHFFeatureMaskRhythm) {
@@ -826,6 +699,10 @@ void DrainAudioRing(uint64_t now) {
         ++read;
     }
     gCapture.descriptorRead.store(read, std::memory_order_release);
+    if (!stableFormat || !FormatEpochIsCurrent(formatEpoch)) {
+        ResetDSPState(false);
+        return;
+    }
     if (received) {
         gAnalyzer.lastAudioNs = now;
     } else if (gAnalyzer.lastAudioNs) {

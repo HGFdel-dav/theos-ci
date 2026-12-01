@@ -26,6 +26,7 @@
 #include "MiniSightRhythmAnalyzer.h"
 #include "CaptureAdmission.h"
 #include "CaptureDiagnostics.h"
+#include "CaptureObservationRegistry.h"
 
 namespace MSHFServer {
 
@@ -69,17 +70,10 @@ enum class CaptureLayout : uint8_t {
     NonInterleavedStereoFloat32,
 };
 
-struct Candidate {
-    AudioUnit unit;
-    uint64_t generation;
-    uint64_t order;
-    bool used;
-    bool initialized;
-};
-
 struct SourceDescription {
     AudioUnit unit;
     uint64_t candidateGeneration;
+    uint64_t formatEpoch;
     uint32_t bus;
     AudioStreamBasicDescription format;
     CaptureLayout layout;
@@ -91,6 +85,7 @@ struct CaptureSource {
     std::atomic<uint64_t> sourceGeneration;
     AudioUnit unit;
     uint64_t candidateGeneration;
+    uint64_t formatEpoch;
     uint64_t streamEpoch;
     uint32_t bus;
     AudioStreamBasicDescription format;
@@ -104,13 +99,8 @@ struct SourceDrainHandle {
     uint64_t sourceGeneration;
 };
 
-struct CandidateRollback {
-    Candidate *candidate;
-    Candidate previous;
-    SourceDrainHandle drainHandle;
-};
-
 struct QuantumDescriptor {
+    uint64_t formatEpoch;
     uint64_t streamEpoch;
     uint64_t sampleStart;
     uint32_t frameCount;
@@ -141,6 +131,8 @@ struct Client {
 };
 
 struct FeatureFrame {
+    // Internal provenance only; deliberately not part of the wire ABI.
+    uint64_t formatEpoch;
     uint64_t streamEpoch;
     uint32_t status;
     float sampleRate;
@@ -191,12 +183,16 @@ struct AnalyzerZeroStorage {
 extern AnalyzerZeroStorage gAnalyzerZeroStorage;
 
 struct CaptureEngineState {
-    Candidate candidates[kCandidateCapacity]{};
-    uint64_t candidateOrder = 0;
-    uint64_t candidateGeneration = 0;
     CaptureSource sourceSlots[kSourceSlotCount]{};
     uint32_t nextSourceSlot = 0;
     uint64_t sourceGeneration = 0;
+    // A global epoch invalidates all PCM and analysis provenance.
+    // Real-time readers use atomics only; copy and send may overlap. Setters
+    // close admission immediately; never wait for readers or network sends.
+    // Already admitted I/O is not cancellable; native buffer lifetime is owned by AU.
+    std::atomic<uint64_t> formatCommitsInFlight{0};
+    std::atomic<uint64_t> formatEpoch{1};
+    std::atomic<uint64_t> formatSettersInFlight{0};
     std::atomic<uint64_t> activeSourceToken{0};
     std::atomic<bool> captureEnabled{false};
     std::atomic_flag writerBusy = ATOMIC_FLAG_INIT;
@@ -210,7 +206,7 @@ struct CaptureEngineState {
     bool sourceQuarantined[kSourceSlotCount]{};
     uint64_t quarantinedGeneration[kSourceSlotCount]{};
     uint64_t candidateSaturationCount = 0;
-    uint64_t sourceDrainTimeoutCount = 0;
+    std::atomic<uint64_t> sourceDrainTimeoutCount{0};
     uint64_t sourceQuarantineCount = 0;
     uint64_t streamEpoch = 0;
     float (&sampleRing)[kRingCapacity] = gCaptureZeroStorage.sampleRing;
@@ -223,6 +219,8 @@ struct CaptureEngineState {
 };
 
 struct FeatureAnalyzerState {
+    // Control-queue owned. Zero means all cached DSP provenance is invalid.
+    uint64_t formatEpoch = 0;
     MiniSightRhythmCapture::SampleClock rhythmClock{};
     MSRhythmAnalyzer *rhythmAnalyzer = nullptr;
     float (&rhythmMagnitude)[kFFTBinCount] = gAnalyzerZeroStorage.rhythmMagnitude;
@@ -283,22 +281,34 @@ void RunControlSync(dispatch_block_t block);
 CaptureSource *ActiveSourceOnControlQueue();
 CaptureSource *SourceForToken(uint64_t token,
                               uint64_t *generation = nullptr);
+void BeginFormatChange();
+void EndFormatChange();
+bool FormatEpochIsCurrent(uint64_t epoch);
+bool ReadStableFormatEpoch(uint64_t *epoch);
+bool TryEnterFormatCommit(uint64_t epoch);
+void ExitFormatCommit();
+class FormatCommitScope {
+public:
+    explicit FormatCommitScope(uint64_t epoch) : entered_(TryEnterFormatCommit(epoch)) {}
+    ~FormatCommitScope() { if (entered_) ExitFormatCommit(); }
+    bool entered() const { return entered_; }
+    FormatCommitScope(const FormatCommitScope &) = delete;
+    FormatCommitScope &operator=(const FormatCommitScope &) = delete;
+private:
+    bool entered_;
+};
+bool SynchronizeAnalyzerFormat(uint64_t epoch);
 bool GateEnter(CaptureSource *source);
 void GateExit(CaptureSource *source);
 void CloseGate(CaptureSource *source);
-bool WaitForSourceDrain(SourceDrainHandle handle);
-bool RegisterCandidate(AudioUnit unit, bool initialized);
-void RequestRefreshForPropertyChange(AudioUnit unit);
-CandidateRollback DeactivateCandidate(AudioUnit unit);
-void RestoreCandidate(const CandidateRollback &rollback);
-void RestoreCandidateWithoutPublication(const CandidateRollback &rollback);
-void CommitCandidateDeactivation(const CandidateRollback &rollback,
-                                 bool dispose);
+using ObservationRegistry = MSCaptureObservation::Registry<SourceDescription, kCandidateCapacity>;
+extern ObservationRegistry gObservations;
+bool NativeUnitIsEligible(AudioUnit unit);
+bool SnapshotNativeSource(AudioUnit unit, SourceDescription *description, uint64_t ticket);
 void CaptureRenderedAudio(CaptureSource *source,
                           AudioUnitRenderActionFlags actionFlags,
                           UInt32 frames, const AudioBufferList *buffers);
-Candidate *NewestInitializedCandidate();
-bool DescribeBestSource(Candidate *preferred, SourceDescription *description);
+bool DescribeBestSource(uint64_t preferred, SourceDescription *description);
 bool SourceMatchesDescription(const CaptureSource *source,
                               const SourceDescription &description);
 SourceDrainHandle BeginTransition(const SourceDescription *description);

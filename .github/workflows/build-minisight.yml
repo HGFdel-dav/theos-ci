@@ -31,7 +31,7 @@ jobs:
         working-directory: debs/MiniSight
         run: |
           set -euo pipefail
-          test "$(sed -n 's/^Version: //p' control)" = "0.8.62"
+          test "$(sed -n 's/^Version: //p' control)" = "0.8.63"
           python3 ../MiniSightRhythmService/scripts/check_manifest.py
           make -f ../MiniSightRhythmService/build/Pair.mk source-check
           make -f ../MiniSightRhythmService/build/Pair.mk live-check
@@ -45,6 +45,16 @@ jobs:
           python3 scripts/test_music_animation_clock_20261128.py
           python3 scripts/test_music_source_authority_20261128.py
           python3 scripts/test_music_diagnostics_20261128.py
+          python3 scripts/test_music_lyrics_commit_20261130.py
+          python3 scripts/test_minisight_direct_execution_20261130.py
+          python3 scripts/test_minisight_blip_yield_20261130.py
+          python3 ../MiniSightRhythmService/scripts/test_live_readiness_hold.py
+          # Static/fixture preparations only; the common actual-body suite executes once below.
+          python3 ../MiniSightRhythmService/scripts/test_candidate_identity_20261130.py --prepare-only --evidence "$RUNNER_TEMP/minisight-identity"
+          python3 ../MiniSightRhythmService/scripts/test_render_gate_span_20261201.py --prepare-only --evidence "$RUNNER_TEMP/minisight-render-span"
+          # Current caller-owned observation bodies; legacy pipeline CLI remains compatible.
+          python3 ../MiniSightRhythmService/scripts/test_pcm_observation_20261201.py --mutations
+          python3 ../MiniSightRhythmService/scripts/test_pcm_copy_bounds_20261201.py
           python3 scripts/test_minisight_effects_runtime_20261116.py --require-native
           python3 scripts/test_minisight_resource_fallback_20261125.py --require-native
           python3 scripts/test_minisight_rhythm_20261125.py

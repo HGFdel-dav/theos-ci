@@ -85,12 +85,17 @@ p=argparse.ArgumentParser();p.add_argument('--service',required=True,type=Path);
 if not (a.build and os.environ.get('CI')=='true' and os.environ.get('MINISIGHT_RHYTHM_CI_BUILD_APPROVED')=='1'):
  sys.exit('REFUSED: future CI plus explicit MINISIGHT_RHYTHM_CI_BUILD_APPROVED=1 required; local source-only scope')
 s=a.service.resolve();plugin=s.parent/'MiniSight';out=a.output.resolve()
+# Compilation precedes device acceptance; neither CI nor a built artifact installs it.
+readiness=subprocess.run([sys.executable,str(s/'scripts/check_live_readiness.py'),
+                         '--purpose','build','--service',str(s)])
+if readiness.returncode:
+ sys.exit(readiness.returncode)
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 assert a.output.is_absolute() and not a.output.is_symlink(),'explicit absolute fresh non-symlink output directory required'
 assert not out.exists(),'refuse stale artifacts/output directory'
 for root in [s,plugin]:assert (root/'Makefile').is_file() and (root/'control').is_file(),root
 expected_identity=identity(plugin)
-assert expected_identity==('com.niubiprass.minisight','0.8.62'),'reviewed unified package identity required'
+assert expected_identity==('com.niubiprass.minisight','0.8.63'),'reviewed unified package identity required'
 assert identity(s)==('com.niubiprass.minisight.rhythmservice','0.1.0'),'reviewed bundled service identity required'
 subprocess.run([sys.executable,str(s/'scripts/check_contract.py'),'--service',str(s),'--mode','LIVE','--capture','1','--transport','1'],check=True)
 out.parent.mkdir(parents=True,exist_ok=True)
@@ -110,7 +115,7 @@ try:
  architecture,cpu,rows=verify_deb(deb,plugin,s,a.scheme,expected_identity)
  assert {x['target'] for x in rows}=={'MiniSight','MiniSightRhythmService'},'BOTH native targets required'
  digest=hashlib.sha256(deb.read_bytes()).hexdigest()
- manifest={'mode':'LIVE','scheme':a.scheme,'capture':1,'transport':1,'live_build':1,'package':expected_identity[0],'version':expected_identity[1],'path':deb.name,'sha256':digest,'bytes':deb.stat().st_size,'architecture':architecture,'native_slice':cpu,'source_manifest_sha256':hashlib.sha256((s/'MANIFEST.json').read_bytes()).hexdigest(),'required':rows,'single_deb':True,'device_validated':False,'ownership_caveat':'Inherited 501:20 root/wheel encoding remains conditional on target name resolution; not device-validated.'}
+ manifest={'mode':'LIVE','scheme':a.scheme,'capture':1,'transport':1,'live_build':1,'package':expected_identity[0],'version':expected_identity[1],'path':deb.name,'sha256':digest,'bytes':deb.stat().st_size,'architecture':architecture,'native_slice':cpu,'source_manifest_sha256':hashlib.sha256((s/'MANIFEST.json').read_bytes()).hexdigest(),'required':rows,'single_deb':True,'artifact_purpose':'user_test_after_separate_install_approval','release_allowed':False,'device_validated':False,'ownership_caveat':'Inherited 501:20 root/wheel encoding remains conditional on target name resolution; not device-validated.'}
  (staging/'SINGLE-ARTIFACT.json').write_text(json.dumps(manifest,indent=2)+'\n')
  (staging/'SHA256SUMS').write_text(digest+'  '+deb.name+'\n')
  assert set(x.name for x in staging.iterdir())=={deb.name,'SINGLE-ARTIFACT.json','SHA256SUMS'},'extra build output forbidden'

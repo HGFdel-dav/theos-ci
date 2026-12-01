@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Mock-only single DEB publication tests. No make/dpkg/iOS/audio is executed."""
 from pathlib import Path
-import contextlib, hashlib, io, json, os, plistlib, runpy, signal, struct, sys, tarfile, tempfile
+import contextlib, hashlib, io, json, os, plistlib, runpy, signal, struct, subprocess, sys, tarfile, tempfile
 from unittest.mock import patch
 
 def binary(cpu, minimum, failure=None):
@@ -65,7 +65,7 @@ def run_cases(S, source_filters, filter_scopes):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td).resolve(); service = base/'MiniSightRhythmService'; plugin = base/'MiniSight'
             out = base/'out'; calls = []; built = {}
-            for root, name, package, ver in [(service, 'MiniSightRhythmService', 'com.niubiprass.minisight.rhythmservice', '0.1.0'), (plugin, 'MiniSight', 'com.niubiprass.minisight', '0.8.62')]:
+            for root, name, package, ver in [(service, 'MiniSightRhythmService', 'com.niubiprass.minisight.rhythmservice', '0.1.0'), (plugin, 'MiniSight', 'com.niubiprass.minisight', '0.8.63')]:
                 root.mkdir(); (root/'Makefile').write_text('# mock only\n')
                 (root/'control').write_text('Package: '+package+'\nVersion: '+ver+'\n')
                 (root/(name+'.plist')).write_bytes(source_filters[name])
@@ -89,6 +89,11 @@ def run_cases(S, source_filters, filter_scopes):
             if failure == 'extra-payload': built['extra'] = b'unwanted'
             def fake_run(cmd, **kw):
                 assert not out.exists(), 'output exposed before all audits completed'
+                # This suite exercises packaging/audit mechanics with fake make
+                # and fake Mach-O files, NOT runtime readiness. Real refusal is
+                # separately exercised by test_live_readiness_hold.py.
+                if cmd[0] == sys.executable and cmd[1].endswith('/scripts/check_live_readiness.py'):
+                    return subprocess.CompletedProcess(cmd, 0)
                 calls.append(cmd)
                 if cmd[0] == sys.executable and cmd[1].endswith('/scripts/check_contract.py'):
                     if failure == 'contract-failure': raise RuntimeError('mock contract failed')
@@ -121,7 +126,7 @@ def run_cases(S, source_filters, filter_scopes):
                 assert not out.exists(), 'output exposed during archive/native audits'
                 calls.append(cmd)
                 if cmd[:2] == ['dpkg-deb', '-f']:
-                    fields = {'Package': 'com.niubiprass.minisight', 'Version': '0.8.62',
+                    fields = {'Package': 'com.niubiprass.minisight', 'Version': '0.8.63',
                       'Architecture': 'iphoneos-'+cpu, 'Depends': 'mobilesubstrate, firmware (>= 15.5)',
                       'Provides': 'com.niubiprass.minisight.rhythmservice (= 0.1.0)',
                       'Conflicts': 'com.niubiprass.minisight.rhythmservice', 'Replaces': 'com.niubiprass.minisight.rhythmservice'}

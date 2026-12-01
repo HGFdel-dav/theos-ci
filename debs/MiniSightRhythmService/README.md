@@ -13,10 +13,13 @@ The complete mirrored subtree is `source/plugin/debs/MiniSightRhythmService`.
 unmodified MIT BeatDetektor sources from both cores. No sibling App checkout is
 needed. `RHYTHM_CORE ?= shared` may be overridden only by an audited exact copy.
 `PROVENANCE.md`, full upstream MIT notices and `MANIFEST.json` travel with it.
-The runtime capture sources remain byte-identical to the .57 baseline. This
-.58 plugin-only build/test adapter must not be synced over the frozen capture
-review tree. The manifest reports the exact current files and unchanged shared
-imports. Neither original `/tmp` checkout nor old release is touched.
+The current local capture sources replace the older observer/drain candidate
+with caller-owned snapshots and immediate original-Render output copying. Shared
+Analyzer/Frame/Wire/ReceivePolicy and vendor imports stay byte-identical; this is
+not a released runtime or a claim that the current implementation equals .57.
+Historical .57/.58 packaging evidence must not be synced over the current tree.
+The manifest reports the exact current files and unchanged shared imports.
+Neither the original `/tmp` checkout nor old release is touched.
 
 Pure source checks, from the standalone service directory:
 
@@ -35,8 +38,11 @@ Apple/Foundation/SDK gates remain required in future CI; missing Apple locally
 must reject strict mode, never be described as runtime PASS.
 
 ```
-# Historical broader host/SDK runner (NOT part of this local-only review):
-# python3 scripts/check_local.py --output /absolute/review/output
+# Source/configuration checks and fixture preparation, no compiler or audio:
+python3 scripts/check_local.py --output /absolute/review/output --prepare-only
+# Actual current C++ bodies against controlled AU/FFT/socket seams, not iOS:
+python3 scripts/test_pcm_observation_20261201.py --evidence /absolute/host/output --mutations
+# The old test_pcm_pipeline_20261201.py CLI forwards to this same suite.
 ```
 
 Future **separately approved CI runner only** (not authorized or run locally):
@@ -45,7 +51,7 @@ Future **separately approved CI runner only** (not authorized or run locally):
 CI=true MINISIGHT_RHYTHM_CI_BUILD_APPROVED=1 make -f build/Pair.mk live-package MINISIGHT_PACKAGE_OUTPUT=/absolute/new/output
 ```
 
-MiniSight 0.8.58 uses standard pinned Theos `aggregate.mk`: the top-level
+The MiniSight 0.8.62 baseline uses standard pinned Theos `aggregate.mk`: the top-level
 MiniSight project recurses `all`, `clean`, `internal-stage` into this independent
 service subproject, then makes exactly ONE DEB using MiniSight's control. The
 historical Pair.mk/package_pair.py filenames are entry compatibility, NOT a pair
@@ -81,13 +87,39 @@ original never copies. Render uses existing lock-free epoch/generation/gate and
 bounded ring writes only: no allocation/locks/API queries/FFT/sockets/ObjC/logs.
 Control queue owns lease expiry/source transitions/drain/quarantine/FFT/analyzer.
 Zero subscribers disables copying immediately; expired 15s client leases disable
-at the next bounded control tick. Current render may finish before stop drains.
-Lifecycle rollback/error/quarantine contracts are retained.
+at the next bounded control tick. Native Uninitialize/Dispose/format setters never
+wait for local snapshot readers, owned-ring copies or an admitted UDP send.
+Control selection reads immutable descriptions, not native AU state; the local
+source slot remains immutable until its own copy count drains. Tickets are never
+reused even when bounded slots are recycled. Successful outer cleanup also
+invalidates any description created by a nested Initialize; failure retains native
+status and may keep a genuinely new live description, never an old ticket.
+Only CI with explicit build approval may now pass
+`scripts/check_live_readiness.py --purpose build` after current source/manifest
+ownership checks. This admits compilation and artifact audit, not installation,
+loading, published updates, or successful native/device acceptance. The default
+release-purpose gate still refuses unverified release claims. Native testing
+must happen after a test artifact exists, not as a prerequisite to compiling it.
+Gate/quarantine protects the service's source slot, not AU-owned buffer lifetime.
+The iOS15.5 AUComponent.h AudioUnitRender contract DOES require AU-provided
+buffers to remain valid for the calling thread's entire I/O cycle. Synchronous
+copy in that cycle has an official validity basis; real callback coverage,
+concurrent native destruction and host non-interference remain unverified.
+The former Render->cleanup self-wait and asynchronous old-ASBD publication-window
+counterexamples were against the superseded candidate. The new caller-owned
+path removes those waits and uses format epochs through copy/drain/DSP/send.
+The new cleanup->Initialize counterexample is retained and guarded by completion
+retirement tests. Passing host replacements and SOURCE/LIVE syntax does not turn
+these changes into native buffer-lifetime or device-audio acceptance.
+See the local review's `integration-checks/pcm-observation-caller-20261201`.
+This is not a released fix.
 
-Source is **systemmix**, including alerts; cannot prove NetEase-only or app-isolated
-music. No microphone permission or recording API is used. Ordinary silence,
-steady tone and noise must not become valid beats. Bare digital-zero-separated
-pulses remain a known unsupported FAIL; not all music is supported.
+The source can only be described as the successful output of one selected
+eligible AU. Device-wide final system mixing, alert inclusion, application
+coverage and music isolation are all UNPROVEN. No microphone permission or
+recording API is used. Ordinary silence, steady tone and noise must not become
+valid beats. Bare digital-zero-separated pulses remain a known unsupported FAIL;
+not all music is supported.
 
 UDP binds and sends ONLY IPv4 127.0.0.1:44334. MiniSight asks only for mask4,
 numerical rhythm/energy/sample-clock features, bounded session/sequence and leases;

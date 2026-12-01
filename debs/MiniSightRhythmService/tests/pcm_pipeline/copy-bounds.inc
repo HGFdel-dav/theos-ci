@@ -1,0 +1,21 @@
+// Adapted from existing 20-case production copy fixture; full combined types/functions.
+
+void boundsReset(){gCapture.descriptorWrite=0;gCapture.descriptorRead=0;gCapture.sampleWrite=0;gCapture.sampleRead=0;gCapture.captureFaults=0;gCapture.refreshRequested=false;std::fill_n(gCapture.sampleRing,kRingCapacity,-999.f);memset(gCapture.descriptorRing,0,sizeof(gCapture.descriptorRing));}
+void copyBoundsCases(){reset();unsigned cases=0;float mono[8]={1,2,3,4,5,6,7,8},right[8]={3,4,5,6,7,8,9,10},stereo[16]={1,3,2,4,3,5,4,6,5,7,6,8,7,9,8,10};CaptureSource &src=*active;src.layout=CaptureLayout::MonoFloat32;src.maximumFrames=4096;src.streamEpoch=17;AudioBufferList b{1,{{1,sizeof(mono),mono},{1,sizeof(right),right}}};
+ auto run=[&](unsigned n=8,unsigned flags=0){CaptureRenderedAudio(&src,flags,n,&b);assert(gCapture.formatCommitsInFlight==0);};
+ auto published=[&](unsigned n,uint64_t start){assert(gCapture.descriptorWrite==1&&gCapture.sampleWrite==start+n);auto&d=gCapture.descriptorRing[0];assert(d.streamEpoch==17&&d.sampleStart==start&&d.frameCount==n);};
+ boundsReset();run();published(8,0);for(unsigned i=0;i<8;i++)assert(gCapture.sampleRing[i]==mono[i]);assert(gCapture.sampleRing[8]==-999);cases++;
+ boundsReset();src.layout=CaptureLayout::InterleavedStereoFloat32;b.mBuffers[0]={2,sizeof(stereo),stereo};run();published(8,0);for(unsigned i=0;i<8;i++)assert(gCapture.sampleRing[i]==float(i+2));cases++;
+ boundsReset();src.layout=CaptureLayout::NonInterleavedStereoFloat32;b.mNumberBuffers=2;b.mBuffers[0]={1,sizeof(mono),mono};run();published(8,0);for(unsigned i=0;i<8;i++)assert(gCapture.sampleRing[i]==float(i+2));cases++;
+ boundsReset();src.layout=CaptureLayout::MonoFloat32;b.mNumberBuffers=1;gCapture.sampleWrite=kRingCapacity-3;gCapture.sampleRead=kRingCapacity-3;run();published(8,kRingCapacity-3);for(unsigned i=0;i<8;i++)assert(gCapture.sampleRing[(kRingCapacity-3+i)%kRingCapacity]==mono[i]);cases++;
+ boundsReset();run(8,kAudioUnitRenderAction_OutputIsSilence);published(8,0);for(unsigned i=0;i<8;i++)assert(gCapture.sampleRing[i]==0);assert(gCapture.descriptorRing[0].flags==QuantumFlagSilence);cases++;
+ for(int fault=0;fault<10;fault++){boundsReset();src.layout=CaptureLayout::MonoFloat32;src.maximumFrames=4096;src.streamEpoch=17;b={1,{{1,sizeof(mono),mono},{1,sizeof(right),right}}};unsigned n=8;
+ switch(fault){case 0:n=0;break;case 1:n=4097;break;case 2:src.maximumFrames=7;break;case 3:b.mBuffers[0].mData=nullptr;break;case 4:b.mBuffers[0].mDataByteSize=31;break;case 5:b.mBuffers[0].mNumberChannels=2;break;case 6:b.mNumberBuffers=0;break;case 7:src.layout=CaptureLayout::Unsupported;break;case 8:src.layout=CaptureLayout::NonInterleavedStereoFloat32;b.mNumberBuffers=2;b.mBuffers[1].mData=nullptr;break;case 9:src.layout=CaptureLayout::NonInterleavedStereoFloat32;b.mNumberBuffers=2;b.mBuffers[1].mDataByteSize=31;break;}
+ run(n);assert(gCapture.descriptorWrite==0&&gCapture.sampleWrite==0&&gCapture.sampleRing[0]==-999);assert(gCapture.captureFaults==CaptureFaultInvalidBuffer&&gCapture.refreshRequested);cases++;}
+ boundsReset();src.layout=CaptureLayout::MonoFloat32;src.maximumFrames=4096;src.streamEpoch=17;b={1,{{1,sizeof(mono),mono},{1,sizeof(right),right}}};gCapture.descriptorWrite=kDescriptorCapacity;run();assert(gCapture.descriptorWrite==kDescriptorCapacity&&gCapture.sampleWrite==0&&gCapture.sampleRing[0]==-999&&gCapture.captureFaults==CaptureFaultRingOverrun);cases++;
+ boundsReset();gCapture.sampleWrite=kRingCapacity-4;run();assert(gCapture.descriptorWrite==0&&gCapture.sampleWrite==kRingCapacity-4&&gCapture.sampleRing[0]==-999&&gCapture.captureFaults==CaptureFaultRingOverrun);cases++;
+ boundsReset();assert(!ValidateBuffers(nullptr,8,&b)&&!ValidateBuffers(&src,8,nullptr));cases++;
+ boundsReset();gCapture.sampleWrite=kRingCapacity-8;run();assert(gCapture.sampleWrite==kRingCapacity&&gCapture.descriptorWrite==1);cases++;
+ boundsReset();gCapture.descriptorWrite=kDescriptorCapacity-1;gCapture.descriptorRead=kDescriptorCapacity-1;run();assert(gCapture.descriptorWrite==kDescriptorCapacity&&gCapture.descriptorRing[kDescriptorCapacity-1].frameCount==8);gCapture.descriptorRead=kDescriptorCapacity;run();assert(gCapture.descriptorWrite==kDescriptorCapacity+1&&gCapture.descriptorRing[0].sampleStart==8);cases++;
+ printf("PASS %u actual PCM copy/bounds/ring scenarios, no borrowed AU memory\n",cases);
+}

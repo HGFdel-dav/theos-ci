@@ -37,7 +37,7 @@ def main():
         m['files'] = {name: {'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()}
                       for name, x in files.items() for raw in [x.read_bytes()]}
         m['count'] = len(files)
-        m['scope'] = 'plugin-only unified package build/test adapter; unchanged .57 runtime and shared imports; no artifacts'
+        m['scope'] = 'plugin-only local candidate with generation-bound lifecycle; unchanged shared imports; no artifacts'
         (root/'MANIFEST.json').write_text(json.dumps(m, indent=2, sort_keys=True)+'\n')
     m = verify(root)
     print(json.dumps({'status': 'PASS', 'manifest_files': m['count'], 'manifest_sha256': hashlib.sha256((root/'MANIFEST.json').read_bytes()).hexdigest(), 'refreshed': a.refresh, 'runtime_sync': False}))

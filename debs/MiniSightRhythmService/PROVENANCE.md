@@ -32,6 +32,44 @@ belongs to the original capture review: do NOT run it to overwrite this plugin
 adapter or the frozen capture/App trees. No git submodule, network retrieval,
 app-relative include, or sibling App tree is required to build the service.
 
+## 2026-12-01 caller-owned observation replacement (current, not release-ready)
+
+- Reuses ASS2's original-Render / immediate caller-thread copy structure and the
+  retained format-selection, owned ring and analysis pipeline. The original
+  native call is never moved to the control/FFT queue. ASS2's synchronous cleanup
+  waiting and ASS1's cached borrowed-buffer pointer are not copied as a fix.
+- Immutable local descriptions come from caller-side Initialize/format changes.
+  A bounded reusable registry gives every observation a never-reused ticket;
+  retirement does not wait for snapshot readers, copy or previously admitted send.
+- Successful native Uninitialize/Dispose also retires any description created by
+  nested Initialize before outer cleanup completes. Failed cleanup keeps native
+  status and can retain a new live description; old tickets are never revived.
+- Format epochs fence synchronous copy, owned descriptors, drain, DSP caches,
+  final feature results and actual socket admission. No progress timer or fake
+  beat is a substitute for accepted PCM.
+- The AudioUnitRender I/O-cycle lifetime contract supports synchronous copying on
+  its caller; our gates own only local snapshots/ring, not native AU memory.
+  Real callback coverage, native concurrent disposal and host non-interference
+  remain unverified. The separate native/device release acceptance stays closed;
+  explicitly approved CI may compile/audit a test artifact beforehand. Build
+  admission never claims device success or grants installation permission.
+- The current path uses no Add/RemoveRenderNotify or lifecycle RunControlSync/
+  WaitForSourceDrain. The unused/general RunControlSync helper is not a native
+  cleanup call. The previous PostRender/drain candidate below is historical.
+
+## 2026-11-30 local candidate identity hardening (historical, superseded)
+
+- Original borrowed-PCM drain-before-destruction interlock is retained. The
+  experimental timeout-continues-cleanup change was rejected and is NOT here.
+- Local CandidateRollback now carries its post-deactivation generation; late
+  restore/dispose completions must match unit, used state, generation and closed
+  initialization state. Successful New/reinitialization invalidates old tickets;
+  successful restoration advances generation rather than reviving old identity.
+- Timeout leaves this incarnation sampling-suspended. This does not prove the
+  complete render/buffer lifetime safe or satisfy non-interfering host cleanup.
+- Output is one eligible AudioUnit output bus, NOT verified device-wide mixed
+  audio. Offline FFT fixtures are synthetic, not device PCM evidence.
+
 ## .58 local build/test helpers
 
 - `check_manifest.py`, `test_single_source.py`, `test_single_support.py`: local

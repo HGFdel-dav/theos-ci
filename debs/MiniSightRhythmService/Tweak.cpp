@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <substrate.h>
 #include <unistd.h>
+#include <dlfcn.h>
+#include <pthread.h>
 
 namespace MSHFServer {
 
@@ -15,169 +17,172 @@ namespace {
 
 void *kControlQueueIdentity = &kControlQueueIdentity;
 
+// Native calls stay on their owning caller, never on the FFT/control queue.
+// The documented AudioUnitRender I/O-cycle buffer lifetime is the native memory
+// contract. Local gates protect ONLY our snapshots/ring, not host AU storage.
+MSCaptureObservation::RenderThreads gRenderThreads{};
+
+bool MayQueryNativeSource() {
+    return gRenderThreads.mayQuery(reinterpret_cast<uintptr_t>(pthread_self()));
+}
+
 OSStatus (*gOriginalAudioUnitRender)(AudioUnit, AudioUnitRenderActionFlags *,
-                                     const AudioTimeStamp *, UInt32, UInt32,
-                                     AudioBufferList *);
+    const AudioTimeStamp *, UInt32, UInt32, AudioBufferList *);
 OSStatus (*gOriginalAudioUnitInitialize)(AudioUnit);
 OSStatus (*gOriginalAudioUnitUninitialize)(AudioUnit);
 OSStatus (*gOriginalAudioUnitSetProperty)(AudioUnit, AudioUnitPropertyID,
-                                          AudioUnitScope, AudioUnitElement,
-                                          const void *, UInt32);
-OSStatus (*gOriginalAudioComponentInstanceNew)(AudioComponent,
-                                               AudioComponentInstance *);
+    AudioUnitScope, AudioUnitElement, const void *, UInt32);
+OSStatus (*gOriginalAudioComponentInstanceNew)(AudioComponent, AudioComponentInstance *);
 OSStatus (*gOriginalAudioComponentInstanceDispose)(AudioComponentInstance);
 
-/// Calls the original renderer first, then forwards only the currently
-/// published source generation into the lock-free capture engine.
-OSStatus HookedAudioUnitRender(AudioUnit unit,
-                               AudioUnitRenderActionFlags *actionFlags,
-                               const AudioTimeStamp *timestamp, UInt32 bus,
-                               UInt32 frames, AudioBufferList *buffers) {
+OSStatus HookedAudioUnitRender(AudioUnit unit, AudioUnitRenderActionFlags *actionFlags,
+        const AudioTimeStamp *timestamp, UInt32 bus, UInt32 frames, AudioBufferList *buffers) {
     gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::RenderCallback);
-    if (!gOriginalAudioUnitRender) {
+    if (!gOriginalAudioUnitRender) return kAudioUnitErr_Uninitialized;
+    SourceDescription before{};
+    uint64_t observed = 0, epoch = 0;
+    const bool wanted = gCapture.captureEnabled.load(std::memory_order_acquire);
+    const bool eligible = wanted && ReadStableFormatEpoch(&epoch) &&
+        gObservations.readUnit(reinterpret_cast<uintptr_t>(unit), &before, &observed) && before.valid;
+    if (wanted && !eligible && gObservations.contains(reinterpret_cast<uintptr_t>(unit)))
+        gCapture.captureFaults.fetch_or(CaptureFaultWriterBusy, std::memory_order_release);
+    const unsigned renderTicket = gRenderThreads.enter(reinterpret_cast<uintptr_t>(pthread_self()));
+    const OSStatus status = gOriginalAudioUnitRender(unit, actionFlags, timestamp, bus, frames, buffers);
+    gRenderThreads.leave(renderTicket);
+    if (status != noErr) {
         gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::RenderError);
-        return kAudioUnitErr_Uninitialized;
+        if (eligible) gCapture.captureFaults.fetch_or(CaptureFaultInvalidBuffer, std::memory_order_release);
     }
-    OSStatus status = gOriginalAudioUnitRender(unit, actionFlags, timestamp, bus,
-                                               frames, buffers);
-    if (status != noErr) gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::RenderError);
-    if (!MSRhythmAdmission::RenderMayCopy(true, status,
-            gCapture.captureEnabled.load(std::memory_order_acquire), true, true)) {
-        return status;
-    }
-
-    uint64_t activeToken =
-        gCapture.activeSourceToken.load(std::memory_order_acquire);
-    uint64_t sourceGeneration = 0;
-    CaptureSource *source = SourceForToken(activeToken, &sourceGeneration);
-    if (!source) {
-        return status;
-    }
+    // No count was held across original Render: native reentry can retire the
+    // ticket and original cleanup is never made dependent on our own callback.
+    SourceDescription current{};
+    if (!eligible || status != noErr || !FormatEpochIsCurrent(epoch) ||
+        !gObservations.read(observed, &current) || !current.valid || current.unit != unit) return status;
+    const uint64_t token = gCapture.activeSourceToken.load(std::memory_order_acquire);
+    uint64_t generation = 0;
+    CaptureSource *source = SourceForToken(token, &generation);
+    if (!source) return status;
     if (!GateEnter(source)) {
+        gCapture.captureFaults.fetch_or(CaptureFaultWriterBusy, std::memory_order_release);
         return status;
     }
-    if (!MSRhythmAdmission::RenderMayCopy(true, status,
-            gCapture.captureEnabled.load(std::memory_order_acquire),
-            gCapture.activeSourceToken.load(std::memory_order_acquire) == activeToken &&
-                source->sourceGeneration.load(std::memory_order_acquire) == sourceGeneration,
-            source->unit == unit && source->bus == bus)) {
-        GateExit(source);
-        return status;
+    const bool admitted = MSRhythmAdmission::RenderMayCopy(true, status,
+        gCapture.captureEnabled.load(std::memory_order_acquire),
+        gCapture.activeSourceToken.load(std::memory_order_acquire) == token &&
+            source->sourceGeneration.load(std::memory_order_acquire) == generation,
+        source->unit == unit && source->bus == bus && source->candidateGeneration == observed &&
+            source->formatEpoch == epoch && FormatEpochIsCurrent(epoch));
+    if (admitted) {
+        if (!gCapture.writerBusy.test_and_set(std::memory_order_acquire)) {
+            // Complete synchronous copy in THIS I/O cycle; never enqueue mData.
+            CaptureRenderedAudio(source, actionFlags ? *actionFlags : 0, frames, buffers);
+            gCapture.writerBusy.clear(std::memory_order_release);
+        } else gCapture.captureFaults.fetch_or(CaptureFaultWriterBusy, std::memory_order_release);
     }
-    if (gCapture.writerBusy.test_and_set(std::memory_order_acquire)) {
-        gCapture.captureFaults.fetch_or(CaptureFaultWriterBusy,
-                                std::memory_order_release);
-        GateExit(source);
-        return status;
-    }
-
-    AudioUnitRenderActionFlags flags = actionFlags ? *actionFlags : 0;
-    CaptureRenderedAudio(source, flags, frames, buffers);
-    gCapture.writerBusy.clear(std::memory_order_release);
     GateExit(source);
     return status;
 }
 
-OSStatus HookedAudioComponentInstanceNew(AudioComponent component,
-                                         AudioComponentInstance *instance) {
-    OSStatus status = gOriginalAudioComponentInstanceNew(component, instance);
-    if (status == noErr && instance && *instance) {
-        AudioUnit unit = (AudioUnit)*instance;
-        RunControlSync(^{
-          RegisterCandidate(unit, false);
-        });
+// A pending reservation represents THIS native operation, including before its
+// original returns. A nested Dispose/New/Initialize can invalidate it; a late
+// result can neither query the dead unit nor overwrite a replacement snapshot.
+uint64_t BeginObservedChange(AudioUnit unit) {
+    BeginFormatChange();
+    gObservations.retire(reinterpret_cast<uintptr_t>(unit));
+    SourceDescription pending{}; pending.unit = unit;
+    return gObservations.reserve(reinterpret_cast<uintptr_t>(unit), pending);
+}
+void FinishObservedChange(AudioUnit unit, uint64_t token, bool initialized) {
+    if (token) {
+        if (initialized && MayQueryNativeSource() && gObservations.reserved(token)) {
+            SourceDescription snapshot{}; snapshot.unit = unit;
+            (void)SnapshotNativeSource(unit, &snapshot, token);
+            snapshot.candidateGeneration = token;
+            snapshot.formatEpoch = gCapture.formatEpoch.load(std::memory_order_seq_cst);
+            if (gObservations.publish(token, snapshot) && snapshot.valid)
+                gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::CandidateAdmitted);
+            else gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::CandidateRejected);
+        } else gObservations.abandon(token);
+    }
+    EndFormatChange();
+}
+
+OSStatus HookedAudioComponentInstanceNew(AudioComponent component, AudioComponentInstance *instance) {
+    const OSStatus status = gOriginalAudioComponentInstanceNew(component, instance);
+    if (status == noErr && instance && *instance &&
+        gObservations.contains(reinterpret_cast<uintptr_t>(*instance))) {
+        // New is an incarnation boundary; do not invoke APIs on the retired AU.
+        BeginFormatChange();
+        gObservations.retire(reinterpret_cast<uintptr_t>(*instance));
+        EndFormatChange();
     }
     return status;
 }
-
 OSStatus HookedAudioUnitInitialize(AudioUnit unit) {
-    OSStatus status = gOriginalAudioUnitInitialize(unit);
-    if (status == noErr && unit) {
-        RunControlSync(^{
-          RegisterCandidate(unit, true);
-        });
-    }
+    gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::CandidateSeen);
+    // Only caller-side metadata inspection, never from inside a Render callback.
+    const bool tracked = unit && (gObservations.contains(reinterpret_cast<uintptr_t>(unit)) ||
+        (MayQueryNativeSource() && NativeUnitIsEligible(unit)));
+    if (!tracked) gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::CandidateRejected);
+    const uint64_t ticket = tracked ? BeginObservedChange(unit) : 0;
+    const OSStatus status = gOriginalAudioUnitInitialize(unit);
+    if (tracked) FinishObservedChange(unit, ticket, status == noErr);
     return status;
 }
-
 OSStatus HookedAudioUnitUninitialize(AudioUnit unit) {
-    __block CandidateRollback rollback{};
-    if (unit) {
-        RunControlSync(^{
-          rollback = DeactivateCandidate(unit);
-        });
-        if (!WaitForSourceDrain(rollback.drainHandle)) {
-            // A wedged render callback owns the source storage. Keep the slot
-            // quarantined and refuse destructive AudioUnit lifecycle work;
-            // a later caller may retry after the gate count reaches zero.
-            RunControlSync(^{
-              RestoreCandidateWithoutPublication(rollback);
-            });
-            return kAudioUnitErr_CannotDoInCurrentContext;
-        }
+    SourceDescription prior{}; uint64_t previous = 0;
+    const bool ready = unit && gObservations.readUnit(reinterpret_cast<uintptr_t>(unit), &prior, &previous);
+    const bool tracked = unit && gObservations.contains(reinterpret_cast<uintptr_t>(unit));
+    const uint64_t ticket = tracked ? BeginObservedChange(unit) : 0;
+    const OSStatus status = gOriginalAudioUnitUninitialize(unit);
+    // Original cleanup may reenter Initialize and publish a newer ticket.
+    // Successful outer cleanup invalidates that ticket too, without querying
+    // native state or waiting. Untracked unrelated units do not touch epochs.
+    if (status == noErr && (tracked || gObservations.contains(reinterpret_cast<uintptr_t>(unit)))) {
+        if (!tracked) BeginFormatChange();
+        gObservations.retire(reinterpret_cast<uintptr_t>(unit));
+        if (!tracked) EndFormatChange();
     }
-    OSStatus status = gOriginalAudioUnitUninitialize(unit);
-    if (rollback.candidate) {
-        RunControlSync(^{
-          if (status != noErr) {
-              RestoreCandidate(rollback);
-          } else {
-              CommitCandidateDeactivation(rollback, false);
-          }
-        });
-    }
+    if (tracked) FinishObservedChange(unit, ticket, status != noErr && ready);
     return status;
 }
-
 OSStatus HookedAudioComponentInstanceDispose(AudioComponentInstance instance) {
     AudioUnit unit = (AudioUnit)instance;
-    __block CandidateRollback rollback{};
-    if (unit) {
-        RunControlSync(^{
-          rollback = DeactivateCandidate(unit);
-        });
-        if (!WaitForSourceDrain(rollback.drainHandle)) {
-            RunControlSync(^{
-              RestoreCandidateWithoutPublication(rollback);
-            });
-            return kAudioUnitErr_CannotDoInCurrentContext;
-        }
+    SourceDescription prior{}; uint64_t previous = 0;
+    const bool ready = unit && gObservations.readUnit(reinterpret_cast<uintptr_t>(unit), &prior, &previous);
+    const bool tracked = unit && gObservations.contains(reinterpret_cast<uintptr_t>(unit));
+    const uint64_t ticket = tracked ? BeginObservedChange(unit) : 0;
+    const OSStatus status = gOriginalAudioComponentInstanceDispose(instance);
+    // The successful native destruction wins over a nested Initialize. Never
+    // leave its newly published local snapshot pointing at the disposed unit.
+    if (status == noErr && (tracked || gObservations.contains(reinterpret_cast<uintptr_t>(unit)))) {
+        if (!tracked) BeginFormatChange();
+        gObservations.retire(reinterpret_cast<uintptr_t>(unit));
+        if (!tracked) EndFormatChange();
     }
-    OSStatus status = gOriginalAudioComponentInstanceDispose(instance);
-    if (rollback.candidate) {
-        RunControlSync(^{
-          if (status != noErr) {
-              RestoreCandidate(rollback);
-          } else {
-              CommitCandidateDeactivation(rollback, true);
-          }
-        });
-    }
+    if (tracked) FinishObservedChange(unit, ticket, status != noErr && ready);
     return status;
 }
 
-bool PropertyAffectsCapturedFormat(AudioUnitPropertyID property,
-                                   AudioUnitScope scope,
-                                   AudioUnitElement element) {
-    return element == 0 &&
-           ((property == kAudioUnitProperty_StreamFormat &&
-             scope == kAudioUnitScope_Output) ||
-            (property == kAudioUnitProperty_MaximumFramesPerSlice &&
-             scope == kAudioUnitScope_Global));
+bool PropertyAffectsCapturedFormat(AudioUnitPropertyID property, AudioUnitScope scope, AudioUnitElement element) {
+    (void)scope; (void)element;
+    return property == kAudioUnitProperty_StreamFormat || property == kAudioUnitProperty_SampleRate ||
+        property == kAudioUnitProperty_MaximumFramesPerSlice;
 }
-
-OSStatus HookedAudioUnitSetProperty(AudioUnit unit, AudioUnitPropertyID property,
-                                    AudioUnitScope scope,
-                                    AudioUnitElement element,
-                                    const void *data, UInt32 dataSize) {
-    OSStatus status = gOriginalAudioUnitSetProperty(unit, property, scope,
-                                                    element, data, dataSize);
-    if (status == noErr && unit &&
-        PropertyAffectsCapturedFormat(property, scope, element)) {
-        dispatch_async(gRuntime.controlQueue, ^{
-          RequestRefreshForPropertyChange(unit);
-        });
-    }
+OSStatus HookedAudioUnitSetProperty(AudioUnit unit, AudioUnitPropertyID property, AudioUnitScope scope,
+        AudioUnitElement element, const void *data, UInt32 dataSize) {
+    const uintptr_t identity = reinterpret_cast<uintptr_t>(unit);
+    // Initialized-but-unsupported formats stay tracked so a later supported
+    // format can recover. An original Initialize's own nested setters are
+    // included in its pending snapshot, not a competing publication.
+    const bool tracked = unit && PropertyAffectsCapturedFormat(property, scope, element) &&
+        gObservations.contains(identity);
+    const bool nested = tracked && gObservations.pending(identity);
+    if (nested) BeginFormatChange();
+    const uint64_t ticket = tracked && !nested ? BeginObservedChange(unit) : 0;
+    const OSStatus status = gOriginalAudioUnitSetProperty(unit, property, scope, element, data, dataSize);
+    if (nested) EndFormatChange();
+    else if (tracked) FinishObservedChange(unit, ticket, true); // failed setter conservatively re-reads
     return status;
 }
 
@@ -230,6 +235,13 @@ void RunControlSync(dispatch_block_t block) {
 
 #if MINISIGHT_ENABLE_RHYTHM_CAPTURE
 __attribute__((constructor)) static void MiniSightRhythmServiceInitialize() {
+    // Substrate hook targets must remain resident. Refuse before creating any
+    // timer/socket if residency cannot be obtained; no half-started service.
+    Dl_info image{};
+    static void *resident = nullptr;
+    if (!dladdr((const void *)&InstallHooks, &image) || !image.dli_fname ||
+        !(resident = dlopen(image.dli_fname, RTLD_NOW | RTLD_NOLOAD | RTLD_NODELETE))) return;
+    (void)resident;
     gRuntime.diagnostics.Hit(MSHFCaptureDiagnostics::Event::Loaded);
     if (mach_timebase_info(&gRuntime.timebase) != KERN_SUCCESS ||
         gRuntime.timebase.denom == 0) {

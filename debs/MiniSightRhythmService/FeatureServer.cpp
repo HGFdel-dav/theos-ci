@@ -129,9 +129,8 @@ bool SendPacket(const sockaddr_in &address, uint64_t sessionID, uint16_t type,
 }
 
 void StartCaptureForSubscribers() {
-    Candidate *candidate = NewestInitializedCandidate();
     SourceDescription description{};
-    if (!DescribeBestSource(candidate, &description)) {
+    if (!DescribeBestSource(0, &description)) {
         BeginTransition(nullptr);
         return;
     }
@@ -339,6 +338,7 @@ void ExpireClients(uint64_t now) {
 }
 
 void SendFeatureFrames(const FeatureFrame &frame, bool bypassRatePacing) {
+    if (!frame.formatEpoch || !FormatEpochIsCurrent(frame.formatEpoch)) return;
     uint8_t payload[MSHF_PROTOCOL_MAX_PACKET_SIZE - MSHF_PROTOCOL_HEADER_SIZE];
 
     for (Client &client : gServer.clients) {
@@ -352,6 +352,12 @@ void SendFeatureFrames(const FeatureFrame &frame, bool bypassRatePacing) {
             continue;
         }
         EncodeFeaturePayload(payload, client.featureMask, frame);
+        // Register the actual nonblocking send, not just a pre-send check.
+        // Independent readers do not make concurrent PCM copies drop data.
+        // A native change closes admission without waiting. A datagram already
+        // admitted to sendto can finish; no new stale fanout may be admitted.
+        FormatCommitScope commit(frame.formatEpoch);
+        if (!commit.entered()) return;
         const bool sent = SendPacket(client.address, client.sessionID, MSHFMessageTypeFeature,
                    payload, MSHFFeaturePayloadLength(client.featureMask));
         gRuntime.diagnostics.Hit(sent ? MSHFCaptureDiagnostics::Event::PublishOK

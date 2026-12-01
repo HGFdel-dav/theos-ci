@@ -1,7 +1,7 @@
 {
   "ass2_commit": "20d26f5061fa7db132da5148e18d814947f1905e",
   "beatdetektor_commit": "85a662048e4a906ddb40a511f9fa2ab7a7712c80",
-  "count": 51,
+  "count": 69,
   "files": {
     "ActiveSourceToken.h": {
       "bytes": 1252,
@@ -24,12 +24,16 @@
       "sha256": "d90b7300e2f0ede03befc39b8ca58cfc22cde61f10fb062f87656b228b45f643"
     },
     "CaptureEngine.cpp": {
-      "bytes": 33200,
-      "sha256": "f2799ad77add8a47b94908693555909841b0d4bdcf33ce8d605370fa5bb7152c"
+      "bytes": 30230,
+      "sha256": "7bc454006b37d2337018ca410dd3174b542ddcda6c6f9cf2b42d07da5e7f3b39"
+    },
+    "CaptureObservationRegistry.h": {
+      "bytes": 8486,
+      "sha256": "62b7f5c2756311982faa5f89174771b33d6066cb3b06848b4d941304f09e6c39"
     },
     "FeatureAnalyzer.cpp": {
-      "bytes": 10822,
-      "sha256": "add08c12a4f2735aee0a302141d33d0bf970cd2c6aba34bfde8bcf0d5c30d5b4"
+      "bytes": 12057,
+      "sha256": "88d4cd3d0e0ce9f330a3a35bc90ff1f72253a4e760db4c9a1480e44b6956f612"
     },
     "FeatureDSP.h": {
       "bytes": 4478,
@@ -44,8 +48,8 @@
       "sha256": "3012314ef0f7103e9d82e9c73cdb43e7e89c98b170f0026825233992aa02f561"
     },
     "FeatureServer.cpp": {
-      "bytes": 17580,
-      "sha256": "68d31740825215547e732e9171e836716d1536ee745f9e9d9b36a62cb92e337a"
+      "bytes": 17998,
+      "sha256": "687d3284631da16dbf178ba43c868040d475d0a14b3bb233e1966b70ce77a677"
     },
     "LICENSE": {
       "bytes": 1056,
@@ -76,12 +80,12 @@
       "sha256": "94c7a90f9811a92561962d981e37a0a5532b242447300f24371f742f93b9831d"
     },
     "PROVENANCE.md": {
-      "bytes": 3113,
-      "sha256": "b411126385b5e238b03a6ac7f5a23783659bb7353c0dc708154446fe19a2a98e"
+      "bytes": 5750,
+      "sha256": "0af8b4fabb8ad1ee48e4cdec7d63dd0133c3e1efa4c945db06c6d3ed9acfacab"
     },
     "README.md": {
-      "bytes": 6563,
-      "sha256": "ebdd06940b28ce6e8989834a0be244f1e3d790b2ba6193d8084f0205cc03a9b7"
+      "bytes": 8993,
+      "sha256": "68c883015d3b6baa3cfbef4083df4c4b56c6cc889688e59780ca5388f3e8ed57"
     },
     "RequestPolicy.h": {
       "bytes": 1230,
@@ -96,12 +100,12 @@
       "sha256": "a3410e914295a198fdd71def84bb950741455b2e59e0c013ff0f656002161e55"
     },
     "ServerInternal.h": {
-      "bytes": 11459,
-      "sha256": "eec03ebdd7c54e2e021b12e6685eb56861ea2b3b5e3eda4361d25f6ea57b5de2"
+      "bytes": 12301,
+      "sha256": "aef0059a3aabdad97ade27220740517326f4b7e177523d05b39c936e613526f8"
     },
     "Tweak.cpp": {
-      "bytes": 11127,
-      "sha256": "75ebc3f8611b111c7df1831050166061d25eab70dc4252ab35237b62c5ca3081"
+      "bytes": 14840,
+      "sha256": "2c527788347f72d7c3c16eed4a6120e6d873247abd784ca0e29303a374ab23f7"
     },
     "build/Flags.mk": {
       "bytes": 1351,
@@ -116,16 +120,20 @@
       "sha256": "d2e99d003034290f4b1dd9796814fa61a0324172a4c4eb98b5b476b07b20851a"
     },
     "scripts/check_contract.py": {
-      "bytes": 5103,
-      "sha256": "4983944e661630d895eb06d1aa686f62331c1b81bcae77757e0e84af53fc9b2c"
+      "bytes": 20416,
+      "sha256": "7bf2c705c0a934dcbe952ee4edfef69b951738371f835f3b0280395638a50d1e"
+    },
+    "scripts/check_live_readiness.py": {
+      "bytes": 2742,
+      "sha256": "e49aa097d14a872a103482f1b0926a68d57c8855ef4208299cfa1189461eb8c0"
     },
     "scripts/check_local.py": {
-      "bytes": 3894,
-      "sha256": "7007e119c237750bcfc6fdcea0d914d08b585d1910a06bc8837699a51fbd9b21"
+      "bytes": 7909,
+      "sha256": "55e2c2a8024f766151b7fa60f3e4b8b0f98c426bc7d6ab9328038d77c23dcbcb"
     },
     "scripts/check_manifest.py": {
-      "bytes": 2344,
-      "sha256": "082da4cd114b89e6963f7cd56145351fd9bf437514b29fbc2bde9135afe81a17"
+      "bytes": 2341,
+      "sha256": "c2f6c24584f7b6087f63da9baf5b7d095eeb76adce4fd40c6d5a54b74e9560f6"
     },
     "scripts/check_pipeline.py": {
       "bytes": 6138,
@@ -136,32 +144,56 @@
       "sha256": "ed752670570296e2793325c559df2a3a75840e95801025c48d32b11d575de57c"
     },
     "scripts/package_pair.py": {
-      "bytes": 8931,
-      "sha256": "df9b7b6713b5618d5bae47f241e711cbe42efd2f798fc4cbeab5d74046f6ec85"
+      "bytes": 9311,
+      "sha256": "02ba8855a4349de16c639fd15c3a0a305a46c5c6c0964b2f9a9990af093d36e1"
     },
     "scripts/sync_source.py": {
       "bytes": 2945,
       "sha256": "d63fdce848ace8e195912e0db9751f55d3b430c669c270e33cb4ec4d7894b9ae"
+    },
+    "scripts/test_candidate_identity_20261130.py": {
+      "bytes": 5314,
+      "sha256": "e995bd3212f9a03b375a8efa71ca4afab53cc9c5a26805395a12ccba78ea02d4"
     },
     "scripts/test_capture_diagnostics.py": {
       "bytes": 881,
       "sha256": "c0769c31fdce2743efa06b871f6cd251ea60bc87fe26e94e9eff6cfe7f11bf28"
     },
     "scripts/test_capture_storage.py": {
-      "bytes": 4000,
-      "sha256": "437305dffcff16fe277c4cb7a7fa5bfb6fd182786d4d73a928bec5ea19255d36"
+      "bytes": 6327,
+      "sha256": "86d00a98457ac6f5aaa33cd0b11f40b7e01efdc3ed46dcd2fe9fe3ebf66cd652"
+    },
+    "scripts/test_live_readiness_hold.py": {
+      "bytes": 2216,
+      "sha256": "14cab9c2dc72fefe360973d2593aa0161a2de6e3b4ff3fe6212ff87d6fa36405"
+    },
+    "scripts/test_pcm_copy_bounds_20261201.py": {
+      "bytes": 7833,
+      "sha256": "6cfb01d12fb66be1a5f86bd5895628092b21d47a79bb376d66eb41e706960049"
+    },
+    "scripts/test_pcm_observation_20261201.py": {
+      "bytes": 13366,
+      "sha256": "50c30be2ecb4c00e3dd0b1183f4a3bcbf411a55d5b6d1a1700570476362448d6"
+    },
+    "scripts/test_pcm_pipeline_20261201.py": {
+      "bytes": 519,
+      "sha256": "6a888a62cfdd3e343dea9385253e8e9c048fc75f052499af0781c23edc40e516"
     },
     "scripts/test_release_pair.py": {
       "bytes": 4599,
       "sha256": "af0402644eb28e7352c726f2f63a5ac1b26b4d3be9d8ff9fb304fc1ef9ebd147"
+    },
+    "scripts/test_render_gate_span_20261201.py": {
+      "bytes": 5478,
+      "sha256": "fd474f3b1bfe84312b423b8be982f68ec414e3bd6cb842118ec78fe94842423a"
     },
     "scripts/test_single_source.py": {
       "bytes": 4721,
       "sha256": "712804d22391cf98a1079e70fc7f982e822ae19b318478695b9262fbc521acb9"
     },
     "scripts/test_single_support.py": {
-      "bytes": 12709,
-      "sha256": "4e0f1159c7d6b0e94a316ca834a636a516d531b6a2fd8867e87bf3bce50214ae"
+      "bytes": 13116,
+      "sha256": "ffaeed179a1e69ef1a3c2cd63e60dd8b819cffe6e1ba91f6393f7e85aaffd01a"
     },
     "shared/MiniSightRhythmAnalyzer.cpp": {
       "bytes": 9601,
@@ -206,10 +238,50 @@
     "tests/RealWrapperSmoke.cpp": {
       "bytes": 1729,
       "sha256": "692d2679b4ff2a2af1eaac71743d1c0139c41872ecc7c970af4778bb71716215"
+    },
+    "tests/pcm_observation/cases.inc": {
+      "bytes": 18074,
+      "sha256": "bbd8ec52b43ea746031a9fe1e209e739221b0d832273ecbbdde533a8de3a6ca7"
+    },
+    "tests/pcm_observation/support.inc": {
+      "bytes": 4211,
+      "sha256": "8dcf3e0cda64b5e3b8ef1c0f49487b42ae5a9c23ebe40319bb1b628ed27e211a"
+    },
+    "tests/pcm_pipeline/cases.inc": {
+      "bytes": 11262,
+      "sha256": "0e1b3b16883a3ce3d3264df41a98fa395c6c608ab2298a2e2f8ba7e90d95e475"
+    },
+    "tests/pcm_pipeline/copy-bounds.inc": {
+      "bytes": 4351,
+      "sha256": "838b56be726a76a91dc831b6d4f37b74031cb885ca3c179386e981db1e17e391"
+    },
+    "tests/pcm_pipeline/dependencies.inc": {
+      "bytes": 1380,
+      "sha256": "68d1eeef13bd91ccd90796b3481ff88a6d35049455430600bfca158b2a6532eb"
+    },
+    "tests/pcm_pipeline/gate-probe.inc": {
+      "bytes": 1363,
+      "sha256": "a225bc62ff55af20660889ceb14073c6522854b0b188b0065976695d7883abb1"
+    },
+    "tests/pcm_pipeline/lifecycle-cases.inc": {
+      "bytes": 2447,
+      "sha256": "043d861de75a67bb541d33be69534bc95d0cdc35240df55a934e14f32ab3c5f9"
+    },
+    "tests/pcm_pipeline/lifecycle-dependencies.inc": {
+      "bytes": 2234,
+      "sha256": "0ed82c1f8637979676c6de5cd8a8fa0635f5416854aaa5e2ef6f41beb14f417a"
+    },
+    "tests/pcm_pipeline/platform.inc": {
+      "bytes": 2937,
+      "sha256": "0943eaeabb1b738886de9bfbbb9100acbc18ef4de53f926e70e2c49e799089b8"
+    },
+    "tests/pcm_pipeline/timeout-cases.inc": {
+      "bytes": 1436,
+      "sha256": "11678626e8ac1e4914f641839103ca5b0de897161f032a0e80000f28ac7ef491"
     }
   },
   "format": 1,
-  "scope": "plugin-only unified package build/test adapter; unchanged .57 runtime and shared imports; no artifacts",
+  "scope": "plugin-only local candidate with generation-bound lifecycle; unchanged shared imports; no artifacts",
   "shared_imports": {
     "MiniSightRhythmAnalyzer.cpp": "1cfcadc65bcc9db84e88bdd14a55fe75455cc05959cbce3e12e84c6a7d9225b0",
     "MiniSightRhythmAnalyzer.h": "c220a0cee65149b92af9cf5cd28a286f8962c2130c0e29718050f32fb1d47990",

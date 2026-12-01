@@ -10,6 +10,8 @@ FeatureAnalyzerState gAnalyzer{};
 #include "RhythmBridge.inc"
 
 void ResetDSPState(bool preserveQualifiedActivity) {
+    gAnalyzer.formatEpoch = 0;
+    gAnalyzer.bandSampleRate = 0;
     ResetRhythmState();
     bool keepActivity = preserveQualifiedActivity && gAnalyzer.activityGate.active();
     uint64_t lastFreshAudioNs = keepActivity ? gAnalyzer.lastAudioNs : 0;
@@ -33,6 +35,20 @@ void ResetDSPState(bool preserveQualifiedActivity) {
     gAnalyzer.smoothedPeak = 0;
     memset(gAnalyzer.rollingSamples, 0, sizeof(gAnalyzer.rollingSamples));
     memset(gAnalyzer.smoothedSpectrum, 0, sizeof(gAnalyzer.smoothedSpectrum));
+}
+
+bool SynchronizeAnalyzerFormat(uint64_t epoch) {
+    if (!FormatEpochIsCurrent(epoch)) {
+        ResetDSPState(false);
+        return false;
+    }
+    if (gAnalyzer.formatEpoch != epoch) {
+        // No latch, smoothing, FFT-derived weights or rhythm history crosses
+        // a format boundary, even if the new sample rate happens to be equal.
+        ResetDSPState(false);
+        gAnalyzer.formatEpoch = epoch;
+    }
+    return true;
 }
 
 void ResetSpectrumSmoothing() {
@@ -94,8 +110,26 @@ void BuildBandWeights(float sampleRate) {
 } // namespace
 
 bool ProduceFeatureFrame(uint64_t now, FeatureFrame *frame) {
-    CaptureSource *source = ActiveSourceOnControlQueue();
     if (!frame) return false;
+    *frame = FeatureFrame{};
+    uint64_t formatEpoch = 0;
+    if (!ReadStableFormatEpoch(&formatEpoch) ||
+        !SynchronizeAnalyzerFormat(formatEpoch)) {
+        ResetDSPState(false);
+        return false;
+    }
+    CaptureSource *source = ActiveSourceOnControlQueue();
+    if (source && source->formatEpoch != formatEpoch) return false;
+    frame->formatEpoch = formatEpoch;
+    // One completion gate covers full DSP and both rhythm-only early returns.
+    // A rejected computation may have touched smoothing, so invalidate it too.
+    const auto finish = [&]() {
+        if (FormatEpochIsCurrent(formatEpoch) &&
+            gAnalyzer.formatEpoch == formatEpoch) return true;
+        ResetDSPState(false);
+        *frame = FeatureFrame{};
+        return false;
+    };
     if (!source) {
         if (!(gServer.requestedFeatureMask & MSHFFeatureMaskRhythm)) return false;
         ProduceRhythmFrame(false, true, 0, 0, &frame->rhythm);
@@ -103,7 +137,7 @@ bool ProduceFeatureFrame(uint64_t now, FeatureFrame *frame) {
             (float)gAnalyzer.rhythmClock.sampleRate : 48000.0f;
         frame->status = MSHFFeatureStatusSystemMix | MSHFFeatureStatusSilence |
                         MSHFFeatureStatusDiscontinuity;
-        return true;
+        return finish();
     }
 
     bool stale =
@@ -116,7 +150,7 @@ bool ProduceFeatureFrame(uint64_t now, FeatureFrame *frame) {
         frame->streamEpoch = source->streamEpoch;
         frame->status = MSHFFeatureStatusSystemMix | MSHFFeatureStatusSilence |
                         MSHFFeatureStatusDiscontinuity;
-        return true;
+        return finish();
     }
 
     if (stale) {
@@ -238,7 +272,7 @@ bool ProduceFeatureFrame(uint64_t now, FeatureFrame *frame) {
     if (!active) {
         frame->status |= MSHFFeatureStatusSilence;
     }
-    return true;
+    return finish();
 }
 
 bool ConfigureDSP() {
