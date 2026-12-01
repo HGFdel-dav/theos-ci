@@ -25,6 +25,10 @@ case=r'''
 #include <assert.h>
 #include <stdio.h>
 int main(void){unsigned cases=0;
+ const char *allowedTools[]={"launch_app","play_music","choose_music"};
+ for(size_t i=0;i<sizeof(allowedTools)/sizeof(allowedTools[0]);i++) assert(MSExecSupportedTool(allowedTools[i]));
+ const char *deniedTools[]={NULL,"","send_message","delete_file","launch_app_extra","Launch_App"," play_music","choose_music "};
+ for(size_t i=0;i<sizeof(deniedTools)/sizeof(deniedTools[0]);i++) assert(!MSExecSupportedTool(deniedTools[i]));
  for(unsigned b=0;b<32;b++){
   int cur=!!(b&1),fresh=!!(b&2),secret=!!(b&4),risk=!!(b&8),allow=!!(b&16);
   MSPhoneActionDecision expected=(!cur||!fresh||secret)?MSPhoneActionStop:((risk&&!allow)?MSPhoneActionConfirm:MSPhoneActionExecute);

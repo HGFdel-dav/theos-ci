@@ -145,7 +145,7 @@
     },
     "scripts/package_pair.py": {
       "bytes": 9311,
-      "sha256": "02ba8855a4349de16c639fd15c3a0a305a46c5c6c0964b2f9a9990af093d36e1"
+      "sha256": "206ab0b6002ee03680f0b344c016d6ba3650cf603945211f1fe45cdf175d1414"
     },
     "scripts/sync_source.py": {
       "bytes": 2945,
@@ -193,7 +193,7 @@
     },
     "scripts/test_single_support.py": {
       "bytes": 13116,
-      "sha256": "ffaeed179a1e69ef1a3c2cd63e60dd8b819cffe6e1ba91f6393f7e85aaffd01a"
+      "sha256": "aa7a268a523230a4ed91c5b3f3c01311b4d6356168832067910f748f11fb428d"
     },
     "shared/MiniSightRhythmAnalyzer.cpp": {
       "bytes": 9601,
