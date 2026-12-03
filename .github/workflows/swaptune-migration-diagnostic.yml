@@ -1,0 +1,50 @@
+name: SwapTune 0.6.10 migration diagnostic only
+on:
+  push:
+    branches:
+      - diag/swaptune-0610-migration-20261204
+permissions:
+  contents: read
+concurrency:
+  group: swaptune-0610-migration-diagnostic
+  cancel-in-progress: false
+jobs:
+  native-temporary-fixtures:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: diagnostic
+        shell: bash
+    steps:
+      - name: Checkout exact diagnostic commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify exact five sealed inputs and diagnostic-only tree
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c INPUTS.sha256
+          test "$(git -C .. ls-files | wc -l | tr -d ' ')" = 8
+          test "$(git -C .. ls-files '.github/workflows/*' | wc -l | tr -d ' ')" = 1
+          ! git -C .. ls-files | grep -E '(^debs/|\.deb$|\.ipa$|(^|/)(Makefile|control)$)'
+          sw_vers
+          uname -sm
+          xcrun --sdk macosx clang --version
+          printf '%s\n' 'DIAGNOSTIC ONLY: host temporary files; no iOS plugin, no package, no installation, no release.'
+      - name: Run sealed Foundation and capture entry
+        id: sealed
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          sh Tools/check_native.sh
+      - name: Preserve failure of original native gate and report boundary
+        if: always()
+        env:
+          SEALED_OUTCOME: ${{ steps.sealed.outcome }}
+        run: |
+          set -euo pipefail
+          printf 'sealed_native_gate=%s\n' "$SEALED_OUTCOME"
+          printf '%s\n' 'No compiled product is uploaded; no iOS SDK compilation, plugin package, release, device access, install or restart.'
+          test "$SEALED_OUTCOME" = success
