@@ -1,5 +1,7 @@
 #import "PXCloneLaunch.h"
 #import "PXCloneFlow.h"
+#import "PXCloneOldSplit.h"
+#import "PXWindowMemory.h"
 #import "PXCloneCrane.h"
 #import "PXCloneRuntime.h"
 #import "PXClonePaths.h"
@@ -57,10 +59,8 @@ static BOOL PXLaunchBool(id target, NSString *name) {
 // A closed split can leave its bridge object alive with a non-nil scene and
 // canvas, so those pointers say nothing about what is actually on screen.
 // Only a canvas attached to a visible window can still cover the screen.
-static BOOL PXLaunchBridgeCoversScreen(id bridge) {
-    id canvas = PXLaunchObject(bridge, @"canvas");
-    if (![canvas isKindOfClass:UIView.class]) return NO;
-    UIView *view = canvas;
+static BOOL PXLaunchCanvasCoversScreen(UIView *view) {
+    if (![view isKindOfClass:UIView.class]) return NO;
     UIWindow *window = view.window;
     if (!window || window.hidden || window.alpha <= 0.1) return NO;
     for (UIView *ancestor = view; ancestor; ancestor = ancestor.superview)
@@ -69,6 +69,30 @@ static BOOL PXLaunchBridgeCoversScreen(id bridge) {
     return !CGRectIsEmpty(CGRectIntersection(rect, window.bounds));
 }
 
+// Neutral weak inventory, never indexed by an attempted App name. The actual
+// owner is sampled on the main thread every time an explicit open needs it.
+static BOOL PXLaunchBridgeCoversScreen(id bridge) {
+    return PXLaunchCanvasCoversScreen(PXLaunchObject(bridge, @"canvas"));
+}
+static PXOldSplitCounts PXOldSplitScan(NSHashTable *bridges, NSString *target, id *unique) {
+    PXOldSplitCounts c = {0}; id match = nil;
+    for (id bridge in bridges.allObjects) {
+        @try {
+            id owner = PXLaunchObject(bridge, @"bundleID");
+            BOOL known = [owner isKindOfClass:NSString.class] && [owner length] > 0;
+            if (known && ![target isEqual:owner]) { c.other++; continue; }
+            SEL get = NSSelectorFromString(@"canvas");
+            if (!PXCloneInstanceMethodMatches(bridge, get, @encode(id), @[])) { c.unknown++; continue; }
+            id canvas = PXCloneSendId(bridge, get);
+            if (canvas && ![canvas isKindOfClass:UIView.class]) { c.unknown++; continue; }
+            if (!PXLaunchCanvasCoversScreen(canvas)) continue;
+            if (!known) { c.unknown++; continue; }
+            c.own++; match = bridge;
+        } @catch (__unused NSException *e) { c.unknown++; }
+    }
+    if (unique) *unique = c.own == 1 && !c.unknown ? match : nil;
+    return c;
+}
 // Read-only observations: pollOpened below retains its original success gates.
 static id PXLaunchDiagnosticRect(CGRect rect) {
     if (CGRectIsNull(rect) || CGRectIsInfinite(rect) || !isfinite(rect.origin.x) ||
@@ -255,7 +279,9 @@ static pid_t PXProcessPID(id process) {
     NSString *_bundle;
     NSString *_container;
     NSDictionary *_pending;
-    NSMutableDictionary<NSString *, NSHashTable *> *_bridges;
+    NSHashTable *_bridges;
+    __weak UIWindow *_closingWindow; // Read-back only; never prolong an old shell.
+    unsigned _exactCloseKind;
     NSMutableDictionary<NSString *, NSString *> *_hostedContainers;
     NSMutableDictionary<NSString *, NSNumber *> *_hostedPIDs;
     NSArray *_oldProcesses;
@@ -274,6 +300,7 @@ static pid_t PXProcessPID(id process) {
     PXCloneTraceState _reportedTraceState;
     NSMutableArray *_trace;
     NSDictionary *_lastOpenDiagnostic;
+    NSDictionary *_lastCloseDiagnostic;
     NSDictionary *_recordDetail;
     PXLaunchDiagnosticThrottle _openDiagnosticThrottle;
     NSUInteger _bridgeArrivals;
@@ -291,7 +318,8 @@ static pid_t PXProcessPID(id process) {
 - (void)pollOpened:(uint64_t)token;
 - (void)finish:(uint64_t)token error:(NSError * _Nullable)error;
 - (void)record:(NSString *)stage code:(NSInteger)code;
-- (void)trackBridge:(id)bridge bundle:(NSString *)bundle;
+- (void)observeBridge:(id)bridge;
+- (NSArray *)currentOpeningCandidates;
 - (void)nativeOpenReturned:(BOOL)ok bridge:(id)bridge token:(uint64_t)token;
 - (BOOL)blocksFullscreen:(NSString *)bundle;
 - (uint64_t)tokenForOpeningBundle:(id)bundle;
@@ -306,7 +334,7 @@ static pid_t PXProcessPID(id process) {
 
 static void PXHostedOpen(id self, SEL command, id bundle, id canvas, id overlay, void (^completion)(BOOL)) {
     PXCloneLaunchController *controller = PXCloneLaunchController.shared;
-    if ([bundle isKindOfClass:NSString.class]) [controller trackBridge:self bundle:bundle];
+    [controller observeBridge:self]; // No App ownership assigned by this call.
     uint64_t token = [controller tokenForOpeningBundle:bundle];
     PXWindowInputDiagnosticsLinkTransaction(self,token);
     if (!token) {
@@ -358,7 +386,7 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     self = [super init];
     if (!self) return nil;
     _nextToken = 1;
-    _bridges = [NSMutableDictionary dictionary];
+    _bridges = [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality];
     _hostedContainers = [NSMutableDictionary dictionary];
     _hostedPIDs = [NSMutableDictionary dictionary];
     _trace = [NSMutableArray array];
@@ -388,11 +416,18 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     return PXOriginalHostedOpen && PXOriginalFullscreenOpen;
 }
 
-- (void)trackBridge:(id)bridge bundle:(NSString *)bundle {
-    if (!NSThread.isMainThread || !bundle.length) return;
-    NSHashTable *table = _bridges[bundle];
-    if (!table) { table = [NSHashTable weakObjectsHashTable]; _bridges[bundle] = table; }
-    [table addObject:bridge];
+- (void)observeBridge:(id)bridge {
+    if (NSThread.isMainThread && bridge) [_bridges addObject:bridge];
+}
+
+- (NSArray *)currentOpeningCandidates {
+    if (_openingBridge) return @[_openingBridge];
+    NSMutableArray *matches = [NSMutableArray array];
+    for (id b in _bridges.allObjects) {
+        @try { if ([_bundle isEqual:PXLaunchObject(b, @"bundleID")]) [matches addObject:b]; }
+        @catch (__unused NSException *e) { /* Not a confirmed opening candidate. */ }
+    }
+    return matches;
 }
 
 - (uint64_t)tokenForOpeningBundle:(id)bundle {
@@ -532,6 +567,8 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     _terminationRequested = NO;
     _forceTerminated = NO;
     _reuse = NO;
+    _exactCloseKind = 0; _closingWindow = nil;
+    _lastCloseDiagnostic = nil;
     _flowStart = CFAbsoluteTimeGetCurrent();
     [self record:@"request" code:0];
     Class panel = PXLaunchClass(@"PXPanelEntry");
@@ -557,22 +594,36 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     _observedProcessPID = pids.count == 1 ? pids.firstObject : @0;
     [self record:@"old_process_observed" code:0];
     NSString *active = [PXCloneCrane activeContainerForBundle:_bundle];
-    BOOL windowGone = YES;
-    for (id bridge in _bridges[_bundle].allObjects)
-        if (PXLaunchBridgeCoversScreen(bridge)) { windowGone = NO; break; }
+    id unique = nil;
+    PXOldSplitCounts seen = PXOldSplitScan(_bridges, _bundle, &unique);
     BOOL exactHost = [_hostedContainers[_bundle] isEqual:_container] &&
                      _oldProcesses.count == 1 && _oldPIDs.count == 1 &&
                      [_hostedPIDs[_bundle] isEqual:_oldPIDs.firstObject];
-    // The window was swiped away but the account is still alive, so its
-    // notifications keep working: bring the window back instead of tearing the
-    // account down. Only when nothing of this app is on screen; a split that is
-    // still visible keeps the original strict check to avoid double hosting.
-    _reuse = [active isEqual:_container] && _oldProcesses.count >= 1 &&
-             (windowGone || exactHost);
-    [self record:[NSString stringWithFormat:@"reuse_check hit=%d proc=%lu gone=%d exact=%d",
-                  (int)_reuse, (unsigned long)_oldProcesses.count,
-                  (int)windowGone, (int)exactHost] code:0];
-    if (!_reuse) {
+    PXOldSplitAction plan = PXOldSplitPlan(seen, (unsigned)_oldProcesses.count,
+                                           [active isEqual:_container], exactHost);
+    _reuse = plan == PXOldSplitReuse;
+    _lastCloseDiagnostic = @{ @"own":@(seen.own), @"foreign":@(seen.other),
+        @"unknown":@(seen.unknown), @"processes":@(_oldProcesses.count), @"plan":@(plan) };
+    [self record:[NSString stringWithFormat:@"reuse_check hit=%d proc=%lu own=%u foreign=%u unknown=%u plan=%u",
+                  (int)_reuse,(unsigned long)_oldProcesses.count,seen.own,seen.other,seen.unknown,(unsigned)plan] code:0];
+    if (plan == PXOldSplitCloseExact) {
+        // This repair is only for the original empty-process request. A new
+        // process, newer selection or changed target cannot be adopted for teardown.
+        NSArray *again = PXRunningProcesses(_bundle, &error);
+        if (!again) { [self finish:token error:error]; return; }
+        if (again.count) { [self finish:token error:PXLaunchError(4, @"应用状态已变化，未关闭新窗口")]; return; }
+        if (_pending) { [self finish:token error:nil]; return; }
+        id checked = nil; (void)PXOldSplitScan(_bridges, _bundle, &checked);
+        UIWindow *old = nil;
+        if (checked && checked == unique) _exactCloseKind = PXWindowMemoryCloseOldSplit(_bundle, checked, ^BOOL{
+            return PXCloneFlowIsCurrent(&self->_flow, token) && self->_flow.phase == PXCloneFlowClosing && !self->_pending;
+        }, &old);
+        _closingWindow = old;
+        [self record:[NSString stringWithFormat:@"close_old_exact kind=%u",_exactCloseKind] code:0];
+        if (_exactCloseKind == 3) {
+            [self finish:token error:PXLaunchError(3, @"旧窗口关闭异常，未打开新窗口")]; return;
+        }
+    } else if (plan == PXOldSplitSwitchLive) {
         [self record:@"close_native_contexts" code:0];
         @try { ((void (*)(id, SEL, id))objc_msgSend)((id)panel, close, _bundle); }
         @catch (__unused NSException *exception) {
@@ -587,37 +638,28 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     [self pollClosed:token];
 }
 
-- (NSString *)closeTimeoutDetail {
-    NSArray *bridges = _bridges[_bundle].allObjects;
-    NSInteger scenes = 0, canvases = 0, visible = 0;
-    for (id bridge in bridges) {
-        if (PXLaunchObject(bridge, @"scene")) scenes++;
-        if ([PXLaunchObject(bridge, @"canvas") isKindOfClass:UIView.class]) canvases++;
-        if (PXLaunchBridgeCoversScreen(bridge)) visible++;
-    }
-    NSError *error = nil;
-    NSArray *running = PXRunningProcesses(_bundle, &error);
-    return [NSString stringWithFormat:@"close_timeout b=%lu scene=%ld canvas=%ld visible=%ld proc=%lu",
-            (unsigned long)bridges.count, (long)scenes, (long)canvases, (long)visible,
-            (unsigned long)(running ? running.count : 0)];
-}
-
 - (void)pollClosed:(uint64_t)token {
     if (!PXCloneFlowIsCurrent(&_flow, token) || _flow.phase != PXCloneFlowClosing) return;
-    BOOL closed = YES;
-    if (!_reuse) {
-        for (id bridge in _bridges[_bundle].allObjects)
-            if (PXLaunchBridgeCoversScreen(bridge)) { closed = NO; break; }
-    }
-    if (closed) {
+    PXOldSplitCounts seen = {0};
+    if (!_reuse) seen = PXOldSplitScan(_bridges, _bundle, NULL);
+    UIWindow *old = _closingWindow;
+    BOOL gone = !old || (old.hidden && !old.rootViewController);
+    if (_reuse || PXOldSplitReleased(seen, _exactCloseKind != 0, gone)) {
         if (!PXCloneFlowAdvance(&_flow, token, PXCloneFlowClosing, PXCloneFlowTerminating)) return;
+        _lastCloseDiagnostic = @{ @"own":@(seen.own), @"foreign":@(seen.other),
+            @"unknown":@(seen.unknown), @"exact":@(_exactCloseKind), @"oldWindowGone":@(gone) };
         [self record:@"closing_complete" code:0];
         _attempt = 0;
         [self pollTerminated:token];
         return;
     }
     if (++_attempt >= 30) {
-        [self record:[self closeTimeoutDetail] code:4];
+        NSArray *live = PXRunningProcesses(_bundle, NULL);
+        _lastCloseDiagnostic = @{ @"own":@(seen.own), @"foreign":@(seen.other),
+            @"unknown":@(seen.unknown), @"exact":@(_exactCloseKind), @"oldWindowGone":@(gone),
+            @"processQueryKnown":@(live != nil), @"processes":@(live.count) };
+        [self record:[NSString stringWithFormat:@"close_timeout own=%u foreign=%u unknown=%u exact=%u oldGone=%d proc=%ld",
+                      seen.own,seen.other,seen.unknown,_exactCloseKind,(int)gone,live ? (long)live.count : -1L] code:4];
         [self finish:token error:PXLaunchError(4, @"旧分屏场景未释放")]; return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self pollClosed:token]; });
@@ -629,6 +671,10 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     NSError *error = nil;
     NSArray *running = PXRunningProcesses(_bundle, &error);
     if (!running) { [self finish:token error:error]; return; }
+    if (!_oldProcesses.count && running.count) {
+        [self record:@"old_process_replaced" code:4];
+        [self finish:token error:PXLaunchError(4, @"应用已重新打开，未关闭新窗口")]; return;
+    }
     BOOL gone = running.count == 0;
     for (id process in _oldProcesses) if (PXLaunchBool(process, @"isRunning")) gone = NO;
     for (NSNumber *value in _oldPIDs) {
@@ -793,7 +839,7 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
 - (void)pollOpened:(uint64_t)token {
     if (!PXCloneFlowIsCurrent(&_flow, token) || _flow.phase != PXCloneFlowOpening) return;
     // Reused parked contexts need not issue another openApplication callback.
-    NSArray *candidates = _openingBridge ? @[_openingBridge] : _bridges[_bundle].allObjects;
+    NSArray *candidates = [self currentOpeningCandidates];
     BOOL visible = NO;
     for (id bridge in candidates) {
         if (![PXLaunchObject(bridge, @"bundleID") isEqual:_bundle] || !PXLaunchObject(bridge, @"scene") ||
@@ -851,7 +897,7 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     if (error) {
         if (_flow.phase == PXCloneFlowOpening) {
             if (!_lastOpenDiagnostic)
-                [self observeOpenCandidates:_openingBridge ? @[_openingBridge] : _bridges[_bundle].allObjects
+                [self observeOpenCandidates:[self currentOpeningCandidates]
                                     visible:NO active:[PXCloneCrane activeContainerForBundle:_bundle]];
             // The latest poll is kept in memory even when its disk write was
             // throttled. Save it BEFORE cleanup destroys the evidence.
@@ -875,6 +921,7 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     }
     [self record:@"transaction_finished" code:error ? error.code : 0];
     PXCloneFlowRelease(&_flow, token);
+    _exactCloseKind = 0; _closingWindow = nil;
     _observedProcessPID = nil;
     _openingBridge = nil;
     _oldProcesses = nil;
@@ -888,7 +935,7 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     // A bounded, content-free event ring survives a missed live log capture.
     // No account display names, credentials, messages or app content.
     NSDictionary *event = @{ @"time": @(NSDate.date.timeIntervalSince1970),
-                             @"build": @"clone0.122", @"token": @(_flow.token),
+                             @"build": @"clone0.123", @"token": @(_flow.token),
                              @"stage": stage, @"code": @(code),
                              @"bundle": _bundle ?: @"", @"targetHash": @(_container.hash) };
     NSMutableDictionary *entry = [event mutableCopy];
@@ -906,7 +953,7 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
         entry[@"failureID"] = failureID;
         entry[@"summary"] = @{ @"phase": @(_flow.phase), @"retry": @(_splitRetries),
             @"elapsedMS": @((CFAbsoluteTimeGetCurrent() - _flowStart) * 1000.0),
-            @"lastOpen": _lastOpenDiagnostic ?: @{} };
+            @"lastOpen": _lastOpenDiagnostic ?: @{}, @"lastClose": _lastCloseDiagnostic ?: @{} };
     }
     [_trace addObject:[entry copy]];
     if (_trace.count > 32) [_trace removeObjectAtIndex:0];

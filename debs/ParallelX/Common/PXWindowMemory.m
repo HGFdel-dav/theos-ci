@@ -319,6 +319,7 @@ static BOOL PXWMBindingIsActive(PXWMContext *context) {
 
 #include "PXWindowExitWatch.inc"
 #include "PXUserQuitObserve.inc"
+#include "PXOldSplitRepair.inc"
 
 /* The host UIWindow covers the display; native resizing changes its inner
  * PXHostCard, not the display-filling window or the hosted content transform. */

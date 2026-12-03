@@ -115,7 +115,13 @@ class SwitchTransactionDiagnosticsTests(unittest.TestCase):
     def test_no_added_process_queries_or_changed_business_waits(self):
         source = (ROOT/'Common/PXCloneLaunch.m').read_text()
         self.assertEqual(source.count('PXProcessPID('), 3)
-        self.assertEqual(source.count('PXRunningProcesses('), 6)
+        # 0.123 adds ONE immediate liveness recheck before exact shell teardown,
+        # not a new periodic/diagnostic query. All six inherited query sites stay.
+        repair = source.split('if (plan == PXOldSplitCloseExact)', 1)[1].split('} else if', 1)[0]
+        self.assertEqual(repair.count('PXRunningProcesses('), 1)
+        self.assertIn('NSArray *again = PXRunningProcesses(_bundle, &error);', repair)
+        inherited = source.replace('NSArray *again = PXRunningProcesses(_bundle, &error);', '', 1)
+        self.assertEqual(inherited.count('PXRunningProcesses('), 6)
         self.assertEqual(source.count('PXRequestTermination(_bundle)'), 3)
         for text in ('_attempt >= 150', '_attempt >= 100', '_attempt >= 30', '_attempt >= 12',
                      '900 * NSEC_PER_MSEC', '45 * NSEC_PER_SEC', '_splitRetries < 2',

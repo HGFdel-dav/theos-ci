@@ -319,6 +319,12 @@ class LaunchDiagnosticProductionTests(unittest.TestCase):
     def test_existing_visibility_loop_is_byte_identical_to_published_baseline(self):
         loop = LAUNCH.split('- (void)pollOpened:(uint64_t)token {', 1)[1]
         loop = loop.split('    NSArray *candidates', 1)[1].split('    if (_pending)', 1)[0]
+        # 0.123 changed only candidate collection to a neutral weak inventory.
+        # Normalize that single initializer; retain the pinned hash of every
+        # original visible-surface/account-success gate below it.
+        self.assertTrue(loop.startswith(' = [self currentOpeningCandidates];\n'))
+        loop = loop.replace(' = [self currentOpeningCandidates];\n',
+                            ' = _openingBridge ? @[_openingBridge] : _bridges[_bundle].allObjects;\n', 1)
         # alpha440+clone0.102: all original gates and early exits retained.
         self.assertEqual(hashlib.sha256(loop.encode()).hexdigest(),
                          '9789e316362d2a14822fd1b6cb9d349c2fd367d7de9492d11422f7e47d0d6188')
