@@ -43,7 +43,13 @@ int main(int argc,const char **argv) { @autoreleasepool {
         } else if([test isEqual:@"scanWeakRelease"]) {
             __weak id weak;
             @autoreleasepool { TestBridge *temp=[TestBridge new];weak=temp;[seen addObject:temp]; }
-            assert(!weak && seen.count==1);
+            // Cleared weak slots are not App windows. Test object lifetime,
+            // live membership AND the same allObjects scan used by production.
+            assert(!weak);
+            NSArray *live = seen.allObjects;
+            assert(live.count==1 && live.firstObject==Current.bridge);
+            count=PXOldSplitScan(seen,Current.bundle,&unique);
+            assert(count.own==1 && !count.unknown && !count.other && unique==Current.bridge);
         } else assert(0);
         assert(!HostCalls && !DockCalls && !Later.count);printf("PASS %s\n",argv[1]);return 0;
     }
