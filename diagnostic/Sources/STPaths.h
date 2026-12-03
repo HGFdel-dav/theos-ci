@@ -263,6 +263,19 @@ fail:
 #import <Foundation/Foundation.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <dispatch/dispatch.h>
+#ifdef ST_PATHS_IMPLEMENTATION
+#include <dlfcn.h>
+#include <pwd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+#if __has_include(<roothide.h>) && !defined(ST_PATHS_TESTING)
+#import <roothide.h>
+#define ST_PATHS_HAS_ROOTHIDE 1
+#else
+#define ST_PATHS_HAS_ROOTHIDE 0
+#endif
+#endif
 NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSString *const STPathsErrorDomain;
@@ -293,18 +306,6 @@ FOUNDATION_EXPORT BOOL STPathsUpdateObject(NSString *leaf,
     NSError * _Nullable * _Nullable error);
 
 #ifdef ST_PATHS_IMPLEMENTATION
-#include <dlfcn.h>
-#include <pwd.h>
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
-#if __has_include(<roothide.h>) && !defined(ST_PATHS_TESTING)
-#import <roothide.h>
-#define ST_PATHS_HAS_ROOTHIDE 1
-#else
-#define ST_PATHS_HAS_ROOTHIDE 0
-#endif
-
 NSString *const STPathsErrorDomain = @"dev.pear.swaptune.paths";
 NSString *const STPathsSettingsChangedNotification = @"dev.pear.swaptune.settings-changed";
 static NSString *stpRoot, *stpDirectory, *stpAnchor;
@@ -539,11 +540,20 @@ static NSString * _Nullable STPathsPlanPreferences(NSString *root, BOOL hidden,
 static void STPathsResolveOnce(void) {
     dispatch_once(&stpOnce, ^{
         BOOL hidden = NO;
-        stpRoot = STPathsDiscover(&hidden, &stpResolutionError);
-        if (!stpRoot) return;
-        stpDirectory = STPathsPlanPreferences(stpRoot, hidden, &stpAnchor, &stpResolutionError);
+        NSError *resolutionError = nil;
+        NSString *anchor = nil;
+        NSString *root = STPathsDiscover(&hidden, &resolutionError);
+        stpRoot = root;
+        stpResolutionError = resolutionError;
+        if (!root) return;
+        NSString *directory = STPathsPlanPreferences(root, hidden, &anchor, &resolutionError);
+        stpDirectory = directory;
+        stpAnchor = anchor;
+        stpResolutionError = resolutionError;
         if (stpDirectory && stat(stpAnchor.fileSystemRepresentation, &stpAnchorInfo)) {
-            stpDirectory = nil; STPathsIOError(&stpResolutionError, @"隐根已改变");
+            stpDirectory = nil;
+            STPathsIOError(&resolutionError, @"隐根已改变");
+            stpResolutionError = resolutionError;
         }
     });
 }
@@ -736,9 +746,10 @@ static NSArray<NSString *> * _Nullable STPathsLegacyDirectories(NSError **error)
         @"/private/var/mobile/Library/Preferences", @"/rootfs/var/mobile/Library/Preferences",
         @"/rootfs/private/var/mobile/Library/Preferences" ];
 #endif
-    for (NSString *path in legacyRoots) {
-        if ([path isEqual:STPathsRootlessPath()])
-            path = [path stringByAppendingPathComponent:@"var/mobile/Library/Preferences"];
+    for (NSString *legacyRoot in legacyRoots) {
+        NSString *path = legacyRoot;
+        if ([legacyRoot isEqual:STPathsRootlessPath()])
+            path = [legacyRoot stringByAppendingPathComponent:@"var/mobile/Library/Preferences"];
         NSString *physical = STPathsCanonical(path);
         if (physical) { [explicitLegacy addObject:physical]; [dirs addObject:physical]; }
     }
