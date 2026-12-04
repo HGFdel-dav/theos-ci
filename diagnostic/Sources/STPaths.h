@@ -29,9 +29,11 @@
 // tests. No iOS/Foundation compile is required to test this part.
 #if defined(__OBJC__)
 #define STP_NULLABLE _Nullable
+#define STP_NONNULL _Nonnull
 #pragma clang assume_nonnull begin
 #else
 #define STP_NULLABLE
+#define STP_NONNULL
 #endif
 static inline bool STPathsCLeaf(const char * STP_NULLABLE leaf) {
     if (!leaf) return false;
@@ -102,7 +104,7 @@ static inline bool STPathsCRegular(struct stat s, uid_t mobile) {
 // The leaf is never followed. Snapshot validation catches replacement or a
 // concurrent non-cooperating writer; all cooperating writers use the same lock.
 static inline int STPathsCReadAt(int dir, const char *leaf, uid_t mobile,
-                                void * STP_NULLABLE *bytes, size_t *length, struct stat * STP_NULLABLE stamp) {
+                                void * STP_NULLABLE * STP_NONNULL bytes, size_t *length, struct stat * STP_NULLABLE stamp) {
     struct stat before, opened, after, named;
     int fd = -1, saved = 0;
     void *buffer = NULL;
@@ -267,6 +269,7 @@ fail:
 #pragma clang assume_nonnull end
 #endif
 #undef STP_NULLABLE
+#undef STP_NONNULL
 
 #include "STMigrationCore.h"
 #include "STMigrationBatchCore.h"
