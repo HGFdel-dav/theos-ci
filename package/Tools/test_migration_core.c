@@ -167,6 +167,20 @@ int main(int argc,char **argv) {
     CHECK(write(active,"LIVE",4)==4&&!fsync(active));close(active);
     CHECK(equal(slot,"captured","LIVE"));CHECK(STCaptureInspect(slot,f.source,getuid()).state==STCaptureConflict);
     CHECK(STCaptureRestore(slot,f.source,getuid()).state==STCaptureConflict);close(slot);finish(&f);
+    // Same inode, length and restored mtime: only the byte comparison can
+    // detect this old writer. The supported path must cover it too, not only
+    // unsupported_state_tests. Keep the actual capture and descriptor alive.
+    f=setup();active=openat(f.source,name,O_WRONLY|O_CLOEXEC);CHECK(active>=0);
+    struct stat before,after;CHECK(!fstat(active,&before));
+    CHECK(begin(&f).state==STCaptureVerified);slot=open_slot(&f);
+    pid_t writerChild=fork();CHECK(writerChild>=0);
+    if(!writerChild){CHECK(pwrite(active,"NEW",3,0)==3);struct timespec times[2]={STPathsCMtime(before),STPathsCMtime(before)};CHECK(!futimens(active,times)&&!fsync(active));_exit(0);}
+    int writerStatus;CHECK(waitpid(writerChild,&writerStatus,0)==writerChild&&WIFEXITED(writerStatus)&&!WEXITSTATUS(writerStatus));
+    CHECK(!fstat(active,&after)&&STPathsCStamp(before,after));close(active);
+    CHECK(equal(slot,"captured","NEW")&&equal(slot,"snapshot","OLD"));
+    CHECK(STCaptureInspect(slot,f.source,getuid()).state==STCaptureConflict); // SAME_STAMP_BYTES_REQUIRED
+    CHECK(STCaptureRestore(slot,f.source,getuid()).state==STCaptureConflict);
+    CHECK(equal(slot,"captured","NEW")&&equal(slot,"snapshot","OLD"));close(slot);finish(&f);
     f=setup();CHECK(begin(&f).state==STCaptureVerified);slot=open_slot(&f);
     int intent=openat(slot,"intent",O_WRONLY|O_CLOEXEC);CHECK(intent>=0&&pwrite(intent,"X",1,offsetof(STCaptureIntent,checksum))==1);close(intent);
     CHECK(STCaptureInspect(slot,f.source,getuid()).state==STCaptureInvalid);
