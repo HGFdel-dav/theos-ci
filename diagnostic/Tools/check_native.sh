@@ -15,5 +15,12 @@ done
 xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -O2 -ISources Tools/test_migration_core.c -o "$work/capture"
 # No skip permitted in the native gate. errno=EINVAL/unsupported returns77.
 "$work/capture" --require-exclusive
+xcrun --sdk macosx clang -fobjc-arc -fblocks -Wall -ISources Tools/test_migration_transaction.m -framework Foundation -o "$work/transaction"
+for mode in commit cancel conflict open_fd resume_captured resume_published resume_receipt resume_archived rollback_after_exit bad_checkpoint bad_plan; do
+    "$work/transaction" "$mode"
+done
+xcrun --sdk macosx clang -fobjc-arc -fblocks -Wall -fsyntax-only -ISources Sources/main.m Sources/STMaintenance.m
+xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -O2 -ISources Tools/test_maintenance_abi.c -o "$work/proc-abi"
+"$work/proc-abi"
 # macOS Foundation success is not an iOS15.5/RootHide UI or kernel proof.
 printf '%s\n' 'NATIVE_FOUNDATION_CASES_PASS; DEVICE_NOT_TESTED'

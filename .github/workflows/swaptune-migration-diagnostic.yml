@@ -1,4 +1,4 @@
-name: SwapTune 0.6.10 migration diagnostic only
+name: SwapTune 0.6.11 full migration diagnostic only
 on:
   push:
     branches:
@@ -22,11 +22,12 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Verify exact five sealed inputs and diagnostic-only tree
+      - name: Verify exact 23 sealed inputs and diagnostic-only tree
         run: |
           set -euo pipefail
           shasum -a 256 -c INPUTS.sha256
-          test "$(git -C .. ls-files | wc -l | tr -d ' ')" = 8
+          test "$(git -C .. ls-files | wc -l | tr -d ' ')" = 27
+          git -C .. ls-files | diff - ../PUBLIC-FILES.txt
           test "$(git -C .. ls-files '.github/workflows/*' | wc -l | tr -d ' ')" = 1
           ! git -C .. ls-files | grep -E '(^debs/|\.deb$|\.ipa$|(^|/)(Makefile|control)$)'
           sw_vers

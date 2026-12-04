@@ -27,7 +27,11 @@
 
 // These guards and the atomic transaction are also executed by the Linux C
 // tests. No iOS/Foundation compile is required to test this part.
+#if defined(__OBJC__)
+static inline bool STPathsCLeaf(const char * _Nullable leaf) {
+#else
 static inline bool STPathsCLeaf(const char *leaf) {
+#endif
     if (!leaf) return false;
     const char *names[] = { "dev.pear.swaptune.settings.plist",
         "dev.pear.swaptune.protect.plist", "dev.pear.swaptune.status.plist",
@@ -258,6 +262,7 @@ fail:
 }
 
 #include "STMigrationCore.h"
+#include "STMigrationBatchCore.h"
 
 #ifndef ST_PATHS_C_TEST_ONLY
 #import <Foundation/Foundation.h>
@@ -290,6 +295,10 @@ FOUNDATION_EXPORT int STPathsMutationLock(NSError * _Nullable * _Nullable error)
 /// Explicit read-only inventory; never implies a completed migration.
 FOUNDATION_EXPORT NSDictionary *STPathsMigrationInventory(NSError * _Nullable * _Nullable error);
 FOUNDATION_EXPORT BOOL STPathsMigrate(NSError * _Nullable * _Nullable error);
+FOUNDATION_EXPORT BOOL STPathsMaintenanceRuntimeAvailable(void);
+FOUNDATION_EXPORT BOOL STPathsMaintenancePending(void);
+/// Explicit maintenance only; normal Settings saves do not invoke this.
+FOUNDATION_EXPORT NSDictionary *STPathsRunMaintenance(NSString *action,BOOL (^permit)(void),BOOL (^cancel)(void),NSError * _Nullable * _Nullable error);
 FOUNDATION_EXPORT BOOL STPathsWriteDataAtomic(NSData *data, NSString *leaf,
                                             NSError * _Nullable * _Nullable error);
 // Prefer these read helpers to dataWithContentsOfFile: a leaf symlink is refused.
@@ -353,7 +362,7 @@ static BOOL STPathsAccount(NSError **error) {
 static NSArray<NSString *> *stpTestBases;
 static NSString *stpTestRootless, *stpTestImage;
 static void STPathsTestingConfigure(NSArray<NSString *> *bases, NSString *rootless,
-                                    NSString *image) {
+                                    NSString * _Nullable image) {
     stpTestBases = bases; stpTestRootless = rootless; stpTestImage = image;
     stpMobile = getuid(); stpGroup = getgid(); stpAccountValid = YES;
     dispatch_once(&stpAccountOnce, ^{});
@@ -499,7 +508,7 @@ static NSString * _Nullable STPathsDiscover(BOOL *hidden, NSError **error) {
 }
 
 static NSString * _Nullable STPathsPlanPreferences(NSString *root, BOOL hidden,
-                                                   NSString **anchor, NSError **error) {
+                                                   NSString * _Nullable * _Nonnull anchor, NSError * _Nullable * _Nullable error) {
     NSString *wanted = [root stringByAppendingPathComponent:@"var/mobile/Library/Preferences"];
     NSString *probe = wanted, *resolved = nil;
     NSMutableArray *missing = [NSMutableArray array];
@@ -631,7 +640,7 @@ BOOL STPathsEnsureWritable(NSError **error) {
     if (dir < 0) return NO;
     STPathsEndWrite(dir, lock); return YES;
 }
-BOOL STPathsStrictBoolean(id value) {
+BOOL STPathsStrictBoolean(id _Nullable value) {
     return [value isKindOfClass:NSNumber.class] &&
            CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
 }
@@ -666,7 +675,7 @@ static id _Nullable STPathsDecode(NSData *data, NSString *leaf, NSError **error)
     if (!valid) { STPathsFail(error, EINVAL, @"配置 plist 格式或字段类型无效；未保存"); return nil; }
     return object;
 }
-static NSData * _Nullable STPathsReadAt(int dir, NSString *leaf, struct stat *stamp, NSError **error) {
+static NSData * _Nullable STPathsReadAt(int dir, NSString *leaf, struct stat * _Nullable stamp, NSError * _Nullable * _Nullable error) {
     void *bytes = NULL; size_t length = 0;
     if (STPathsCReadAt(dir, leaf.fileSystemRepresentation, stpMobile, &bytes, &length, stamp)) {
         STPathsIOError(error, @"无法安全读取配置文件"); return nil;
@@ -787,7 +796,9 @@ static NSArray<STPathsSource *> * _Nullable STPathsCollect(NSString *leaf, BOOL 
         int fd=open(directory.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
         if(fd<0){if(errno==ENOENT||errno==ENOTDIR)continue;STPathsIOError(error,@"旧目录不可读取");return nil;}
         struct stat ds;
-        if(fstat(fd,&ds)||!S_ISDIR(ds.st_mode)||(ds.st_uid!=0&&ds.st_uid!=stpMobile)){close(fd);continue;}
+        if(fstat(fd,&ds)||!S_ISDIR(ds.st_mode)||(ds.st_uid!=0&&ds.st_uid!=stpMobile)) {
+            close(fd);STPathsFail(error,EPERM,@"旧目录身份不可信，不能忽略后继续迁移");return nil;
+        }
         for(NSString *name in names) {
             struct stat fs;
             if(fstatat(fd,name.fileSystemRepresentation,&fs,AT_SYMLINK_NOFOLLOW)) {
@@ -858,12 +869,41 @@ static NSString *STPathsCaptureLabel(STCaptureState state) {
         default:return @"unconfirmed_preserved";
     }
 }
+static NSDictionary * _Nullable STPathsBatchMetadata(int vault,NSString *name) {
+    BOOL plan=[name isEqual:@"plan.plist"],checkpoint=[name hasPrefix:@"checkpoint-"]&&name.length==19;
+    BOOL target=[name hasPrefix:@"target-"]&&name.length==15;
+    if(!plan&&!checkpoint&&!target)return nil;
+    BOOL valid=YES,domain=NO;
+    if(target) {
+        int fd=openat(vault,name.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+        valid=fd>=0&&STCapturePrivateDirectory(fd,stpMobile,NULL);if(fd>=0)close(fd);
+    } else {
+        NSData *bytes=STPathsReadAt(vault,name,NULL,NULL);
+        id object=bytes?[NSPropertyListSerialization propertyListWithData:bytes options:NSPropertyListImmutable format:NULL error:NULL]:nil;
+        valid=[object isKindOfClass:NSDictionary.class]&&[object[@"schema"] isEqual:@1]&&[object[@"planID"] isKindOfClass:NSString.class];
+        if(valid&&plan) {
+            id rows=object[@"sources"];valid=[rows isKindOfClass:NSArray.class]&&[rows count]<=32;
+            if(valid)for(id row in rows) {
+                if(![row isKindOfClass:NSDictionary.class]){valid=NO;break;}
+                if([row[@"sourceLeaf"] isEqual:@"dev.pear.swaptune.plist"])domain=YES;
+            }
+        }
+    }
+    return @{@"slot":name,@"state":valid?@"batch_metadata_preserved":@"invalid_batch_metadata_preserved",@"legacyDomainRecorded":domain?@YES:@NO};
+}
+static NSArray<NSString *> *STPathsUnsealedArchives(int dir);
 static NSArray *STPathsCaptureInventory(NSArray<NSString *> *approved,BOOL *blocked) {
     *blocked=NO;
     NSError *rootError=nil;int parent=STPathsOpenDirectory(NO,&rootError);
     if(parent<0) {
         if(rootError.code==ENOENT)return @[];
         *blocked=YES;return @[@{@"state":@"current_directory_unverifiable",@"errno":@(rootError.code)}];
+    }
+    NSArray *unsealed=STPathsUnsealedArchives(parent);
+    if(!unsealed||unsealed.count) {
+        close(parent);*blocked=YES;NSMutableArray *rows=[NSMutableArray array];
+        for(NSString *name in unsealed?:@[@"unreadable-archive-index"])[rows addObject:@{@"slot":name,@"state":@"unsealed_archive_preserved"}];
+        return rows;
     }
     int vault=openat(parent,".dev.pear.swaptune.migration",O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
     int openedError=errno;close(parent);errno=openedError;
@@ -878,6 +918,8 @@ static NSArray *STPathsCaptureInventory(NSArray<NSString *> *approved,BOOL *bloc
     while((entry=readdir(listing))) {
         if(!strcmp(entry->d_name,".")||!strcmp(entry->d_name,".."))continue;
         *blocked=YES;NSString *name=[NSString stringWithUTF8String:entry->d_name]?:@"invalid-name";
+        NSDictionary *metadata=STPathsBatchMetadata(vault,name);
+        if(metadata){[rows addObject:metadata];if(rows.count>=512)break;continue;}
         NSMutableDictionary *row=[@{@"slot":name,@"state":@"invalid_slot_preserved"} mutableCopy];
         if(STCaptureSlotName(entry->d_name)) {
             int slot=openat(vault,entry->d_name,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
@@ -891,7 +933,9 @@ static NSArray *STPathsCaptureInventory(NSArray<NSString *> *approved,BOOL *bloc
                         NSString *source=[NSString stringWithUTF8String:record.directory];
                         if(source&&[approved containsObject:source]) {
                             int fd=open(source.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
-                            if(fd>=0){STCaptureResult result=STCaptureInspect(slot,fd,stpMobile);row[@"state"]=STPathsCaptureLabel(result.state);row[@"errno"]=@(result.error);close(fd);}
+                            if(fd>=0){STCaptureResult result=STCaptureInspect(slot,fd,stpMobile);row[@"state"]=STPathsCaptureLabel(result.state);row[@"errno"]=@(result.error);
+                                if(STCaptureIntentValid(&record,fd))row[@"sourceLeaf"]=[NSString stringWithUTF8String:record.leaf];
+                                close(fd);}
                         }
                     }
                 }
@@ -943,6 +987,33 @@ NSDictionary *STPathsMigrationInventory(NSError **error) {
     return @{@"state":blocked?@"blocked_preserved":@"current_only",@"complete":@(complete),@"writesPerformed":@NO,@"migrationAvailable":@NO,@"captureRuntimeAvailable":@NO,@"sources":sources,@"captures":captures};
 }
 
+// A renamed archive without its final verified seal is still pending. Normal
+// saves must not infer success merely because the active directory name moved.
+static NSArray<NSString *> *STPathsUnsealedArchives(int dir) {
+    DIR *list=fdopendir(openat(dir,".",O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC));if(!list)return nil;
+    NSMutableArray *pending=[NSMutableArray array];struct dirent *entry;
+    while((entry=readdir(list))) {
+        NSString *name=[NSString stringWithUTF8String:entry->d_name];
+        if(![name hasPrefix:@".dev.pear.swaptune.migration.committed."]&&![name hasPrefix:@".dev.pear.swaptune.migration.rolledback."])continue;
+        int archive=openat(dir,entry->d_name,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+        BOOL safe=archive>=0&&STCapturePrivateDirectory(archive,stpMobile,NULL);
+        NSData *bytes=safe?STPathsReadAt(archive,@"sealed.plist",NULL,NULL):nil;
+        id record=bytes?[NSPropertyListSerialization propertyListWithData:bytes options:NSPropertyListImmutable format:NULL error:NULL]:nil;
+        NSString *identifier=[record isKindOfClass:NSDictionary.class]?record[@"planID"]:nil;
+        if(![identifier isKindOfClass:NSString.class]||![[NSUUID alloc] initWithUUIDString:identifier]||
+           ![record[@"schema"] isEqual:@1]||![name hasSuffix:[@"." stringByAppendingString:identifier]]||
+           ![name isEqual:[NSString stringWithFormat:@".dev.pear.swaptune.migration.%@.%@",record[@"phase"],identifier]])[pending addObject:name];
+        if(archive>=0)close(archive);
+        if(pending.count>32)break;
+    }
+    closedir(list);return pending;
+}
+BOOL STPathsMaintenancePending(void) {
+    NSError *error=nil;int dir=STPathsOpenDirectory(NO,&error);
+    if(dir<0)return error.code!=ENOENT;
+    struct stat info;BOOL pending=!fstatat(dir,".dev.pear.swaptune.migration",&info,AT_SYMLINK_NOFOLLOW)||errno!=ENOENT;
+    NSArray *archives=STPathsUnsealedArchives(dir);close(dir);return pending||!archives||archives.count>0;
+}
 static BOOL STPathsMigrateLocked(int dir, BOOL *changed, NSError **error) {
     if (changed) *changed = NO;
     // Check BEFORE the process cache: a captured source can disappear from its
@@ -950,6 +1021,8 @@ static BOOL STPathsMigrateLocked(int dir, BOOL *changed, NSError **error) {
     struct stat pending;
     if(!fstatat(dir,".dev.pear.swaptune.migration",&pending,AT_SYMLINK_NOFOLLOW)||errno!=ENOENT)
         return STPathsFail(error,EBUSY,@"存在未完成迁移证据；原件保持，禁止继续保存");
+    NSArray *unsealed=STPathsUnsealedArchives(dir);
+    if(!unsealed||unsealed.count)return STPathsFail(error,EBUSY,@"存在尚未封存的迁移收据；保存被阻断，需恢复核查");
     if (stpMigrated) return YES;
     stpMigrationWarning = nil;
     NSArray *directories = STPathsLegacyDirectories(error);
@@ -994,7 +1067,7 @@ BOOL STPathsMigrate(NSError **error) {
     return ok;
 }
 BOOL STPathsUpdateObject(NSString *leaf, id _Nullable (^transform)(id _Nullable current),
-                       BOOL *didWrite, NSError **error) {
+                       BOOL * _Nullable didWrite, NSError * _Nullable * _Nullable error) {
     if (error) *error = nil;
     if (didWrite) *didWrite = NO;
     if (!STPathsCLeaf(leaf.fileSystemRepresentation) || !transform ||
@@ -1029,6 +1102,9 @@ BOOL STPathsUpdateObject(NSString *leaf, id _Nullable (^transform)(id _Nullable 
             (__bridge CFStringRef)STPathsSettingsChangedNotification, NULL, NULL, YES);
     return ok;
 }
+NS_ASSUME_NONNULL_END
+#include "STMigrationTransaction.inc"
+NS_ASSUME_NONNULL_BEGIN
 #endif // ST_PATHS_IMPLEMENTATION
 NS_ASSUME_NONNULL_END
 #endif // !ST_PATHS_C_TEST_ONLY
