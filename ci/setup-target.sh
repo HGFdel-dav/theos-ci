@@ -9,7 +9,8 @@ set -euo pipefail
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 command -v ldid >/dev/null || brew install ldid
 command -v dpkg-deb >/dev/null || brew install dpkg
-for tool in git make xcrun ldid dpkg-deb python3; do command -v "$tool"; done
+command -v lzma >/dev/null || brew install xz
+for tool in git make xcrun ldid dpkg-deb python3 perl gzip lzma; do command -v "$tool"; done
 git --version
 python3 --version
 command dpkg-deb --version
@@ -24,9 +25,14 @@ git -C "$THEOS" remote add origin https://github.com/roothide/theos.git
 git -C "$THEOS" fetch --depth=1 origin 958fea4f779943505b15b93c88bb4db8d97b346d
 git -C "$THEOS" checkout --detach FETCH_HEAD
 test "$(git -C "$THEOS" rev-parse HEAD)" = 958fea4f779943505b15b93c88bb4db8d97b346d
-git -C "$THEOS" submodule update --init --recursive --depth=1 vendor/include vendor/lib
+git -C "$THEOS" submodule update --init --recursive --depth=1 vendor/include vendor/lib vendor/dm.pl
 test "$(git -C "$THEOS/vendor/include" rev-parse HEAD)" = e1132e2bbc3ca15c50e2311bcd349cb7353409e1
 test "$(git -C "$THEOS/vendor/lib" rev-parse HEAD)" = 85e9b5b8aff11bbefc59525c64c8f55149926e56
+test "$(git -C "$THEOS/vendor/dm.pl" rev-parse HEAD)" = d9a3b72e274226dd2823c0a7c1d6d05099f4f51c
+test -x "$THEOS/bin/dm.pl"
+perl -c "$THEOS/bin/dm.pl"
+"$THEOS/bin/dm.pl" --version
+printf 'PINNED_DM=%s\n' "$(git -C "$THEOS/vendor/dm.pl" rev-parse HEAD)"
 # Pinned public SDK mirror, not an Apple-distributed download. No SDK patches.
 sdk_repo="$root/ios-sdks"
 git init "$sdk_repo"
