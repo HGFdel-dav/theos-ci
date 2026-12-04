@@ -40,10 +40,23 @@ git -C "$sdk_repo" remote add origin https://github.com/xybp888/iOS-SDKs.git
 git -C "$sdk_repo" config core.sparseCheckout true
 git -C "$sdk_repo" sparse-checkout init --cone
 git -C "$sdk_repo" sparse-checkout set iPhoneOS15.5.sdk
-git -C "$sdk_repo" -c protocol.version=2 fetch --filter=blob:none --depth=1 origin 31ba85f41ab7d8107c0ebeb31960b63914ade6e4
+git -C "$sdk_repo" -c protocol.version=2 fetch --filter=blob:none --depth=1 origin 4a48e5409f8ea6ac422c44d91b86fa0f8ae010ff
 git -C "$sdk_repo" checkout --detach FETCH_HEAD
-test "$(git -C "$sdk_repo" rev-parse HEAD)" = 31ba85f41ab7d8107c0ebeb31960b63914ade6e4
+test "$(git -C "$sdk_repo" rev-parse HEAD)" = 4a48e5409f8ea6ac422c44d91b86fa0f8ae010ff
+test "$(git -C "$sdk_repo" rev-parse HEAD:iPhoneOS15.5.sdk)" = 9ed26fdef09a5185a8d3fb4ebb35c79c749dac6c
 git -C "$sdk_repo" diff --exit-code HEAD -- iPhoneOS15.5.sdk
+python3 - "$sdk_repo/iPhoneOS15.5.sdk" <<'PY'
+from pathlib import Path
+import re,sys
+sdk=Path(sys.argv[1]);stubs=list(sdk.rglob('*.tbd'))
+assert stubs,'SDK link declarations missing'
+invalid=[str(p.relative_to(sdk)) for p in stubs if re.search(rb'(?m)^platform:[ \t]*\(null\)[ \t]*$',p.read_bytes())]
+assert not invalid,'Invalid SDK platforms: '+repr(invalid)
+for leaf in ['Frameworks/Foundation','Frameworks/CoreFoundation','Frameworks/UIKit','PrivateFrameworks/Preferences']:
+    name=leaf.rsplit('/',1)[1];p=sdk/('System/Library/'+leaf+'.framework/'+name+'.tbd')
+    assert re.search(rb'(?m)^platform:[ \t]*ios[ \t]*$',p.read_bytes()),str(p)
+print('SDK15_5_LINK_DECLARATIONS_PASS',len(stubs),'stubs; known complete mirror, no local patch')
+PY
 mkdir -p "$THEOS/sdks"
 cp -a "$sdk_repo/iPhoneOS15.5.sdk" "$THEOS/sdks/"
 printf 'THEOS=%s\n' "$THEOS" >> "$GITHUB_ENV"
