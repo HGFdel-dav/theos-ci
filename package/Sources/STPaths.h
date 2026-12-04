@@ -378,7 +378,9 @@ static void STPathsTestingConfigure(NSArray<NSString *> *bases, NSString *rootle
     dispatch_once(&stpAccountOnce, ^{});
 }
 #endif
-static size_t STPathsUserRootLength(NSString *path) {
+static size_t STPathsUserRootLength(NSString * _Nullable path) {
+    // Missing candidates are not filesystem paths; Foundation rejects @"".
+    if (!path.length) return 0;
 #ifdef ST_PATHS_TESTING
     for (NSString *base in stpTestBases) {
         NSString *prefix = [base stringByAppendingString:@"/.jbroot-"];
@@ -394,7 +396,7 @@ static size_t STPathsUserRootLength(NSString *path) {
     return STPathsCHiddenRootLength(path.fileSystemRepresentation);
 #endif
 }
-static BOOL STPathsUserRoot(NSString *path) {
+static BOOL STPathsUserRoot(NSString * _Nullable path) {
     size_t n = STPathsUserRootLength(path);
     return n && n == path.length;
 }

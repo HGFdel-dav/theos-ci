@@ -13,14 +13,25 @@ int main(int argc,char **argv) {
         directory(temp);temp=[NSString stringWithUTF8String:realpath(temp.fileSystemRepresentation,NULL)];
         NSString *base=[temp stringByAppendingPathComponent:@"roots"],*current=[base stringByAppendingPathComponent:@".jbroot-current"],*old=[base stringByAppendingPathComponent:@".jbroot-old"];
         NSString *pref=[current stringByAppendingPathComponent:@"var/mobile/Library/Preferences"];
-        if([mode isEqual:@"failed_cache"]) {
-            directory(base);STPathsTestingConfigure(@[base],[temp stringByAppendingPathComponent:@"absent"],nil);
+        if([mode isEqual:@"failed_cache"]||[mode isEqual:@"no_root_missing_image"]) {
+            directory(base);
+            NSString *missing=[mode isEqual:@"no_root_missing_image"]?[base stringByAppendingPathComponent:@"missing.bundle/SwapTunePrefs"]:nil;
+            STPathsTestingConfigure(@[base],[temp stringByAppendingPathComponent:@"absent"],missing);
             assert(STPathsPreferencesDirectory()==nil);
+            if([mode isEqual:@"no_root_missing_image"]) {
+                assert(STPathsReadObject(ST_SETTINGS_LEAF,NULL)==nil);
+                assert(STPathsResolutionError()!=nil);
+                assert(![NSFileManager.defaultManager fileExistsAtPath:[base stringByAppendingPathComponent:@"missing.bundle"]]);
+            }
             file([current stringByAppendingPathComponent:@"usr/bin/swaptune"],[NSData data]);
             assert(STPathsPreferencesDirectory()==nil);assert(![NSFileManager.defaultManager fileExistsAtPath:pref]);
         } else {
             file([current stringByAppendingPathComponent:@"usr/bin/swaptune"],[NSData data]);
             STPathsTestingConfigure(@[base],[temp stringByAppendingPathComponent:@"absent"],[current stringByAppendingPathComponent:@"usr/bin/swaptune"]);
+            NSString *alias=[current stringByAppendingPathComponent:@"usr/bin/.jbroot"];
+            if([mode isEqual:@"save_broken_alias"])
+                assert(symlink([temp stringByAppendingPathComponent:@"missing-target"].fileSystemRepresentation,alias.fileSystemRepresentation)==0);
+            assert(STPathsCanonical(alias)==nil); // Both missing and dangling aliases are normal candidates.
             if([mode isEqual:@"unsafe_parent"]) {
                 directory([current stringByAppendingPathComponent:@"var/mobile/Library"]);
                 NSString *foreign=[temp stringByAppendingPathComponent:@"foreign"];directory(foreign);
@@ -39,7 +50,13 @@ int main(int argc,char **argv) {
                     assert(!STPathsUpdateObject(ST_SETTINGS_LEAF,^id(id prior){(void)prior;assert(!"legacy cleanup must block before user transform");return nil;},&changed,&error));
                     assert(!changed&&error);assert([[NSData dataWithContentsOfFile:legacy] isEqual:before]);
                     assert(STPathsReadObject(ST_SETTINGS_LEAF,NULL)==nil);
-                } else if([mode isEqual:@"save"]) {
+                } else if([mode isEqual:@"cancel"]) {
+                    BOOL changed=YES;__block BOOL called=NO;NSError *error=nil;
+                    assert(STPathsUpdateObject(ST_SETTINGS_LEAF,^id(id prior){(void)prior;called=YES;return nil;},&changed,&error));
+                    assert(called&&!changed&&!error);
+                    assert(STPathsReadObject(ST_SETTINGS_LEAF,NULL)==nil);
+                    assert(![NSFileManager.defaultManager fileExistsAtPath:[pref stringByAppendingPathComponent:ST_SETTINGS_LEAF]]);
+                } else if([mode isEqual:@"save"]||[mode isEqual:@"save_broken_alias"]) {
                     BOOL changed=NO;assert(STPathsUpdateObject(ST_SETTINGS_LEAF,^id(id prior){(void)prior;return @{@"tuning_enabled":@YES,@"capacity_mb":@640};},&changed,NULL));assert(changed);
                     id read=STPathsReadObject(ST_SETTINGS_LEAF,NULL);assert(STPathsStrictBoolean(read[@"tuning_enabled"]));assert([read[@"tuning_enabled"] boolValue]);
                     assert(STPathsUpdateObject(ST_SETTINGS_LEAF,^id(id prior){NSMutableDictionary *next=[prior mutableCopy];next[@"tuning_enabled"]=@NO;return next;},&changed,NULL));

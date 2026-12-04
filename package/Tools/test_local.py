@@ -99,6 +99,7 @@ def execute():
     cc=shutil.which('cc') or shutil.which('clang');require(cc,'portable C compiler missing')
     files={p.relative_to(ROOT).as_posix():p.read_text() for p in ROOT.rglob('*') if p.is_file() and p.suffix in ('.h','.m')}
     count=source_gate(files);logs=[]
+    logs.append(run([sys.executable,str(ROOT/'Tools/test_paths_input.py')]))
     logs.append(run([sys.executable,str(ROOT/'Tools/test_budget.py')]))
     with tempfile.TemporaryDirectory(prefix='swaptune-portable-') as temp:
         temp=Path(temp)

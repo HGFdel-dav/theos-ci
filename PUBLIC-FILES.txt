@@ -51,6 +51,7 @@ package/Tools/check_target_sdk.sh
 package/Tools/mkicon.sh
 package/Tools/st_ci_build.sh
 package/Tools/st_package.py
+package/Tools/st_source_archive.py
 package/Tools/test_budget.py
 package/Tools/test_budget_flow.c
 package/Tools/test_budget_native.m
@@ -63,10 +64,13 @@ package/Tools/test_migration_core.c
 package/Tools/test_migration_transaction.m
 package/Tools/test_packaging.py
 package/Tools/test_paths_core.c
+package/Tools/test_paths_input.py
+package/Tools/test_paths_input_native.m
 package/Tools/test_paths_native.m
 package/Tools/test_paths_recheck.py
 package/Tools/test_paths_recheck_native.m
 package/Tools/test_probe_contracts.m
 package/Tools/test_safety_core.c
+package/Tools/test_source_archive.py
 package/apelin-project.json
 package/control

@@ -463,7 +463,7 @@ static NSDictionary *STPrefsStatusNow(void) {
     NSString *state=[status[@"state"] isKindOfClass:NSString.class]?status[@"state"]:nil;
     return names[state?:@""]?:@"未应用 · 容量/保护不计为成功";
 }
-- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.13 · 手动预算测试 · 真机未验收";}
+- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.14 · 手动预算测试 · 真机未验收";}
 
 // Files observed on disk, not identified as stale or safe to remove.
 - (id)swapFilesText:(PSSpecifier *)specifier {

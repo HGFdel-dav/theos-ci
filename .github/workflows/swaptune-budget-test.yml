@@ -1,4 +1,4 @@
-name: SwapTune 0.6.13 manual-budget test package
+name: SwapTune 0.6.14 manual-budget test package
 on:
   push:
     branches:
@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           shasum -a 256 -c SOURCE-INPUTS.sha256
           git ls-files | diff - PUBLIC-FILES.txt
-          test "$(git ls-files | wc -l | tr -d ' ')" = 72
+          test "$(git ls-files | wc -l | tr -d ' ')" = 76
           test "$(git ls-files '.github/workflows/*' | wc -l | tr -d ' ')" = 1
           ! git ls-files | grep -E '(^|/)(\.git|\.theos|packages|ci-out|__pycache__)(/|$)|\.(deb|ipa|pyc|p12|mobileprovision)$'
           sw_vers
@@ -45,7 +45,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: SwapTune-0.6.13-build-evidence
+          name: SwapTune-0.6.14-build-evidence
           path: |
             package/ci-out/*.log
             package/ci-out/*.json
@@ -60,12 +60,13 @@ jobs:
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: SwapTune-0.6.13-arm64e-manual-budget-test
+          name: SwapTune-0.6.14-arm64e-manual-budget-test
           path: |
-            package/ci-out/dev.pear.swaptune_0.6.13_iphoneos-arm64e.deb
-            package/ci-out/SwapTune-0.6.13-Source.zip
+            package/ci-out/dev.pear.swaptune_0.6.14_iphoneos-arm64e.deb
+            package/ci-out/SwapTune-0.6.14-Source.zip
             package/ci-out/SHA256SUMS
             package/ci-out/VERIFY.json
+            package/ci-out/SOURCE-ARCHIVE.json
             package/ci-out/BOUNDARY.txt
             package/ci-out/SOURCE-COMMIT
           if-no-files-found: error
