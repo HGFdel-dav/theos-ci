@@ -310,5 +310,52 @@ class PackagingTests(unittest.TestCase):
         self.assertIn(b"Refusing local/iSH build", run.stderr)
 
 
+class PortableReceiptTests(unittest.TestCase):
+    def test_failure_keeps_earlier_and_failing_receipts(self):
+        import contextlib,io,json,sys
+        from unittest.mock import patch
+        import test_local as host
+        def sequence():
+            host.run([sys.executable,'-c','print("EARLIER_OK")'])
+            host.run([sys.executable,'-c','import sys; print("FAILED_OUT"); print("FAILED_ERR",file=sys.stderr); sys.exit(7)'])
+        with tempfile.TemporaryDirectory() as temp:
+            output=Path(temp)/'partial.json';console=io.StringIO()
+            with patch.object(host,'execute',side_effect=sequence),contextlib.redirect_stdout(console):
+                with self.assertRaises(AssertionError):host.main(['--output',str(output)])
+            result=json.loads(output.read_text())
+            self.assertEqual(result['status'],'PORTABLE_FAILED')
+            self.assertEqual([r['exit'] for r in result['command_receipts']],[0,7])
+            self.assertIn('EARLIER_OK',console.getvalue());self.assertIn('FAILED_ERR',console.getvalue())
+            self.assertIn('FAILED_OUT',result['command_receipts'][-1]['stdout'])
+
+    def test_timeout_keeps_partial_streams(self):
+        import contextlib,io,json
+        from unittest.mock import patch
+        import test_local as host
+        error=subprocess.TimeoutExpired(['fixture'],120,output=b'PARTIAL_OUT',stderr=b'PARTIAL_ERR')
+        with tempfile.TemporaryDirectory() as temp:
+            output=Path(temp)/'partial.json'
+            with patch.object(host,'execute',side_effect=lambda:host.run(['fixture'])),patch.object(host.subprocess,'run',side_effect=error),contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(subprocess.TimeoutExpired):host.main(['--output',str(output)])
+            result=json.loads(output.read_text());row=result['command_receipts'][0]
+            self.assertEqual(result['status'],'PORTABLE_FAILED');self.assertTrue(row['timed_out'])
+            self.assertIsNone(row['exit']);self.assertEqual(row['stderr'],'PARTIAL_ERR')
+
+    def test_bad_variant_success_is_not_accepted(self):
+        import contextlib,io,sys
+        import test_local as host
+        host.COMMAND_RECEIPTS.clear()
+        with contextlib.redirect_stdout(io.StringIO()),self.assertRaisesRegex(AssertionError,'bad variant escaped'):
+            host.run([sys.executable,'-c','print("UNEXPECTED_SUCCESS")'],expected=1)
+        self.assertEqual(host.COMMAND_RECEIPTS[-1]['exit'],0)
+
+    def test_expected_refusal_still_records_output(self):
+        import contextlib,io,sys
+        import test_local as host
+        with contextlib.redirect_stdout(io.StringIO()):
+            row=host.run([sys.executable,'-c','import sys; print("EXPECTED_REFUSAL"); sys.exit(1)'],expected=1)
+        self.assertEqual(row['exit'],1);self.assertIn('EXPECTED_REFUSAL',row['stdout'])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

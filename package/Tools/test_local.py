@@ -75,11 +75,26 @@ def source_gate(files):
     ]
     for label,ok in tests:require(ok,label)
     return len(tests)
+COMMAND_RECEIPTS=[]
 def run(command,expected=0):
-    result=subprocess.run(command,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=120)
-    if expected==0:require(result.returncode==0,str(command)+'\n'+result.stdout+result.stderr)
-    else:require(result.returncode!=0,'bad variant escaped: '+str(command))
-    return dict(command=[str(x) for x in command],exit=result.returncode,stdout=result.stdout,stderr=result.stderr)
+    command=[str(x) for x in command]
+    print('HOST_COMMAND '+json.dumps(command),flush=True)
+    try:
+        result=subprocess.run(command,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=120)
+        row=dict(command=command,exit=result.returncode,stdout=result.stdout,stderr=result.stderr,expected=expected)
+    except subprocess.TimeoutExpired as error:
+        def text(value):return value.decode(errors='replace') if isinstance(value,bytes) else (value or '')
+        row=dict(command=command,exit=None,stdout=text(error.stdout),stderr=text(error.stderr),expected=expected,timed_out=True)
+        COMMAND_RECEIPTS.append(row)
+        print(json.dumps(row),flush=True)
+        raise
+    COMMAND_RECEIPTS.append(row)
+    for stream in (row['stdout'],row['stderr']):
+        if stream:print(stream,end='' if stream.endswith('\n') else '\n',flush=True)
+    print('HOST_COMMAND_EXIT '+str(row['exit']),flush=True)
+    if expected==0:require(row['exit']==0,str(command)+'\n'+row['stdout']+row['stderr'])
+    elif expected is not None:require(row['exit']!=0,'bad variant escaped: '+str(command))
+    return row
 def execute():
     cc=shutil.which('cc') or shutil.which('clang');require(cc,'portable C compiler missing')
     files={p.relative_to(ROOT).as_posix():p.read_text() for p in ROOT.rglob('*') if p.is_file() and p.suffix in ('.h','.m')}
@@ -92,6 +107,16 @@ def execute():
                 binary=temp/(name+opt)
                 logs.append(run([cc,'-std=c11','-Wall','-Wextra','-Werror',opt,'-I'+str(ROOT/'Sources'),str(ROOT/'Tools'/f'{name}.c'),'-o',str(binary)]))
                 logs.append(run([str(binary)]))
+        # This compiled bad variant must escape the wrong-group refusal and
+        # therefore be rejected by the unchanged strict fixture assertion.
+        group_folder=temp/'ignore_fresh_group';group_folder.mkdir()
+        group_base=files['Sources/STPaths.h'];require(group_base.count('fresh.st_gid != group')==1,'group mutant anchor')
+        (group_folder/'STPaths.h').write_text(group_base.replace('fresh.st_gid != group','false'))
+        for header in ['STMigrationCore.h','STMigrationBatchCore.h']:
+            (group_folder/header).write_text(files['Sources/'+header])
+        group_binary=group_folder/'host'
+        logs.append(run([cc,'-std=c11','-Wall','-Wextra','-Werror','-O2','-I'+str(group_folder),str(ROOT/'Tools/test_paths_core.c'),'-o',str(group_binary)]))
+        logs.append(run([str(group_binary)],expected=1))
         base=files['Sources/STSafetyCore.h']
         mutants=[('ignore_preflight','v!=ops[i].before','false'),('ignore_permission','if(!permit(ctx))','if(false)'),('overwrite_foreign','if(current!=ops[i].after)','if(false)'),('skip_rollback','if(!attempted[i])continue;','if(attempted[i])continue;')]
         for label,old,new in mutants:
@@ -120,10 +145,10 @@ def execute():
             binary=temp/('capture'+opt)
             capture_logs.append(run([cc,'-std=c11','-Wall','-Wextra','-Werror',opt,'-I'+str(ROOT/'Sources'),str(ROOT/'Tools/test_migration_core.c'),'-o',str(binary)]))
             capture_logs.append(run([str(binary)]))
-        require_only=subprocess.run([str(binary),'--require-exclusive'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=120)
-        unsupported='CAPTURE_HOST_UNSUPPORTED' in require_only.stdout
-        require(require_only.returncode==(77 if unsupported else 0),'native gate must not silently skip unsupported exclusive rename')
-        capture_logs.append(dict(command=[str(binary),'--require-exclusive'],exit=require_only.returncode,stdout=require_only.stdout,stderr=require_only.stderr))
+        require_only=run([str(binary),'--require-exclusive'],expected=None)
+        unsupported='CAPTURE_HOST_UNSUPPORTED' in require_only['stdout']
+        require(require_only['exit']==(77 if unsupported else 0),'native gate must not silently skip unsupported exclusive rename')
+        capture_logs.append(require_only)
         capture_base=(ROOT/'Sources/STMigrationCore.h').read_text()
         capture_mutants=[('ignore_bytes','snapshotSize==actualSize&&!memcmp(snapshot,actual,actualSize)','snapshotSize==actualSize'),('ignore_intent_checksum','record->checksum!=STCaptureChecksum(record)','false')]
         for label,old,new in capture_mutants:
@@ -135,9 +160,17 @@ def execute():
             bad=folder/'bad'
             capture_logs.append(run([cc,'-std=c11','-Wall','-Wextra','-Werror','-O2','-I'+str(folder),str(ROOT/'Tools/test_migration_core.c'),'-o',str(bad)]))
             capture_logs.append(run([str(bad)],expected=1))
-    return dict(capture_logs=capture_logs,capture_host_unsupported=unsupported,exclusive_capture_success_runs=0 if unsupported else 3,staged_inspection_runs=3 if unsupported else 0,capture_compiled_mutants_rejected=2,status='PORTABLE_PASS',source_contracts=count,host_program_runs=8,compiled_runtime_mutants_rejected=4,maintenance_mutants_rejected=4,logs=logs,native_iOS_build=False,device_tested=False)
-if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--output');args=parser.parse_args()
-    result=execute()
+    return dict(capture_logs=capture_logs,capture_host_unsupported=unsupported,exclusive_capture_success_runs=0 if unsupported else 3,staged_inspection_runs=3 if unsupported else 0,capture_compiled_mutants_rejected=2,status='PORTABLE_PASS',source_contracts=count,paths_group_mutants_rejected=1,host_program_runs=8,compiled_runtime_mutants_rejected=4,maintenance_mutants_rejected=4,logs=logs,native_iOS_build=False,device_tested=False)
+def main(argv=None):
+    parser=argparse.ArgumentParser();parser.add_argument('--output');args=parser.parse_args(argv)
+    COMMAND_RECEIPTS.clear()
+    try:
+        result=execute()
+    except Exception as error:
+        result=dict(status='PORTABLE_FAILED',error_type=type(error).__name__,error=str(error),
+                    command_receipts=COMMAND_RECEIPTS,native_iOS_build=False,device_tested=False)
+        if args.output:Path(args.output).write_text(json.dumps(result,indent=2)+'\n')
+        raise
     if args.output:Path(args.output).write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps({k:v for k,v in result.items() if k not in ('logs','capture_logs')},indent=2))
+if __name__=='__main__':main()
