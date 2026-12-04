@@ -294,7 +294,7 @@ static BOOL STMigrationValidPlan(STMigrationContext *ctx,NSArray *approved) {
         [identities addObject:identity];
         NSString *legacyJSON=[[row[@"leaf"] stringByDeletingPathExtension] stringByAppendingPathExtension:@"json"];
         if(![row[@"sourceLeaf"] isEqual:row[@"leaf"]]&&![row[@"sourceLeaf"] isEqual:legacyJSON]&&
-           !([row[@"leaf"] isEqual:ST_SETTINGS_LEAF]&&[row[@"sourceLeaf"] isEqual:@"dev.pear.swaptune.plist"))return NO;
+           !([row[@"leaf"] isEqual:ST_SETTINGS_LEAF]&&[row[@"sourceLeaf"] isEqual:@"dev.pear.swaptune.plist"]))return NO;
         NSData *original=row[@"original"];
         id value=[[row[@"sourceLeaf"] pathExtension] isEqual:@"json"]?
             [NSJSONSerialization JSONObjectWithData:original options:0 error:NULL]:
