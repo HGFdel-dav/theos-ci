@@ -19,6 +19,15 @@ shasum -a 256 "$(command -v ldid)"
 root="$RUNNER_TEMP/swaptune-0613-package-tools"
 test ! -e "$root"
 mkdir -p "$root"
+# dm.pl/Archive::Tar chown("root","wheel") changes names, not uid/gid.
+# Use dpkg's documented numeric-owner mode; keep Theos staging/signing gates.
+cat > "$root/dpkg-deb-root" <<'SH'
+#!/bin/sh
+exec dpkg-deb --root-owner-group --no-uniform-compression "$@"
+SH
+chmod 0755 "$root/dpkg-deb-root"
+"$root/dpkg-deb-root" --version
+printf '_THEOS_PLATFORM_DPKG_DEB=%s\nTHEOS_PLATFORM_DEB_COMPRESSION_TYPE=xz\n' "$root/dpkg-deb-root" >> "$GITHUB_ENV"
 export THEOS="$root/theos"
 git init "$THEOS"
 git -C "$THEOS" remote add origin https://github.com/roothide/theos.git
