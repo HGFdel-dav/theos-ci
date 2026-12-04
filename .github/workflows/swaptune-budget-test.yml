@@ -1,0 +1,72 @@
+name: SwapTune 0.6.13 manual-budget test package
+on:
+  push:
+    branches:
+      - test/swaptune-0613-budget-20261204
+permissions:
+  contents: read
+concurrency:
+  group: swaptune-0613-budget-test-package
+  cancel-in-progress: false
+jobs:
+  build-and-verify:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout the explicitly approved test revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify sealed complete source and pipeline
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c SOURCE-INPUTS.sha256
+          git ls-files | diff - PUBLIC-FILES.txt
+          test "$(git ls-files | wc -l | tr -d ' ')" = 72
+          test "$(git ls-files '.github/workflows/*' | wc -l | tr -d ' ')" = 1
+          ! git ls-files | grep -E '(^|/)(\.git|\.theos|packages|ci-out|__pycache__)(/|$)|\.(deb|ipa|pyc|p12|mobileprovision)$'
+          sw_vers
+          uname -sm
+          xcodebuild -version
+          printf '%s\n' 'Manual budget test package only; no phone access or actual budget syscall.'
+      - name: Prepare pinned Theos and original SDK15.5
+        run: bash ci/setup-target.sh
+      - name: Build once and verify the actual package
+        working-directory: package
+        run: sh Tools/st_ci_build.sh roothide
+      - name: Retain full diagnostic logs even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SwapTune-0.6.13-build-evidence
+          path: |
+            package/ci-out/*.log
+            package/ci-out/*.json
+            package/ci-out/SOURCE-COMMIT
+            package/ci-out/THEOS-COMMIT
+            package/ci-out/COMPILER.txt
+            package/ci-out/DSYM-LIST.txt
+            package/ci-out/*.dSYM
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload verified test package only after success
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SwapTune-0.6.13-arm64e-manual-budget-test
+          path: |
+            package/ci-out/dev.pear.swaptune_0.6.13_iphoneos-arm64e.deb
+            package/ci-out/SwapTune-0.6.13-Source.zip
+            package/ci-out/SHA256SUMS
+            package/ci-out/VERIFY.json
+            package/ci-out/BOUNDARY.txt
+            package/ci-out/SOURCE-COMMIT
+          if-no-files-found: error
+          retention-days: 7

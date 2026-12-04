@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Disabled legacy-path manifest, NOT a ready-to-bootstrap runtime plist.
+     RootHide's declared package prefix is empty (logical payload paths).
+     Explicit background activation must resolve current jbroot ProgramArguments
+     and hidden-root logs at runtime. No UUID or rootfs log is embedded here. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>@LABEL@</string>
+    <key>ProgramArguments</key>
+    <array><string>@PREFIX@/usr/bin/swaptune</string><string>watch</string></array>
+    <key>Disabled</key><true/>
+    <key>RunAtLoad</key><false/>
+    <key>KeepAlive</key><false/>
+    <key>ThrottleInterval</key><integer>60</integer>
+    <key>STRequiresRuntimeRootResolution</key><true/>
+</dict>
+</plist>

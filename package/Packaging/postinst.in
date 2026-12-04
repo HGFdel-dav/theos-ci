@@ -1,0 +1,9 @@
+#!/bin/sh
+# Generated for @SCHEME@. Stop the legacy job only; never activate it.
+case "${1:-}" in
+    configure|abort-upgrade|abort-remove|abort-deconfigure) ;;
+    *) exit 0 ;;
+esac
+launchctl bootout "system/@LABEL@" 2>/dev/null || true
+launchctl bootout "user/501/@LABEL@" 2>/dev/null || true
+exit 0

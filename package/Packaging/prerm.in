@@ -1,0 +1,9 @@
+#!/bin/sh
+# Generated for @SCHEME@. Unload our legacy job before removal/upgrade.
+case "${1:-}" in
+    remove|upgrade|deconfigure|failed-upgrade) ;;
+    *) exit 0 ;;
+esac
+launchctl bootout "system/@LABEL@" 2>/dev/null || true
+launchctl bootout "user/501/@LABEL@" 2>/dev/null || true
+exit 0

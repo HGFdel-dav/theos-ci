@@ -1,0 +1,9 @@
+Package: dev.pear.swaptune
+Name: SwapTune (Manual Budget Test)
+Version: 0.6.13
+Architecture: iphoneos-arm64e
+Description: iOS 15.5 RootHide arm64e manual-budget test candidate. Explicit CLI confirmation only; no automatic budget reset or install activation. Capacity, protection and cleanup remain disabled; device permission and effects unverified.
+Author: Wei
+Maintainer: Wei
+Section: Utilities
+Depends: firmware (>= 15.5), firmware (<< 15.6), preferenceloader, dopamine-basebin-link | libjailbreak
