@@ -28,10 +28,12 @@
 // These guards and the atomic transaction are also executed by the Linux C
 // tests. No iOS/Foundation compile is required to test this part.
 #if defined(__OBJC__)
-static inline bool STPathsCLeaf(const char * _Nullable leaf) {
+#define STP_NULLABLE _Nullable
+#pragma clang assume_nonnull begin
 #else
-static inline bool STPathsCLeaf(const char *leaf) {
+#define STP_NULLABLE
 #endif
+static inline bool STPathsCLeaf(const char * STP_NULLABLE leaf) {
     if (!leaf) return false;
     const char *names[] = { "dev.pear.swaptune.settings.plist",
         "dev.pear.swaptune.protect.plist", "dev.pear.swaptune.status.plist",
@@ -40,7 +42,7 @@ static inline bool STPathsCLeaf(const char *leaf) {
     return false;
 }
 
-static inline size_t STPathsCHiddenRootLength(const char *path) {
+static inline size_t STPathsCHiddenRootLength(const char * STP_NULLABLE path) {
     if (!path) return 0;
     const char *bases[] = {
         "/var/mobile/Containers/Shared/AppGroup/.jbroot-",
@@ -60,11 +62,11 @@ static inline size_t STPathsCHiddenRootLength(const char *path) {
     }
     return 0;
 }
-static inline bool STPathsCHiddenRoot(const char *path) {
+static inline bool STPathsCHiddenRoot(const char * STP_NULLABLE path) {
     size_t n = STPathsCHiddenRootLength(path);
     return n && !path[n];
 }
-static inline bool STPathsCContained(const char *root, const char *path) {
+static inline bool STPathsCContained(const char * STP_NULLABLE root, const char * STP_NULLABLE path) {
     if (!root || !path || root[0] != '/' || !root[1]) return false;
     size_t n = strlen(root);
     return strlen(path) > n && !strncmp(root, path, n) && path[n] == '/';
@@ -100,7 +102,7 @@ static inline bool STPathsCRegular(struct stat s, uid_t mobile) {
 // The leaf is never followed. Snapshot validation catches replacement or a
 // concurrent non-cooperating writer; all cooperating writers use the same lock.
 static inline int STPathsCReadAt(int dir, const char *leaf, uid_t mobile,
-                                void **bytes, size_t *length, struct stat *stamp) {
+                                void * STP_NULLABLE *bytes, size_t *length, struct stat * STP_NULLABLE stamp) {
     struct stat before, opened, after, named;
     int fd = -1, saved = 0;
     void *buffer = NULL;
@@ -167,8 +169,8 @@ static inline int STPathsCSyncDirectory(int dir) {
 // Caller holds STPathsCLockAt. The previous inode is retained until post-rename
 // readback succeeds. A failed commit restores it, or retains the rollback link
 // if another actor replaced the destination. No migration source is touched.
-static inline int STPathsCWriteAtomicAt(int dir, const char *leaf,
-                                       const void *bytes, size_t length,
+static inline int STPathsCWriteAtomicAt(int dir, const char * STP_NULLABLE leaf,
+                                       const void * STP_NULLABLE bytes, size_t length,
                                        uid_t mobile, gid_t group) {
     if (!STPathsCLeaf(leaf) || !bytes || length > ST_PATHS_MAX_BYTES) {
         errno = EINVAL; return -1;
@@ -260,6 +262,11 @@ fail:
     if (tempExists) unlinkat(dir, temp, 0);
     errno = saved ?: EIO; return -1;
 }
+
+#if defined(__OBJC__)
+#pragma clang assume_nonnull end
+#endif
+#undef STP_NULLABLE
 
 #include "STMigrationCore.h"
 #include "STMigrationBatchCore.h"

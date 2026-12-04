@@ -10,6 +10,8 @@
 
 #import <Foundation/Foundation.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 typedef NS_ENUM(NSInteger, STState) {
     STStatePresent = 0,
     STStateMissing,
@@ -38,8 +40,8 @@ typedef NS_ENUM(NSInteger, STKind) {
 @property (nonatomic, assign) NSUInteger rawSize;
 @property (nonatomic, assign) long long signedValue;
 @property (nonatomic, assign) unsigned long long unsignedValue;
-@property (nonatomic, copy) NSString *textValue;
-@property (nonatomic, copy) NSData *rawData;
+@property (nonatomic, copy, nullable) NSString *textValue;
+@property (nonatomic, copy, nullable) NSData *rawData;
 
 // vm.swapusage
 @property (nonatomic, assign) unsigned long long swapTotalBytes;
@@ -80,29 +82,31 @@ FOUNDATION_EXPORT NSArray<STItem *> *STProbeAll(void);
 FOUNDATION_EXPORT NSArray<STItem *> *STTunableKnobs(void);
 
 /// One entry by sysctl name, or nil when the name is not in the probe set.
-FOUNDATION_EXPORT STItem *STProbeNamed(NSString *name);
+FOUNDATION_EXPORT STItem * _Nullable STProbeNamed(NSString * _Nullable name);
 
 /// Resolve complete and abbreviated spellings only against the probe whitelist.
-FOUNDATION_EXPORT NSString * _Nullable STKnobCanonicalName(NSString *name);
+FOUNDATION_EXPORT NSString * _Nullable STKnobCanonicalName(NSString * _Nullable name);
 
 #pragma mark - write side
 
 /// NO with a reason for anything this tool will not write: identity values,
 /// statfs entries, vm.swapusage, and the 64-bit knob whose meaning is unknown.
-FOUNDATION_EXPORT BOOL STKnobIsWritable(NSString *name, NSString **reason);
+FOUNDATION_EXPORT BOOL STKnobIsWritable(NSString *name, NSString * _Nullable * _Nullable reason);
 
 /// The accepted range of a writable knob, in the integer it is written as.
 FOUNDATION_EXPORT BOOL STKnobRange(NSString *name,
-                                   long long *minimum,
-                                   long long *maximum,
-                                   NSString **error);
+                                   long long * _Nullable minimum,
+                                   long long * _Nullable maximum,
+                                   NSString * _Nullable * _Nullable error);
 
 /// The knob's current value as an integer. NO and *error when it is absent or
 /// is not an int/uint64.
 FOUNDATION_EXPORT BOOL STKnobIntegerValue(NSString *name,
                                           long long *value,
-                                          NSString **error);
+                                          NSString * _Nullable * _Nullable error);
 
 /// One sysctlbyname() write, after checking the knob is whitelisted, the value
 /// is in range and the knob is still 4 bytes wide. Returns 0, or an errno.
-FOUNDATION_EXPORT int STWriteKnob(NSString *name, long long value, NSString **error);
+FOUNDATION_EXPORT int STWriteKnob(NSString *name, long long value, NSString * _Nullable * _Nullable error);
+
+NS_ASSUME_NONNULL_END

@@ -1,4 +1,4 @@
-name: SwapTune 0.6.11 full migration diagnostic only
+name: SwapTune 0.6.12 real iOS15.5 syntax and maintenance validation
 on:
   push:
     branches:
@@ -9,9 +9,11 @@ concurrency:
   group: swaptune-0610-migration-diagnostic
   cancel-in-progress: false
 jobs:
-  native-temporary-fixtures:
+  target-and-native-validation:
     runs-on: macos-15-intel
-    timeout-minutes: 10
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     defaults:
       run:
         working-directory: diagnostic
@@ -22,30 +24,56 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Verify exact 23 sealed inputs and diagnostic-only tree
+      - name: Verify all 41 sealed sources and exact public tree
+        id: inputs
         run: |
           set -euo pipefail
           shasum -a 256 -c INPUTS.sha256
-          test "$(git -C .. ls-files | wc -l | tr -d ' ')" = 27
+          test "$(git -C .. ls-files | wc -l | tr -d ' ')" = 46
           git -C .. ls-files | diff - ../PUBLIC-FILES.txt
           test "$(git -C .. ls-files '.github/workflows/*' | wc -l | tr -d ' ')" = 1
           ! git -C .. ls-files | grep -E '(^debs/|\.deb$|\.ipa$|(^|/)(Makefile|control)$)'
           sw_vers
           uname -sm
+          xcodebuild -version
           xcrun --sdk macosx clang --version
-          printf '%s\n' 'DIAGNOSTIC ONLY: host temporary files; no iOS plugin, no package, no installation, no release.'
-      - name: Run sealed Foundation and capture entry
-        id: sealed
+          printf '%s\n' 'VALIDATION ONLY: real target syntax and host temporary fixtures; NO product package or device.'
+      - name: Prepare pinned Theos and unmodified real iPhoneOS15.5 SDK
+        id: setup
+        if: ${{ steps.inputs.outcome == 'success' }}
+        continue-on-error: true
+        working-directory: .
+        run: |
+          set -euo pipefail
+          bash ci/setup-target.sh
+      - name: Check every real CLI and Prefs source for arm64e iOS15.5
+        id: target
+        if: ${{ steps.setup.outcome == 'success' }}
         continue-on-error: true
         run: |
           set -euo pipefail
-          sh Tools/check_native.sh
-      - name: Preserve failure of original native gate and report boundary
-        if: always()
-        env:
-          SEALED_OUTCOME: ${{ steps.sealed.outcome }}
+          printf '%s\n' 'REAL_TARGET_CHECK_BEGIN iPhoneOS15.5 arm64e syntax-only'
+          sh -x Tools/check_target_sdk.sh
+      - name: Run sealed native maintenance and migration validation once
+        id: native
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' }}
+        continue-on-error: true
         run: |
           set -euo pipefail
-          printf 'sealed_native_gate=%s\n' "$SEALED_OUTCOME"
-          printf '%s\n' 'No compiled product is uploaded; no iOS SDK compilation, plugin package, release, device access, install or restart.'
-          test "$SEALED_OUTCOME" = success
+          printf '%s\n' 'HOST_NATIVE_CHECK_BEGIN controlled temporary roots, no device paths'
+          sh -x Tools/check_native.sh
+      - name: Preserve each raw outcome and refuse partial success
+        if: always()
+        env:
+          INPUT_OUTCOME: ${{ steps.inputs.outcome }}
+          SETUP_OUTCOME: ${{ steps.setup.outcome }}
+          TARGET_OUTCOME: ${{ steps.target.outcome }}
+          NATIVE_OUTCOME: ${{ steps.native.outcome }}
+        run: |
+          set -euo pipefail
+          printf 'sealed_inputs=%s pinned_setup=%s target_ios155_syntax=%s host_native=%s\n' "$INPUT_OUTCOME" "$SETUP_OUTCOME" "$TARGET_OUTCOME" "$NATIVE_OUTCOME"
+          printf '%s\n' 'No DEB/IPA, no artifact upload, no release, no device access, no install/activation/restart, no runtime gate changed.'
+          test "$INPUT_OUTCOME" = success
+          test "$SETUP_OUTCOME" = success
+          test "$TARGET_OUTCOME" = success
+          test "$NATIVE_OUTCOME" = success
