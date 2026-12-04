@@ -5,6 +5,8 @@
 #include <sys/sysctl.h>
 #include <unistd.h>
 #include <signal.h>
+#include <stdatomic.h>
+#include <errno.h>
 
 static volatile sig_atomic_t gCanceled;
 static void STPolicyCancelSignal(int signo){(void)signo;gCanceled=1;}
@@ -82,4 +84,24 @@ BOOL STPolicyWriteAllowed(NSString **reason) {
         }
     }
     return YES;
+}
+
+#pragma mark - one-shot budget claim
+static atomic_bool gBudgetAttemptClaimed = ATOMIC_VAR_INIT(false);
+int STPolicyClaimBudgetRenewal(BOOL confirmed,NSString **reason) {
+    if(reason)*reason=nil;
+    if(!confirmed){if(reason)*reason=@"explicit --confirm-budget-reset is required; this action is not reversible";return EPERM;}
+    if(STPolicyCanceled()){if(reason)*reason=@"canceled before budget submission";return ECANCELED;}
+    if(gScope){if(reason)*reason=@"budget reset cannot join an ordinary parameter transaction";return EBUSY;}
+    if(!STPolicyTargetSupported(reason))return ENOTSUP;
+    if(geteuid()!=0){if(reason)*reason=@"root is required; no automatic elevation; kernel entitlement checks still apply";return EPERM;}
+    bool expected=false;
+    if(!atomic_compare_exchange_strong(&gBudgetAttemptClaimed,&expected,true)) {
+        if(reason)*reason=@"this process already claimed its budget attempt; no repeat";
+        return EALREADY;
+    }
+    // This claim stays consumed on cancellation or any later error. The
+    // caller rechecks cancellation before submission and reports this claim
+    // as consumed. It never enables the ordinary write gate.
+    return 0;
 }

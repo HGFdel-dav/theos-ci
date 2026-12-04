@@ -109,4 +109,8 @@ FOUNDATION_EXPORT BOOL STKnobIntegerValue(NSString *name,
 /// is in range and the knob is still 4 bytes wide. Returns 0, or an errno.
 FOUNDATION_EXPORT int STWriteKnob(NSString *name, long long value, NSString * _Nullable * _Nullable error);
 
+/// Separate manual action, NOT a normal knob or reversible transaction.
+/// status/dry-run never claim or write; renew needs explicit confirmation.
+FOUNDATION_EXPORT NSDictionary *STBudgetCommand(BOOL renew, BOOL confirmed, BOOL dryRun);
+
 NS_ASSUME_NONNULL_END

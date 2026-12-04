@@ -11,3 +11,6 @@ void STPolicySetRollback(BOOL rollback);
 void STPolicyInstallCancelHandlers(void);
 BOOL STPolicyCanceled(void);
 BOOL STPolicyWriteAllowed(NSString **reason);
+/// Consume the manual budget attempt only; never enables ordinary mutations.
+/// Returns errno (including EALREADY). No persistent or cross-process lease.
+int STPolicyClaimBudgetRenewal(BOOL confirmed, NSString **reason);

@@ -290,11 +290,14 @@ static void STPrintUsage(FILE *out) {
           "       apply [--dry-run] | backup save|show|restore | restore [--dry-run]\n"
           "       protect [list|add <id>|remove <id>|apply] | band <pid>\n"
           "       migration status [--json] (read-only)\n"
+          "       budget [status] [--json] (read-only)\n"
+          "       budget renew --confirm-budget-reset [--json] [--dry-run]\n"
           "       migration apply|resume|rollback --maintenance-confirmed (native validation required)\n"
           "       klocate | swapfind | clean --dry-run | stats [all] | watch [5...3600]\n"
           "Default is inspection; no install/startup apply, cleanup or elevation.\n"
-          "Only explicit whitelist targets can be preflighted; real writes remain closed.\n"
-          "Capacity is saved only; real sysctl/kernel writes and priority changes are unavailable.\n"
+          "Ordinary whitelist writes remain closed; only the separately confirmed budget action may attempt once.\n"
+          "Budget reset is NOT reversible: may permit extra NAND writes, changes window/statistics, no automatic retry.\n"
+          "Capacity is saved only; generic sysctl/kernel writes and priority changes are unavailable.\n"
           "Readability/diagnostic candidates do NOT prove permission or correct addresses.\n",out);
 }
 static void STPrintKnobInfo(NSString *name) {
@@ -438,11 +441,44 @@ static int STRunMigrationInventory(BOOL json) {
     return [inventory[@"complete"] boolValue]&&[inventory[@"state"] isEqual:@"current_only"]?EX_OK:EX_UNAVAILABLE;
 }
 
+static int STRunBudget(NSArray<NSString *> *words,BOOL confirmed,BOOL dry,BOOL json) {
+    if(words.count>1)return EX_USAGE;
+    NSString *action=words.count?words[0]:@"status";
+    BOOL renew=[action isEqual:@"renew"];
+    if(!renew&&![action isEqual:@"status"])return EX_USAGE;
+    if(!renew&&(confirmed||dry))return EX_USAGE;
+    if(renew&&!confirmed&&!dry){fputs("budget reset requires --confirm-budget-reset; same-value write changes the window and is not reversible\n",stderr);return EX_NOPERM;}
+    if(renew&&!dry) {
+        fputs("Manual budget attempt only: 100-to-100 restarts the window/statistics, may permit extra NAND I/O, and cannot be rolled back. No retry.\n",stderr);
+        fflush(stderr);
+    }
+    NSDictionary *report=STBudgetCommand(renew,confirmed,dry);
+    if(json) {
+        NSData *data=[NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:NULL];
+        if(!data){fputs("budget result serialization failed; do not repeat a submitted action\n",stderr);return EX_SOFTWARE;}
+        fwrite(data.bytes,1,data.length,stdout);puts("");
+    } else {
+        printf("budget: %s; write attempts %u; readback errno %d\n",[report[@"state"] UTF8String],[report[@"writeAttempts"] unsignedIntValue],[report[@"readbackErrno"] intValue]);
+        for(NSDictionary *sample in report[@"samples"]) {
+            printf("  sample %u (not atomic):\n",[sample[@"sequence"] unsignedIntValue]);
+            for(NSDictionary *field in sample[@"fields"])printf("    %s: %s (%s)\n",[field[@"name"] UTF8String],[[field[@"value"] description] UTF8String],[field[@"state"] UTF8String]);
+        }
+        if([report[@"policyReason"] length])fprintf(stderr,"budget policy: %s\n",[report[@"policyReason"] UTF8String]);
+        puts("Observed budget/window only; no freezing or Jetsam improvement verified. No automatic retry or rollback.");
+    }
+    if([report[@"canceledAfterSubmission"] boolValue])return EX_TEMPFAIL;
+    if([report[@"commandCompleted"] boolValue])return EX_OK;
+    int error=[report[@"errno"] intValue];
+    if(error==EPERM||error==EACCES)return EX_NOPERM;
+    if(error==ECANCELED)return EX_TEMPFAIL;
+    return EX_UNAVAILABLE;
+}
+
 int main(int argc,char **argv) {
     (void)argc;(void)argv;setvbuf(stdout,NULL,_IOLBF,0);STPolicyInstallCancelHandlers();
     @autoreleasepool {
         NSArray *args=NSProcessInfo.processInfo.arguments;NSMutableArray *words=[NSMutableArray array];
-        NSString *command=nil;BOOL json=NO,dry=NO,info=NO,maintenanceConfirmed=NO;
+        NSString *command=nil;BOOL json=NO,dry=NO,info=NO,maintenanceConfirmed=NO,budgetConfirmed=NO;
         for(NSUInteger i=1;i<args.count;i++) {
             NSString *arg=args[i];
             if([arg isEqual:@"--version"]){printf("swaptune %s (%s)\n",APELIN_VERSION,APELIN_BUILD_ID);return EX_OK;}
@@ -451,13 +487,16 @@ int main(int argc,char **argv) {
             if([@[@"--dry-run",@"-n"] containsObject:arg]){dry=YES;continue;}
             if([arg isEqual:@"--info"]){info=YES;continue;}
             if([arg isEqual:@"--maintenance-confirmed"]){maintenanceConfirmed=YES;continue;}
+            if([arg isEqual:@"--confirm-budget-reset"]){budgetConfirmed=YES;continue;}
             if([arg hasPrefix:@"-"]){STPrintUsage(stderr);return EX_USAGE;}
             if(!command)command=arg;else[words addObject:arg];
         }
         command=command?:@"info";
-        if(json&&![@[@"info",@"status",@"backup",@"migration"] containsObject:command])return EX_USAGE;
+        if(json&&![@[@"info",@"status",@"backup",@"migration",@"budget"] containsObject:command])return EX_USAGE;
         if(info&&![command isEqual:@"set"])return EX_USAGE;
         if(maintenanceConfirmed&&![command isEqual:@"migration"])return EX_USAGE;
+        if(budgetConfirmed&&![command isEqual:@"budget"])return EX_USAGE;
+        if([command isEqual:@"budget"])return STRunBudget(words,budgetConfirmed,dry,json);
         if([command isEqual:@"info"])return (words.count||dry||info)?EX_USAGE:STRunInfo(json);
         if([command isEqual:@"check"])return (words.count||dry||info)?EX_USAGE:STRunCheck();
         if([command isEqual:@"report"])return (words.count||dry||info)?EX_USAGE:STRunReport();

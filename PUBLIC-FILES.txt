@@ -3,6 +3,7 @@ PUBLIC-FILES.txt
 README.md
 ci/setup-target.sh
 diagnostic/INPUTS.sha256
+diagnostic/Packaging/Tool.entitlements
 diagnostic/Sources/APPLE_LICENSE
 diagnostic/Sources/ApelinBootstrap.h
 diagnostic/Sources/Prefs/STPrefs.m
@@ -38,9 +39,14 @@ diagnostic/Tools/STPrefsSDK.h
 diagnostic/Tools/check_native.sh
 diagnostic/Tools/check_target_sdk.sh
 diagnostic/Tools/st_package.py
+diagnostic/Tools/test_budget.py
+diagnostic/Tools/test_budget_flow.c
+diagnostic/Tools/test_budget_native.m
 diagnostic/Tools/test_maintenance_abi.c
 diagnostic/Tools/test_maintenance_scan_native.c
 diagnostic/Tools/test_migration_core.c
 diagnostic/Tools/test_migration_transaction.m
 diagnostic/Tools/test_paths_native.m
+diagnostic/Tools/test_paths_recheck.py
+diagnostic/Tools/test_paths_recheck_native.m
 diagnostic/Tools/test_probe_contracts.m

@@ -453,7 +453,6 @@ NSDictionary *STPathsRunMaintenance(NSString *action,BOOL (^permit)(void),BOOL (
         } else batch=STBatchExecute(&ops,(__bridge void *)ctx,count,targets);
         if(batch.state==STBatchCommitted)committed=STMigrationSeal(ctx,@"committed");
         else if(batch.state==STBatchRolledBack)rolledBack=STMigrationSeal(ctx,@"rolledback");
-        if(committed||rolledBack)stpMigrated=NO; // Re-scan normal stores; do not inherit an earlier cache.
     } @finally {
         if(ctx.transaction>=0)close(ctx.transaction);
         STPathsEndWrite(dir,lock);close(mutation);

@@ -751,7 +751,6 @@ BOOL STPathsWriteDataAtomic(NSData *data, NSString *leaf, NSError **error) {
 @implementation STPathsSource
 @end
 static NSString *stpMigrationWarning;
-static BOOL stpMigrated;
 // This warning reports a blocked migration; it is not a successful save.
 // Existing inputs remain intact and callers must not display applied/saved.
 NSString * _Nullable STPathsMigrationWarning(void) { return stpMigrationWarning; }
@@ -1026,14 +1025,14 @@ BOOL STPathsMaintenancePending(void) {
 }
 static BOOL STPathsMigrateLocked(int dir, BOOL *changed, NSError **error) {
     if (changed) *changed = NO;
-    // Check BEFORE the process cache: a captured source can disappear from its
-    // old name after a crash and must not be mistaken for a fresh install.
+    // Every explicit save/preflight rechecks retained evidence and legacy
+    // inputs. A previous success cannot prove that an old writer stayed quiet.
+    // This does not re-resolve the cached root or add work to ordinary reads.
     struct stat pending;
     if(!fstatat(dir,".dev.pear.swaptune.migration",&pending,AT_SYMLINK_NOFOLLOW)||errno!=ENOENT)
         return STPathsFail(error,EBUSY,@"存在未完成迁移证据；原件保持，禁止继续保存");
     NSArray *unsealed=STPathsUnsealedArchives(dir);
     if(!unsealed||unsealed.count)return STPathsFail(error,EBUSY,@"存在尚未封存的迁移收据；保存被阻断，需恢复核查");
-    if (stpMigrated) return YES;
     stpMigrationWarning = nil;
     NSArray *directories = STPathsLegacyDirectories(error);
     if (!directories) return NO;
@@ -1070,7 +1069,6 @@ BOOL STPathsMigrate(NSError **error) {
     int lock = -1, dir = STPathsBeginWrite(&lock, error);
     if (dir < 0) return NO;
     BOOL committed=NO;BOOL ok=STPathsMigrateLocked(dir,&committed,error);
-    if(ok&&!stpMigrationWarning)stpMigrated=YES;
     STPathsEndWrite(dir,lock);
     if(committed)CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
         (__bridge CFStringRef)STPathsSettingsChangedNotification,NULL,NULL,YES);
@@ -1105,7 +1103,6 @@ BOOL STPathsUpdateObject(NSString *leaf, id _Nullable (^transform)(id _Nullable 
             }
         }
     }
-    if (ok && !stpMigrationWarning) stpMigrated = YES;
     STPathsEndWrite(dir, lock);
     if(committed)
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
