@@ -76,6 +76,7 @@ package/Tools/test_capacity_runtime_cases.inc
 package/Tools/test_capacity_writer.c
 package/Tools/test_capacity_writer.py
 package/Tools/test_core_runtime_cases.inc
+package/Tools/test_fixture_macros.py
 package/Tools/test_local.py
 package/Tools/test_maintenance_abi.c
 package/Tools/test_maintenance_scan.c

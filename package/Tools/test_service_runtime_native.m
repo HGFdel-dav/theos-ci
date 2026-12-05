@@ -299,7 +299,7 @@ static void testPriorBoot(void) {
     reset();NSDictionary *old=journal(YES,@"active",YES,NO);put(ST_BACKUP_LEAF,old);
     int rc=STRuntimeRestore(NO);T(!knobWrites&&!ordinaryWrites&&!clearCalls&&!enableCalls&&!procReads,"prior-boot-no-submit");
     T(rc==EX_OK,"prior-boot-ok");NSDictionary *j=object(ST_BACKUP_LEAF);
-    T([j[@"priorSnapshot"] isEqual:old]&&[j[@"boot"] isEqual:@{@"seconds":@123,@"microseconds":@4}],"prior-boot-evidence-archived");
+    T(([j[@"priorSnapshot"] isEqual:old]&&[j[@"boot"] isEqual:@{@"seconds":@123,@"microseconds":@4}]),"prior-boot-evidence-archived");
     T(![j[@"knobs"] count]&&![j[@"protectionRecords"] count]&&[j[@"quiesced"] boolValue],"prior-boot-clean-current");released();
 }
 static void testResidual(void) {
