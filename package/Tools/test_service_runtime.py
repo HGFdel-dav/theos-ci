@@ -14,6 +14,7 @@ import resource
 import signal
 import subprocess
 import tempfile
+from native_context import extract, materialize, render
 
 S = Path(__file__).resolve().parents[1]
 FIXTURE = S / 'Tools/test_service_runtime_native.m'
@@ -26,10 +27,8 @@ def section(text, start, end):
     return start + (tail.split(end, 1)[0] if end else tail)
 
 
-def production():
-    names = ('STPaths.h', 'STPolicy.m', 'STBand.m', 'STRuntime.m', 'STMutations.m', 'STProbe.m', 'STCapacity.m')
-    texts = {n: (S / 'Sources' / n).read_text() for n in names}
-    specs = [
+def specs():
+    return [
         ('STProbe.m', 'typedef NS_ENUM(NSInteger, STReadMode) {', 'NSString *STKnobCanonicalName('),
         ('STProbe.m', 'BOOL STKnobRange(', 'BOOL STKnobIntegerValue('),
         ('STPaths.h', 'BOOL STPathsStrictBoolean(id _Nullable value) {', 'static NSData * _Nullable STPathsReadAt('),
@@ -46,14 +45,10 @@ def production():
         ('STCapacity.m', 'static BOOL STCapacityInteger(', None),
         ('STRuntime.m', 'static NSDictionary *STRunInputIdentity(', 'int STRuntimeWatch('),
     ]
-    pieces = []
-    manifest = []
-    for name, start, end in specs:
-        body = section(texts[name], start, end)
-        manifest.append({'source': name, 'start': start, 'end': end,
-                         'sha256': hashlib.sha256(body.encode()).hexdigest()})
-        pieces.append('// Verbatim extracted from Sources/' + name + '\n' + body)
-    return '\n'.join(pieces), manifest
+
+
+def production():
+    return extract(S, specs())
 
 
 # Each mutant executes an isolated scenario and MUST abort with exactly its label.
@@ -132,7 +127,9 @@ def source_check():
             raise AssertionError(('mutant anchor changed', name, code.count(old)))
         if scenario not in scenarios or '"' + label + '"' not in fixture:
             raise AssertionError(('mutant scenario/label missing', name))
-    return {'mode': 'source/extraction ONLY', 'production_sha256': hashlib.sha256(code.encode()).hexdigest(),
+        render(S, FIXTURE, '#include "ServiceRuntime.inc"', specs(), (old, new))
+    _, assembled = render(S, FIXTURE, '#include "ServiceRuntime.inc"', specs())
+    return {'generated_files': sorted(assembled), 'mode': 'source/extraction ONLY', 'production_sha256': hashlib.sha256(code.encode()).hexdigest(),
             'extraction_ranges': manifest, 'scenarios_prepared': len(scenarios),
             'negative_variants_prepared': len(MUTANTS), 'Apple_builds': 0,
             'Apple_executed': 0, 'device_executed': 0}
@@ -144,18 +141,18 @@ def native():
         return 2
     source_check()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    code, _ = production()
-    variants = [('good', code, None, None)] + [
-        (name, code.replace(old, new, 1), case, label)
+    variants = [('good', None, None, None)] + [
+        (name, (old, new), case, label)
         for name, old, new, case, label in MUTANTS]
     with tempfile.TemporaryDirectory(prefix='swaptune-service-runtime-') as tmp:
         d = Path(tmp)
-        for name, body, case, label in variants:
-            (d / 'ServiceRuntime.inc').write_text(body)
+        for name, mutation, case, label in variants:
+            folder = d / (name + '-source')
+            primary = materialize(S, FIXTURE, '#include "ServiceRuntime.inc"', specs(), folder, mutation)
             binary = d / name
             cmd = ['xcrun', '--sdk', 'macosx', 'clang', '-fobjc-arc', '-fblocks', '-Wall',
                    '-Werror=implicit-function-declaration', '-Werror=incompatible-pointer-types',
-                   '-I' + str(S / 'Sources'), '-I' + str(d), str(FIXTURE),
+                   '-I' + str(S / 'Sources'), '-I' + str(folder), '-I' + str(S / 'Tools'), str(primary),
                    '-framework', 'Foundation', '-o', str(binary)]
             print('SERVICE_RUNTIME_BUILD ' + name, flush=True)
             subprocess.run(cmd, check=True, timeout=120)

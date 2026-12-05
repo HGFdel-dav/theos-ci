@@ -60,6 +60,7 @@ package/Tools/check_target_sdk.sh
 package/Tools/fixtures/19f77-code.bin
 package/Tools/fixtures/19f77-header.bin
 package/Tools/mkicon.sh
+package/Tools/native_context.py
 package/Tools/st_ci_build.sh
 package/Tools/st_package.py
 package/Tools/st_source_archive.py
@@ -82,6 +83,7 @@ package/Tools/test_maintenance_scan_native.c
 package/Tools/test_migration_batch.c
 package/Tools/test_migration_core.c
 package/Tools/test_migration_transaction.m
+package/Tools/test_native_context.py
 package/Tools/test_packaging.py
 package/Tools/test_paths_core.c
 package/Tools/test_paths_input.py

@@ -3,7 +3,7 @@
 from pathlib import Path
 import argparse,json,os,re,shutil,subprocess,tempfile,sys,hashlib
 ROOT=Path(__file__).resolve().parents[1]
-PORTABLE_SUITE=('test_capacity_core.py','test_capacity_writer.py','test_capacity_integration.py','test_smooth_prefs.py','test_smooth_runtime.py','test_swap_scan.py','test_swap_identity.py','test_swap_identity_entry.py','test_band.py','test_runtime_contracts.py','test_service_runtime.py')
+PORTABLE_SUITE=('test_capacity_core.py','test_capacity_writer.py','test_capacity_integration.py','test_smooth_prefs.py','test_smooth_runtime.py','test_swap_scan.py','test_swap_identity.py','test_swap_identity_entry.py','test_band.py','test_runtime_contracts.py','test_service_runtime.py','test_native_context.py')
 def require(value,message):
     if not value:raise AssertionError(message)
 def source_gate(files):

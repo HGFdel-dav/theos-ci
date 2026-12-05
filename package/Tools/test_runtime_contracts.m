@@ -6,6 +6,8 @@
 #import "STBand.h"
 #import "STBandCore.h"
 #import "STSmoothCore.h"
+#import "STCapacity.h"
+#include <string.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <sysexits.h>
@@ -49,6 +51,37 @@ static void put(NSString *leaf,id value){
     NSData *b=[NSPropertyListSerialization dataWithPropertyList:value format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];T(b!=nil,"fixture-plist");disk[leaf]=b;
 }
 static NSDictionary *journal(void){return @{@"schema":@5,@"kind":@"smooth_runtime",@"device":@{@"hw.machine":@"iPhone13,2",@"kern.osversion":@"19F77"},@"boot":@{@"seconds":@123,@"microseconds":@4},@"knobs":@{},@"protectionRecords":@[]};}
+// Decode real current-boot records, including absent optional capacity, without
+// calling the kernel, changing settings, or replacing production validation.
+static void testCapacityRecords(void) {
+    unsigned priorWrites=writes,priorNotified=notified;
+    STCapRecord value={STCapUnknown,9,10,0};
+    T(STCapacityDecodeRecord(nil,&value),"capacity-absent");
+    T(value.phase==STCapNone&&!value.before&&!value.after&&!value.previousAfter,"capacity-absent-zero");
+    T(!STCapacityDecodeRecord(nil,NULL),"capacity-output-required");
+    T(!STRunValidJournal(nil),"journal-nil");
+    unsigned index=0;STCapPhase phases[]={STCapPending,STCapVerified,STCapUnknown};
+    for(NSString *state in @[@"pending",@"readback_verified",@"unknown"]) {
+        NSDictionary *record=@{@"policy":@"increase-only-19F77-v1",@"state":state,@"before":@1,@"after":@8,@"previousAfter":@4};
+        T(STCapacityDecodeRecord(record,&value),"capacity-valid-decode");
+        T(value.phase==phases[index++]&&value.before==1&&value.after==8&&value.previousAfter==4,"capacity-valid-fields");
+        NSMutableDictionary *j=[journal() mutableCopy];j[@"capacity"]=record;
+        T(STRunValidJournal(j),"capacity-valid-journal");
+    }
+    NSDictionary *valid=@{@"policy":@"increase-only-19F77-v1",@"state":@"pending",@"before":@1,@"after":@8,@"previousAfter":@0};
+    T(STCapacityDecodeRecord(valid,&value)&&value.previousAfter==0,"capacity-first-attempt");
+    NSMutableArray *invalid=[NSMutableArray arrayWithArray:@[NSNull.null,@[],@1,@"invalid",@{}]];
+    for(NSString *key in valid){NSMutableDictionary *r=[valid mutableCopy];[r removeObjectForKey:key];[invalid addObject:r];}
+    for(NSDictionary *change in @[@{@"policy":@"unknown"},@{@"state":@"invented"},@{@"before":@YES},@{@"after":@"8"},@{@"after":@1.5},@{@"before":@0},@{@"after":@33},@{@"after":@1},@{@"previousAfter":@8},@{@"previousAfter":@1},@{@"extra":@0}]) {
+        NSMutableDictionary *r=[valid mutableCopy];[r addEntriesFromDictionary:change];[invalid addObject:r];
+    }
+    for(id record in invalid) {
+        T(!STCapacityDecodeRecord(record,&value),"capacity-malformed-decode");
+        NSMutableDictionary *j=[journal() mutableCopy];j[@"capacity"]=record;
+        T(!STRunValidJournal(j),"capacity-malformed-journal");
+    }
+    T(writes==priorWrites&&notified==priorNotified,"capacity-validation-no-effects");
+}
 int main(void){@autoreleasepool {
     disk=[NSMutableDictionary dictionary];
     NSDictionary *a=@{@"tuning_enabled":@YES,@"swap_all_apps":@YES};
@@ -72,6 +105,7 @@ int main(void){@autoreleasepool {
     T(!STPolicyBeginMutation(NO,NO,NULL),"legacy-no-live-scope");
     T(STPolicyBeginMutation(YES,NO,NULL),"legacy-dry-only");T(!STPolicyWriteAllowed(NULL),"dry-no-write");STPolicyEndMutation();
     T(STPolicyBeginRuntimeMutation(NO,NO,a,NULL),"cancel-scope");canceled=YES;T(!STPolicyWriteAllowed(NULL),"canceled-no-write");canceled=NO;STPolicyEndMutation();
+    testCapacityRecords();
     T(STRunValidJournal(journal()),"valid-journal");
     for(NSString *key in @[@"device",@"boot",@"knobs",@"protectionRecords"]){NSMutableDictionary *j=[journal() mutableCopy];[j removeObjectForKey:key];T(!STRunValidJournal(j),"missing-envelope");}
     NSMutableDictionary *j=[journal() mutableCopy];j[@"boot"]=@{@"seconds":@YES,@"microseconds":@4};T(!STRunValidJournal(j),"bad-boot");
