@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 OwnGoal Studio
 //
-// The kernel layer: libjailbreak's read and write primitives and the system
-// constants it publishes. A write reaches kwrite32 only through
-// STLocateWrite32()'s segment check; this file still holds no kernel address of
-// its own — every address comes from the caller or from gSystemInfo at run time.
+// Read primitives and a separately gated exact-config increase. Raw
+// STKernelWrite32/64 remain unavailable. The narrow increase is one 4-byte
+// request, not a CAS, kernel-lock transaction or proof of backend atomicity.
 
 #import <Foundation/Foundation.h>
+#include "STCapacityCore.h"
+
+/// One exact config increase only; result.submitted means the primitive was
+/// invoked even when it reports an error. Never retry or infer rollback.
+STCapDispatch STKernelIncreaseSwapConfig(const STSIObservation *expected,uint32_t files);
 
 /// The kernel constants libjailbreak keeps in its gSystemInfo, as it fills
 /// them from the jailbreak server's kernelConstant.* values.

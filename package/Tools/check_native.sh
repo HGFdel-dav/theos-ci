@@ -15,6 +15,8 @@ for mode in save invalid migrate unsafe_parent failed_cache bad_current journal 
 done
 python3 Tools/test_paths_recheck.py --native
 python3 Tools/test_budget.py --native
+python3 Tools/test_runtime_contracts.py --native
+python3 Tools/test_service_runtime.py --native
 xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -O2 -ISources Tools/test_migration_core.c -o "$work/capture"
 # No skip permitted in the native gate. errno=EINVAL/unsupported returns77.
 "$work/capture" --require-exclusive

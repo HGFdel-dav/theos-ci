@@ -1,9 +1,35 @@
 #!/bin/sh
-# Generated for @SCHEME@. Stop the legacy job only; never activate it.
+# Generated for @SCHEME@. RootHide's launchctl maps logical paths on each load.
 case "${1:-}" in
     configure|abort-upgrade|abort-remove|abort-deconfigure) ;;
     *) exit 0 ;;
 esac
-launchctl bootout "system/@LABEL@" 2>/dev/null || true
-launchctl bootout "user/501/@LABEL@" 2>/dev/null || true
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+stop_job() {
+    launchctl print "$1" >/dev/null 2>&1
+    rc=$?
+    case "$rc" in
+        113) return 0 ;;
+        112) [ "$2" = legacy ] && return 0; return 1 ;;
+        0) ;;
+        *) echo "SwapTune: cannot inspect $1 (exit $rc); stopped here" >&2; return 1 ;;
+    esac
+    launchctl bootout "$1" || return 1
+    launchctl print "$1" >/dev/null 2>&1
+    rc=$?
+    [ "$rc" = 113 ] && return 0
+    [ "$rc" = 112 ] && [ "$2" = legacy ] && return 0
+    echo "SwapTune: stop not confirmed for $1 (exit $rc)" >&2
+    return 1
+}
+launchctl print system >/dev/null || exit 1
+stop_job "system/@LABEL@" system || exit 1
+stop_job "user/501/@LABEL@" legacy || exit 1
+# Resume only clears a verified quiesced marker; it never applies settings.
+swaptune service resume --confirm-service-change || exit 1
+launchctl enable "system/@LABEL@" || exit 1
+launchctl bootstrap system "@PREFIX@/Library/LaunchDaemons/@LABEL@.plist" || exit 1
+launchctl print "system/@LABEL@" >/dev/null || exit 1
+echo "SwapTune: service registered; existing opt-in may now apply. Registration is not a feature receipt."
 exit 0

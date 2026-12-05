@@ -19,7 +19,7 @@ BOOL STPolicyCanceled(void){return gCanceled!=0;}
 
 // CLI and watch perform writes serially. The lease is thread-local so a future
 // callback on another thread cannot inherit a caller's permission accidentally.
-static _Thread_local BOOL gScope, gDryRun, gRestoring, gRollback;
+static _Thread_local BOOL gScope, gDryRun, gRestoring, gRollback, gRuntimeScope, gSettingsAbsent, gRestoreOnly;
 static _Thread_local CFTypeRef gSettingsSnapshot;
 static NSString *STIdentity(const char *key) {
     char value[128]={0}; size_t size=sizeof(value);
@@ -43,30 +43,43 @@ BOOL STPolicyTuningEnabled(void) {
     id value=object[@"tuning_enabled"];
     return STPathsStrictBoolean(value) && [value boolValue];
 }
-BOOL STPolicyRuntimeMutationAvailable(void){return NO;}
+BOOL STPolicyRuntimeMutationAvailable(void){return STPolicyTargetSupported(NULL);}
 BOOL STPolicyBeginMutation(BOOL dryRun,BOOL restoring,NSString **reason) {
-    if(!dryRun&&!STPolicyRuntimeMutationAvailable()) {
-        if(reason)*reason=@"real sysctl writes/restore are not released: native validation and cross-writer atomicity unresolved";
+    if(!dryRun) {
+        if(reason)*reason=@"legacy transactions remain inspection-only; use the bound runtime entry";
         return NO;
     }
     if(gScope){if(reason)*reason=@"nested mutation refused";return NO;}
     if(!STPolicyTargetSupported(reason))return NO;
-    if(!dryRun && geteuid()!=0){if(reason)*reason=@"root is required; no automatic elevation";return NO;}
-    if(!dryRun && !restoring && !STPolicyTuningEnabled()) {
-        if(reason)*reason=@"tuning_enabled is not an explicit plist Boolean true; inspection only";return NO;
-    }
-    if(!dryRun && !restoring) {
-        NSData *bytes=STPathsReadData(ST_SETTINGS_LEAF,NULL);
-        id object=bytes?[NSPropertyListSerialization propertyListWithData:bytes options:NSPropertyListImmutable format:NULL error:NULL]:nil;
-        id flag=[object isKindOfClass:NSDictionary.class]?object[@"tuning_enabled"]:nil;
-        if(!bytes||!STPathsStrictBoolean(flag)||![flag boolValue])return NO;
-        gSettingsSnapshot=CFRetain((__bridge CFDataRef)bytes);
-    }
-    gScope=YES;gDryRun=dryRun;gRestoring=restoring;gRollback=NO;return YES;
+    gScope=YES;gDryRun=YES;gRestoring=restoring;gRollback=NO;return YES;
 }
+BOOL STPolicyBeginRuntimeMutation(BOOL dryRun,BOOL restoring,NSDictionary *settings,NSString **reason) {
+    if(gScope){if(reason)*reason=@"nested mutation refused";return NO;}
+    if(!STPolicyRuntimeMutationAvailable()||!STPolicyTargetSupported(reason))return NO;
+    if(!dryRun&&geteuid()!=0){if(reason)*reason=@"root is required; no automatic elevation";return NO;}
+    NSError *failure=nil;NSData *bytes=nil;
+    id object=STPathsReadObjectSnapshot(ST_SETTINGS_LEAF,&bytes,&failure);
+    if((!object&&failure.code!=ENOENT)||(failure&&failure.code!=ENOENT)||(object&&![object isKindOfClass:NSDictionary.class])||
+       ![settings isKindOfClass:NSDictionary.class]||![settings isEqual:object?:@{}]) {
+        if(reason)*reason=@"planned settings changed or are unreadable; no scope granted";return NO;
+    }
+    if(!dryRun&&!restoring&&(!STPathsStrictBoolean(settings[@"tuning_enabled"])||![settings[@"tuning_enabled"] boolValue])) {
+        if(reason)*reason=@"explicit tuning opt-in required";return NO;
+    }
+    // Restoration is bound too: switching back ON withdraws an old OFF plan.
+    gSettingsAbsent=bytes==nil;
+    if(bytes)gSettingsSnapshot=CFRetain((__bridge CFDataRef)bytes);
+    gScope=YES;gDryRun=dryRun;gRestoring=restoring;gRollback=NO;gRuntimeScope=YES;
+    return YES;
+}
+BOOL STPolicyBeginRuntimeRestore(BOOL dryRun,NSDictionary *settings,NSString **reason) {
+    if(!STPolicyBeginRuntimeMutation(dryRun,YES,settings,reason))return NO;
+    gRestoreOnly=YES;return YES;
+}
+BOOL STPolicyRuntimeRestoreOnly(void){return gScope&&gRuntimeScope&&gRestoring&&gRestoreOnly;}
 void STPolicyEndMutation(void){
     if(gSettingsSnapshot){CFRelease(gSettingsSnapshot);gSettingsSnapshot=NULL;}
-    gScope=gDryRun=gRestoring=gRollback=NO;
+    gScope=gDryRun=gRestoring=gRollback=gRuntimeScope=gSettingsAbsent=gRestoreOnly=NO;
 }
 void STPolicySetRollback(BOOL rollback){gRollback=rollback;}
 BOOL STPolicyWriteAllowed(NSString **reason) {
@@ -77,13 +90,26 @@ BOOL STPolicyWriteAllowed(NSString **reason) {
     if(!gRestoring && !gRollback && !STPolicyTuningEnabled()) {
         if(reason)*reason=@"permission withdrawn; stop new writes";return NO;
     }
-    if(!gRestoring && !gRollback) {
-        NSData *now=STPathsReadData(ST_SETTINGS_LEAF,NULL);
-        if(!gSettingsSnapshot||!now||![now isEqualToData:(__bridge NSData *)gSettingsSnapshot]) {
-            if(reason)*reason=@"settings changed during transaction; stop and rollback";return NO;
-        }
+    if(gRuntimeScope) {
+        NSError *failure=nil;NSData *now=STPathsReadData(ST_SETTINGS_LEAF,&failure);
+        BOOL same=gSettingsAbsent?(!now&&failure.code==ENOENT):
+            (now&&gSettingsSnapshot&&[now isEqualToData:(__bridge NSData *)gSettingsSnapshot]);
+        if(gRollback||!same){if(reason)*reason=@"bound settings changed; stop new submissions including restoration";return NO;}
+    } else {
+        if(reason)*reason=@"legacy live mutations are not enabled";return NO;
     }
     return YES;
+}
+
+BOOL STPolicyCapacityIncreaseAllowed(uint32_t files) {
+    if(!gScope||!gRuntimeScope||gDryRun||gRestoring||gRestoreOnly||gRollback||
+       files<1||files>32||!STPolicyWriteAllowed(NULL))return NO;
+    id settings=STPathsReadObject(ST_SETTINGS_LEAF,NULL);
+    if(![settings isKindOfClass:NSDictionary.class])return NO;
+    id value=settings[@"capacity_mb"];
+    return [value isKindOfClass:NSNumber.class]&&CFGetTypeID((__bridge CFTypeRef)value)==CFNumberGetTypeID()&&
+        strchr("cCsSiIlLqQ",[value objCType][0])&&[value compare:@((uint64_t)files*128)]==NSOrderedSame&&
+        STPolicyWriteAllowed(NULL);
 }
 
 #pragma mark - one-shot budget claim

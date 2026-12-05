@@ -56,7 +56,7 @@ int STMutationBackupSave(void) {
     @try {
         if(!STPathsMigrate(&failure)){fprintf(stderr,"migration: %s\n",failure.localizedDescription.UTF8String);return EX_CANTCREAT;}
         NSDictionary *existing=STPathsReadObject(ST_BACKUP_LEAF,NULL);
-        if([existing[@"schema"] intValue]==3){fputs("mutation journal retained; use backup show/restore before replacing\n",stderr);return EX_TEMPFAIL;}
+        if([existing[@"schema"] intValue]==3||[existing[@"schema"] intValue]==5){fputs("mutation journal retained; snapshots cannot replace transaction/runtime evidence\n",stderr);return EX_TEMPFAIL;}
         NSString *error=nil;
         if(!STStoreObject(ST_BACKUP_LEAF,STBackupSnapshot(),&error)) {
             fprintf(stderr,"backup: %s\n",error.UTF8String);return EX_CANTCREAT;
@@ -164,7 +164,7 @@ int STMutationApply(NSDictionary<NSString *,NSNumber *> *targets,BOOL dryRun,BOO
         }
         if(!dryRun&&!restoring) {
             NSDictionary *prior=STPathsReadObject(ST_BACKUP_LEAF,NULL);
-            if([prior[@"schema"] intValue]==3) {
+            if([prior[@"schema"] intValue]==3||[prior[@"schema"] intValue]==5) {
                 fputs("one journal already exists; retain/review it rather than overwrite original values\n",stderr);return EX_TEMPFAIL;
             }
             NSDictionary *backup=@{@"schema":@3,@"device":STIdentitySnapshot(),@"boot":STBootIdentity(),@"takenAt":@([[NSDate date] timeIntervalSince1970]),@"operations":journal};

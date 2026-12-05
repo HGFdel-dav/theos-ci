@@ -3,6 +3,7 @@
 from pathlib import Path
 import argparse,json,os,re,shutil,subprocess,tempfile,sys,hashlib
 ROOT=Path(__file__).resolve().parents[1]
+PORTABLE_SUITE=('test_capacity_core.py','test_capacity_writer.py','test_capacity_integration.py','test_smooth_prefs.py','test_smooth_runtime.py','test_swap_scan.py','test_swap_identity.py','test_swap_identity_entry.py','test_band.py','test_runtime_contracts.py','test_service_runtime.py')
 def require(value,message):
     if not value:raise AssertionError(message)
 def source_gate(files):
@@ -10,12 +11,13 @@ def source_gate(files):
     batch=files['Sources/STMigrationBatchCore.h']
     scan=files['Sources/STMaintenanceScanCore.h'];maintenance=files['Sources/STMaintenance.m']
     main=files['Sources/main.m'];paths=files['Sources/STPaths.h'];policy=files['Sources/STPolicy.m'];mut=files['Sources/STMutations.m'];prefs=files['Sources/Prefs/STPrefs.m'];loc=files['Sources/STLocate.m'];kernel=files['Sources/STKernel.m']
+    runtime=files['Sources/STRuntime.m']
     tests=[
         ('no real-var writes outside resolver',all('/var/mobile/Library/Preferences' not in text for name,text in files.items() if name.startswith('Sources/') and name.endswith('.m'))),
         ('same storage implementation', '#define ST_PATHS_IMPLEMENTATION 1' in prefs and '#define ST_PATHS_IMPLEMENTATION 1' in files['Sources/STPaths.m']),
         ('plist leaves',all('dev.pear.swaptune.'+k+'.plist' in paths for k in ['settings','protect','status','backup'])),
         ('no NSUserDefaults fallback','NSUserDefaults' not in main+prefs+policy),
-        ('runtime sysctl gate closed','BOOL STPolicyRuntimeMutationAvailable(void){return NO;}' in policy and '!STPolicyRuntimeMutationAvailable()' in policy),
+        ('runtime sysctl target scoped','BOOL STPolicyRuntimeMutationAvailable(void){return STPolicyTargetSupported(NULL);}' in policy and '!STPolicyRuntimeMutationAvailable()' in policy),
         ('strict opt-in','STPathsStrictBoolean(value) && [value boolValue]' in policy),
         ('cancellation gate','!gRollback && STPolicyCanceled()' in policy),
         ('serial mutation and cleanup','STPathsMutationLock' in mut and '@finally' in mut and 'STPolicyEndMutation()' in mut),
@@ -23,14 +25,14 @@ def source_gate(files):
         ('boot-bound restore','STBootIdentity().count!=2' in mut and 'gRestoreProof' in mut),
         ('journal retained','one journal already exists; retain/review' in mut),
         ('ordinary read does not migrate','STPathsMigrate' not in main),
-        ('notification after readback','CFNotificationCenterPostNotification' in paths and 'notify_register_dispatch' in prefs and 'notify_register_check' in main),
+        ('notification after readback','CFNotificationCenterPostNotification' in paths and 'notify_register_dispatch' in prefs+runtime and 'STPathsRuntimeChangedNotification' in paths),
         ('cached root and current inode','dispatch_once(&stpOnce' in paths and 'STPathsCIdentity(s, stpAnchorInfo)' in paths),
         ('legacy consent discarded','converted' in paths and 'dictionaryWithObject:@NO forKey:@"tuning_enabled"' in paths),
         ('legacy cleanup blocked before commit','if(!source->current)' in paths and 'unlinkat(fd, source->sourceLeaf' not in paths),
         ('invalid input not treated as absent','已有配置损坏；禁止自动覆盖或迁移' in paths and '已有配置字段无效' in paths),
-        ('watch has no write/retry','inspection-only watch' in main and 'STApplyRun' not in main and 'STBandEnforceProtected' not in main),
-        ('no default aggressive targets','2147483647' not in main and 'STApplyTargets' not in main),
-        ('failed features reported','saved_only_unverified' in main and 'apply blocked before any write' in main),
+        ('watch follows explicit opt-in without raw retries','STPolicyTuningEnabled()' in runtime and 'STSmoothAttemptUnresolved' in runtime and 'STApplyRun' not in main and 'STBandEnforceProtected' not in main),
+        ('original parameter table is explicit and runtime-scoped','STSmoothDefaults' in files['Sources/STSmoothCore.h'] and 'STRunTargets(settings,errors,customKeys)' in runtime and 'STKnobRange(key,&low,&high,&why)' in runtime and 'STSmoothRetargetAllowed' in runtime),
+        ('failed features reported','@"features":features' in runtime and '@"customTargets":custom' in runtime and '@"performanceValidated":@NO' in runtime and 'failed?@"partial"' in runtime),
         ('raw writes refused','(void)address;(void)value;return NO;' in kernel and '(void)address;(void)value;' in loc),
         ('swap deletion removed','unlink(' not in files['Sources/STSwapFiles.m'] and 'NOT deletion candidates' in files['Sources/STSwapFiles.m']),
         ('no band95/environment override','SWAPTUNE_ALLOW_BAND' not in files['Sources/STBand.m'] and 'band 95' not in main+prefs),
@@ -65,13 +67,18 @@ def source_gate(files):
         ('mandatory scalar output remains required','long long *value,' in files['Sources/STProbe.h'] and 'ST_PROBE_EXPECT_INVALID_NONNULL' in (ROOT/'Tools/test_probe_contracts.m').read_text()),
         ('no reusable successful migration preflight','stpMigrated' not in paths+transaction),
         ('new late-input native regression connected','python3 Tools/test_paths_recheck.py --native' in (ROOT/'Tools/check_native.sh').read_text()),
-        ('budget action is separate from ordinary writes','STPolicyClaimBudgetRenewal' in policy and 'BOOL STPolicyRuntimeMutationAvailable(void){return NO;}' in policy),
+        ('budget action is separate from ordinary writes','STPolicyClaimBudgetRenewal' in policy and 'if(gScope)' in policy and 'STBudgetCommand(' not in runtime and 'STSmoothKnownKnob' in runtime),
         ('budget confirmation is command-specific','if(budgetConfirmed&&![command isEqual:@"budget"])return EX_USAGE;' in main),
         ('budget native checks connected','python3 Tools/test_budget.py --native' in (ROOT/'Tools/check_native.sh').read_text()),
         ('budget no kernel fallback','STBudgetCommand' in files['Sources/STProbe.m'] and 'STKernelWrite' not in files['Sources/STProbe.m']),
-
-
-
+        ('capacity exact single writer','result.submitted=true;' in kernel and kernel.count('result.result=write32(current.configAddress,files);')==1 and 'files<=expected->configRaw||files>32' in kernel),
+        ('capacity scope bound to saved option','gDryRun||gRestoring||gRestoreOnly||gRollback||' in policy and 'settings[@"capacity_mb"]' in policy and 'STPolicyCapacityIncreaseAllowed(files)' in kernel),
+        ('capacity durable intent before submit',files['Sources/STCapacityCore.h'].index('ops->persist(ops->context,&next)')<files['Sources/STCapacityCore.h'].index('ops->increase(ops->context,&last,requested)')),
+        ('capacity unknown never replayed','old.phase==STCapPending||old.phase==STCapUnknown' in files['Sources/STCapacityCore.h']),
+        ('capacity unresolved restoration reported','STCapRestoreDeferred' in files['Sources/STCapacityCore.h'] and '@"remainingCapacity":@(journal[@"capacity"]!=nil)' in runtime),
+        ('receipt freshness and generation binding','STRunReceiptFresh(time)' in runtime and 'snapshot[leaf]=@{ @"bytes":bytes?:NSNull.null,@"identity":identity };' in runtime),
+        ('capacity portable tests wired',all(n in PORTABLE_SUITE for n in ('test_capacity_core.py','test_capacity_writer.py'))),
+        ('capacity service extraction wired',all(n in (ROOT/'Tools/test_service_runtime.py').read_text() for n in ('STCapacity.m','test_capacity_runtime_cases.inc','check_delimiters(fixture'))),
     ]
     for label,ok in tests:require(ok,label)
     return len(tests)
@@ -101,6 +108,8 @@ def execute():
     count=source_gate(files);logs=[]
     logs.append(run([sys.executable,str(ROOT/'Tools/test_paths_input.py')]))
     logs.append(run([sys.executable,str(ROOT/'Tools/test_budget.py')]))
+    for name in PORTABLE_SUITE:
+        logs.append(run([sys.executable,str(ROOT/'Tools'/name)]))
     with tempfile.TemporaryDirectory(prefix='swaptune-portable-') as temp:
         temp=Path(temp)
         for opt in ['-O0','-O2']:

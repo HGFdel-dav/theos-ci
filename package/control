@@ -1,8 +1,8 @@
 Package: dev.pear.swaptune
-Name: SwapTune (Manual Budget Test)
-Version: 0.6.14
+Name: SwapTune (Smoothness Candidate)
+Version: 0.6.15
 Architecture: iphoneos-arm64e
-Description: iOS 15.5 RootHide arm64e manual-budget test candidate. Explicit CLI confirmation only; no automatic budget reset or install activation. Capacity, protection and cleanup remain disabled; device permission and effects unverified.
+Description: Local iOS15.5 RootHide candidate. Bound freezer requests and recorded inactive protection; incomplete service wiring, capacity and device validation. Not a functional release; no automatic budget reset or install activation.
 Author: Wei
 Maintainer: Wei
 Section: Utilities

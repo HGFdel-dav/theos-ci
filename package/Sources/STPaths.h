@@ -137,7 +137,7 @@ fail:
 }
 
 static inline int STPathsCLockNamedAt(int dir,uid_t mobile,gid_t group,const char *leaf) {
-    if(strcmp(leaf,".dev.pear.swaptune.paths.lock")&&strcmp(leaf,".dev.pear.swaptune.mutation.lock")){errno=EINVAL;return -1;}
+    if(strcmp(leaf,".dev.pear.swaptune.paths.lock")&&strcmp(leaf,".dev.pear.swaptune.mutation.lock")&&strcmp(leaf,".dev.pear.swaptune.daemon.lock")){errno=EINVAL;return -1;}
     int fd = openat(dir, leaf, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     bool created = fd >= 0;
     if (fd < 0 && errno == EEXIST)
@@ -153,7 +153,7 @@ static inline int STPathsCLockNamedAt(int dir,uid_t mobile,gid_t group,const cha
         int e = errno; close(fd); errno = e; return -1;
     }
     if (s.st_uid != mobile && geteuid() != 0) { close(fd); errno = EACCES; return -1; }
-    if (fchmod(fd, 0600) || flock(fd, LOCK_EX | LOCK_NB)) {
+    if (((s.st_mode & 07777) != 0600 && fchmod(fd, 0600)) || flock(fd, LOCK_EX | LOCK_NB)) {
         int e = errno; close(fd); errno = e; return -1;
     }
     return fd;
@@ -295,6 +295,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSString *const STPathsErrorDomain;
 FOUNDATION_EXPORT NSString *const STPathsSettingsChangedNotification;
+FOUNDATION_EXPORT NSString *const STPathsRuntimeChangedNotification;
 // Nullable getters never create directories, migrate, or repeatedly rediscover.
 FOUNDATION_EXPORT NSString * _Nullable STPathsBootstrapRoot(void);
 FOUNDATION_EXPORT NSString * _Nullable STPathsPreferencesDirectory(void);
@@ -302,6 +303,7 @@ FOUNDATION_EXPORT NSString * _Nullable STPathsPreference(NSString *leaf);
 FOUNDATION_EXPORT NSError * _Nullable STPathsResolutionError(void);
 FOUNDATION_EXPORT BOOL STPathsEnsureWritable(NSError * _Nullable * _Nullable error);
 FOUNDATION_EXPORT int STPathsMutationLock(NSError * _Nullable * _Nullable error);
+FOUNDATION_EXPORT int STPathsDaemonLock(NSError * _Nullable * _Nullable error);
 /// Explicit read-only inventory; never implies a completed migration.
 FOUNDATION_EXPORT NSDictionary *STPathsMigrationInventory(NSError * _Nullable * _Nullable error);
 FOUNDATION_EXPORT BOOL STPathsMigrate(NSError * _Nullable * _Nullable error);
@@ -316,6 +318,9 @@ FOUNDATION_EXPORT NSData * _Nullable STPathsReadData(NSString *leaf,
                                                    NSError * _Nullable * _Nullable error);
 FOUNDATION_EXPORT id _Nullable STPathsReadObject(NSString *leaf,
                                              NSError * _Nullable * _Nullable error);
+/// Parsed value and validated bytes from the SAME read, for bound authorization.
+FOUNDATION_EXPORT id _Nullable STPathsReadObjectSnapshot(NSString *leaf,
+    NSData * _Nullable * _Nullable snapshot, NSError * _Nullable * _Nullable error);
 FOUNDATION_EXPORT BOOL STPathsStrictBoolean(id _Nullable value);
 FOUNDATION_EXPORT NSString * _Nullable STPathsMigrationWarning(void);
 // Explicit user-write entry: migrate, read/merge/write under ONE interprocess
@@ -327,6 +332,7 @@ FOUNDATION_EXPORT BOOL STPathsUpdateObject(NSString *leaf,
 #ifdef ST_PATHS_IMPLEMENTATION
 NSString *const STPathsErrorDomain = @"dev.pear.swaptune.paths";
 NSString *const STPathsSettingsChangedNotification = @"dev.pear.swaptune.settings-changed";
+NSString *const STPathsRuntimeChangedNotification = @"dev.pear.swaptune.runtime-changed";
 static NSString *stpRoot, *stpDirectory, *stpAnchor;
 static NSError *stpResolutionError;
 static struct stat stpAnchorInfo;
@@ -638,6 +644,12 @@ int STPathsMutationLock(NSError **error) {
     if(lock<0)STPathsIOError(error,@"另一调参操作仍在执行");
     close(dir);return lock;
 }
+int STPathsDaemonLock(NSError **error) {
+    int dir=STPathsOpenDirectory(YES,error);if(dir<0)return -1;
+    int lock=STPathsCLockNamedAt(dir,stpMobile,stpGroup,".dev.pear.swaptune.daemon.lock");
+    if(lock<0)STPathsIOError(error,@"已有守护进程或守护锁不可用");
+    close(dir);return lock;
+}
 static int STPathsBeginWrite(int *lock, NSError **error) {
     int dir = STPathsOpenDirectory(YES, error);
     if (dir < 0) return -1;
@@ -704,9 +716,15 @@ NSData * _Nullable STPathsReadData(NSString *leaf, NSError **error) {
     NSData *data = STPathsReadAt(dir, leaf, NULL, error);
     close(dir); return data;
 }
+id _Nullable STPathsReadObjectSnapshot(NSString *leaf, NSData * _Nullable * _Nullable snapshot, NSError * _Nullable * _Nullable error) {
+    if(snapshot)*snapshot=nil;
+    NSData *data=STPathsReadData(leaf,error);
+    id value=data?STPathsDecode(data,leaf,error):nil;
+    if(value&&snapshot)*snapshot=data;
+    return value;
+}
 id _Nullable STPathsReadObject(NSString *leaf, NSError **error) {
-    NSData *data = STPathsReadData(leaf, error);
-    return data ? STPathsDecode(data, leaf, error) : nil;
+    return STPathsReadObjectSnapshot(leaf,NULL,error);
 }
 static BOOL STPathsWriteAt(int dir, NSData *data, NSString *leaf, NSError **error) {
     if (!STPathsDecode(data, leaf, error)) return NO;
@@ -731,11 +749,16 @@ BOOL STPathsWriteDataAtomic(NSData *data, NSString *leaf, NSError **error) {
            [next[@"state"] isEqual:@"restored_and_readback"];
         if(!ok)STPathsFail(error,EBUSY,@"未关闭的事务记录必须保留，不允许覆盖");
     }
+    if(ok&&[leaf isEqual:ST_BACKUP_LEAF]&&[previous[@"schema"] intValue]==5) {
+        id next=STPathsDecode(data,leaf,error);
+        ok=[previous[@"kind"] isEqual:@"smooth_runtime"]&&[next[@"schema"] isEqual:@5]&&[next[@"kind"] isEqual:@"smooth_runtime"];
+        if(!ok)STPathsFail(error,EBUSY,@"运行防重记录不得被旧快照或旧事务覆盖");
+    }
     if(ok)ok=STPathsWriteAt(dir,data,leaf,error);
     STPathsEndWrite(dir, lock);
     if(ok && [leaf isEqual:ST_STATUS_LEAF])
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-            (__bridge CFStringRef)STPathsSettingsChangedNotification,NULL,NULL,YES);
+            (__bridge CFStringRef)STPathsRuntimeChangedNotification,NULL,NULL,YES);
     return ok;
 }
 

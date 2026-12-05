@@ -22,19 +22,20 @@ extern int memorystatus_control(uint32_t command, int32_t pid, uint32_t flags,
 #import "STPaths.h"
 #import "STPolicy.h"
 #import "STSafetyCore.h"
+#import "STBandCore.h"
+#include <sys/sysctl.h>
+extern int proc_pidinfo(int pid,int flavor,uint64_t arg,void *buffer,int buffersize);
 
 BOOL STBandSupported(void) {
-    // Public adjacent XNU confirms commands 1/2, not a reversible priority
-    // mutation on this patched kernel. Effective priority != requested priority.
-    // No environment override and no band95 on iOS15.5.
-    return NO;
+    // Scope support, not proof of entitlement/MAC/sandbox permission.
+    return STPolicyTargetSupported(NULL);
 }
 int STBandSet(pid_t pid,uint32_t band) {
     (void)pid;(void)band;return ENOTSUP;
 }
 int STBandQuery(pid_t pid,STPriorityEntry *entry) {
     if(pid<=0||!entry||!STPolicyTargetSupported(NULL))return EINVAL;
-    STPriorityEntry value={0};
+    STPriorityEntry value={0};errno=0;
     int bytes=memorystatus_control(1,pid,0,&value,sizeof(value));
     if(bytes!=(int)sizeof(value)||value.pid!=pid||value.priority<0||value.priority>ST_PRIORITY_MAX)
         return bytes<0?(errno?:EIO):EPROTO;
@@ -131,5 +132,287 @@ BOOL STBandRemoveProtected(NSString *bundleIdentifier, NSString **error) {
 int STBandEnforceProtected(uint32_t band,int *failed) {
     (void)band;
     if(failed)*failed=(int)STBandProtectedIdentifiers().count;
-    return 0; // Explicitly unavailable, never a successful protected pass.
+    return 0; // Legacy raw-band entry has no journal and remains unavailable.
+}
+
+#pragma mark - bounded elevated-inactive reconciliation
+static NSString *STBandBoot(void) {
+    struct timeval t={0};size_t n=sizeof(t);
+    if(sysctlbyname("kern.boottime",&t,&n,NULL,0)||n!=sizeof(t)||t.tv_sec<=0||t.tv_usec<0||t.tv_usec>=1000000)return nil;
+    return [NSString stringWithFormat:@"%lld:%d",(long long)t.tv_sec,(int)t.tv_usec];
+}
+static int STBandBSD(pid_t pid,STMProcBSDInfo *v) {
+    memset(v,0,sizeof(*v));errno=0;
+    int n=proc_pidinfo(pid,STM_PID_BSD_INFO,0,v,sizeof(*v));
+    if(n!=(int)sizeof(*v))return errno?:EPROTO;
+    return v->pid==(uint32_t)pid&&v->startSeconds>0&&v->startMicros<1000000?0:EPROTO;
+}
+static int STBandPath(pid_t pid,NSString **out) {
+    char path[STM_MAX_PID_PATH]={0};errno=0;int n=proc_pidpath(pid,path,sizeof(path));
+    if(n<=0)return errno?:EIO;
+    if(n>=(int)sizeof(path)||path[0]!='/'||path[n]!=0||strlen(path)!=(size_t)n)return EPROTO;
+    *out=[NSString stringWithUTF8String:path];return *out?0:EPROTO;
+}
+static BOOL STBandMainPath(NSString *path) {
+    if(![path isEqualToString:path.stringByStandardizingPath])return NO;
+    NSString *prefix=[path hasPrefix:@"/private/var/"]?@"/private/var/containers/Bundle/Application/":@"/var/containers/Bundle/Application/";
+    if(![path hasPrefix:prefix])return NO;
+    NSArray *parts=[[path substringFromIndex:prefix.length] componentsSeparatedByString:@"/"];
+    if(parts.count!=3||![[NSUUID alloc] initWithUUIDString:parts[0]])return NO;
+    if(![[parts[1] pathExtension] isEqualToString:@"app"]||![parts[2] length])return NO;
+    for(NSString *part in path.pathComponents)if([[part pathExtension].lowercaseString isEqualToString:@"appex"])return NO;
+    return YES;
+}
+static NSDictionary *STBandInfo(NSString *path) {
+    return [NSDictionary dictionaryWithContentsOfFile:[path.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Info.plist"]];
+}
+static BOOL STBandMainInfo(NSString *path,NSDictionary *info) {
+    NSString *bundle=info[@"CFBundleIdentifier"];
+    return STBandMainPath(path)&&[bundle isKindOfClass:NSString.class]&&bundle.length&&
+        ![bundle hasPrefix:@"com.apple."]&&[info[@"CFBundlePackageType"] isEqual:@"APPL"]&&
+        [info[@"CFBundleExecutable"] isEqual:path.lastPathComponent]&&!info[@"NSExtension"];
+}
+static STMProcBSDInfo STBandBirth(NSDictionary *d) {
+    STMProcBSDInfo b={0};b.pid=[d[@"pid"] unsignedIntValue];b.startSeconds=[d[@"birthSec"] unsignedLongLongValue];b.startMicros=[d[@"birthUSec"] unsignedLongLongValue];return b;
+}
+static BOOL STBandSame(NSDictionary *a,NSDictionary *b) {
+    return a&&b&&STMProcessIdentity(STBandBirth(a),STBandBirth(b))&&
+        [a[@"executable"] isEqual:b[@"executable"]]&&[a[@"bundleIdentifier"] isEqual:b[@"bundleIdentifier"]]&&[a[@"boot"] isEqual:b[@"boot"]];
+}
+// Only BSD identity, executable/Info.plist and one PID's priority; no task ports
+// or VM-region walk. ESRCH means BSD confirmed exit, not a missing jetsam entry.
+static int STBandRead(pid_t pid,NSString *boot,NSDictionary **out) {
+    *out=nil;STMProcBSDInfo a={0},b={0};int error=STBandBSD(pid,&a);if(error)return error;
+    NSString *path=nil,*again=nil;error=STBandPath(pid,&path);if(error)return error==ESRCH?EAGAIN:error;
+    NSDictionary *info=STBandInfo(path);NSString *bundle=info[@"CFBundleIdentifier"];
+    if(![bundle isKindOfClass:NSString.class]||!bundle.length)return EPROTO;
+    STPriorityEntry entry={0};int query=STBandQuery(pid,&entry);
+    error=STBandBSD(pid,&b);if(error)return error;
+    if(!STMProcessIdentity(a,b))return ESTALE;
+    error=STBandPath(pid,&again);if(error)return error==ESRCH?EAGAIN:error;
+    NSDictionary *infoAgain=STBandInfo(again);
+    if(![path isEqual:again]||![bundle isEqual:infoAgain[@"CFBundleIdentifier"]])return ESTALE;
+    BOOL third=STBandMainPath(path)&&![bundle hasPrefix:@"com.apple."]&&a.uid==501&&a.ruid==501&&b.uid==501&&b.ruid==501&&
+        (b.flags&STB_APPLICATION)&&!(b.flags&(STB_APPLEDAEMON|STB_INEXIT));
+    *out=@{@"pid":@(pid),@"birthSec":@(b.startSeconds),@"birthUSec":@(b.startMicros),
+        @"executable":path,@"bundleIdentifier":bundle,@"boot":boot,@"thirdParty":@(third),
+        @"mainApp":@(STBandMainInfo(path,info)&&STBandMainInfo(again,infoAgain)),
+        @"priority":@(query?-1:entry.priority),@"publicState":@(query?0:entry.state)};
+    return query==ESRCH?EAGAIN:query;
+}
+static STBPhase STBandPhase(NSString *phase) {
+    NSArray *names=@[@"new",@"active",@"pending-enable",@"uncertain-enable",@"enable-failed",@"not-submitted",@"pending-disable",@"uncertain-disable",@"disable-failed"];
+    NSUInteger i=[names indexOfObject:phase];return i==NSNotFound?STBNew:(STBPhase)i;
+}
+static NSString *STBandPhaseName(STBPhase phase) {
+    return @[@"new",@"active",@"pending-enable",@"uncertain-enable",@"enable-failed",@"not-submitted",@"pending-disable",@"uncertain-disable",@"disable-failed"][(NSUInteger)phase];
+}
+static NSDictionary *STBandRecord(NSDictionary *identity,STBPhase phase,int error) {
+    return @{@"schema":@1,@"origin":@"stband-v1",@"pid":identity[@"pid"],@"birthSec":identity[@"birthSec"],
+        @"birthUSec":identity[@"birthUSec"],@"executable":identity[@"executable"],@"bundleIdentifier":identity[@"bundleIdentifier"],
+        @"boot":identity[@"boot"],@"phase":STBandPhaseName(phase),@"lastErrno":@(error),@"ownershipNotExclusive":@YES};
+}
+static BOOL STBandInteger(id n) {
+    return [n isKindOfClass:NSNumber.class]&&CFGetTypeID((__bridge CFTypeRef)n)==CFNumberGetTypeID()&&strchr("cCsSiIlLqQ",[n objCType][0]);
+}
+static NSDictionary *STBandValidRecord(id d) {
+    if(![d isKindOfClass:NSDictionary.class]||![d[@"origin"] isEqual:@"stband-v1"]||![d[@"schema"] isEqual:@1])return nil;
+    for(NSString *key in @[@"pid",@"birthSec",@"birthUSec",@"lastErrno"])if(!STBandInteger(d[key]))return nil;
+    if([d[@"pid"] longLongValue]<=0||[d[@"pid"] unsignedLongLongValue]>INT_MAX||[d[@"birthSec"] longLongValue]<=0||
+        [d[@"birthUSec"] unsignedLongLongValue]>=1000000||[d[@"lastErrno"] longLongValue]<0||[d[@"lastErrno"] longLongValue]>INT_MAX)return nil;
+    for(NSString *key in @[@"executable",@"bundleIdentifier",@"boot",@"phase"])if(![d[key] isKindOfClass:NSString.class]||![d[key] length]||[d[key] length]>4095)return nil;
+    if(!STBandMainPath(d[@"executable"])||[d[@"bundleIdentifier"] hasPrefix:@"com.apple."]||STBandPhase(d[@"phase"])==STBNew)return nil;
+    return STBandRecord(d,STBandPhase(d[@"phase"]),[d[@"lastErrno"] intValue]);
+}
+BOOL STBandValidateRecords(id records) {
+    if(![records isKindOfClass:NSArray.class]||[records count]>STB_MAX_RECORDS)return NO;
+    NSMutableSet *seen=[NSMutableSet set];
+    for(id item in records) {
+        NSDictionary *row=STBandValidRecord(item);
+        if(!row||[seen containsObject:row[@"pid"]])return NO;
+        [seen addObject:row[@"pid"]];
+    }
+    return YES;
+}
+static STBInput STBandInput(NSDictionary *record,NSDictionary *snapshot,int error,BOOL selected,BOOL enabled,BOOL capacity) {
+    STBInput v={0};v.exists=snapshot!=nil;v.sameIdentity=error!=ESTALE&&(!record||!snapshot||STBandSame(record,snapshot));
+    v.thirdParty=[snapshot[@"thirdParty"] boolValue];v.mainApp=[snapshot[@"mainApp"] boolValue];
+    v.target=STBandSupported();v.root=geteuid()==0;v.canceled=STPolicyCanceled();v.master=STPolicyTuningEnabled();
+    v.enabled=enabled;v.selected=selected;v.capacity=capacity;v.queryError=error;v.priority=[snapshot[@"priority"] intValue];
+    v.state=[snapshot[@"publicState"] unsignedIntValue];v.phase=record?STBandPhase(record[@"phase"]):STBNew;return v;
+}
+static void STBandNote(NSMutableDictionary *r,pid_t pid,NSString *reason,int error,BOOL failed,BOOL deferred) {
+    [r[@"events"] addObject:@{@"pid":@(pid),@"reason":reason,@"errno":@(error)}];
+    if(failed)r[@"failed"]=@([r[@"failed"] unsignedIntValue]+1);
+    if(deferred)r[@"deferred"]=@([r[@"deferred"] unsignedIntValue]+1);
+    if((failed||deferred)&&[r[@"reason"] isEqual:@"reconciled"])r[@"reason"]=reason;
+}
+static BOOL STBandSave(NSMutableArray *records,NSArray *next,STBandPersist persist,NSMutableDictionary *result) {
+    BOOL saved=NO;@try{saved=persist&&persist([next copy]);}@catch(NSException *exception){(void)exception;saved=NO;}
+    if(!saved){result[@"state"]=@"journal-failed";result[@"reason"]=@"journal-save-failed";result[@"failed"]=@([result[@"failed"] intValue]+1);return NO;}
+    [records setArray:next];return YES;
+}
+static int STBandGate(BOOL enable,NSString *bundle) {
+    if(geteuid()!=0)return EPERM;
+    if(!STBandSupported())return ENOTSUP;
+    if(STPolicyCanceled())return ECANCELED;
+    if(enable&&STPolicyRuntimeRestoreOnly())return EPERM;
+    if(enable&&(!STPolicyTuningEnabled()||![STBandProtectedIdentifiers() containsObject:bundle]))return ECANCELED;
+    if(!enable&&!STPolicyRuntimeRestoreOnly()&&!STBClearStillRequested(STPolicyTuningEnabled(),[STBandProtectedIdentifiers() containsObject:bundle]))return ECANCELED;
+    return STPolicyWriteAllowed(NULL)?0:EPERM;
+}
+static int STBandCheck(void *context,bool enable) {
+    NSMutableDictionary *c=(__bridge NSMutableDictionary *)context;
+    NSDictionary *expected=c[@"identity"],*snapshot=nil;int e=STBandGate(enable,expected[@"bundleIdentifier"]);if(e)return e;
+    e=STBandRead([expected[@"pid"] intValue],c[@"boot"],&snapshot);if(e)return e;
+    if(!STBandSame(expected,snapshot))return ESTALE;
+    STBInput input=STBandInput(enable?nil:expected,snapshot,0,YES,YES,YES);
+    if(!enable){input.enabled=NO;input.phase=STBActive;}
+    STBDecision decision=STBDecide(input);
+    if(decision.action!=(enable?STBApply:STBClear))return EBUSY;
+    // Persist may execute arbitrary journal IO; this check runs a second time
+    // after it. Permission/master/list are checked again AFTER identity reads.
+    return STBandGate(enable,expected[@"bundleIdentifier"]);
+}
+static bool STBandIntent(void *context,bool enable) {
+    NSMutableDictionary *c=(__bridge NSMutableDictionary *)context;NSMutableArray *records=c[@"records"];
+    NSMutableArray *next=[records mutableCopy];NSDictionary *pending=STBandRecord(c[@"identity"],enable?STBPendingEnable:STBPendingDisable,0);
+    NSUInteger index=[c[@"index"] unsignedIntegerValue];if(index==NSNotFound)[next addObject:pending];else next[index]=pending;
+    return STBandSave(records,next,(STBandPersist)c[@"persist"],c[@"result"]);
+}
+static int STBandSubmit(void *context,uint32_t command,uint32_t flags) {
+    NSMutableDictionary *c=(__bridge NSMutableDictionary *)context;errno=0;
+    int rc=memorystatus_control(command,[c[@"identity"][@"pid"] intValue],flags,NULL,0);
+    c[@"nativeAccepted"]=@(rc==0);
+    return rc==0?0:(rc<0?(errno?:EIO):EPROTO);
+}
+static int STBandObserve(void *context) {
+    NSMutableDictionary *c=(__bridge NSMutableDictionary *)context;NSDictionary *after=nil;
+    int e=STBandRead([c[@"identity"][@"pid"] intValue],c[@"boot"],&after);if(e)return e;
+    if(!STBandSame(c[@"identity"],after))return ESTALE;
+    c[@"after"]=after;
+    if(![after[@"thirdParty"] boolValue]||![after[@"mainApp"] boolValue]||([after[@"publicState"] unsignedIntValue]&(STB_FROZEN|STB_TRACKED)))return EBUSY;
+    if([after[@"publicState"] unsignedIntValue]&~STB_PUBLIC_STATES)return EPROTO;
+    if([c[@"nativeAccepted"] boolValue]&&[c[@"enable"] boolValue]&&[after[@"priority"] intValue]<ST_PROTECT_PRIORITY)return EAGAIN;
+    return 0; // Observable consistency, NEVER evidence of exclusive ownership.
+}
+static BOOL STBandOperate(NSMutableArray *records,NSUInteger index,NSDictionary *identity,BOOL enable,
+    NSString *boot,STBandPersist persist,NSMutableDictionary *result) {
+    NSDictionary *original=index==NSNotFound?nil:records[index];
+    NSMutableDictionary *context=[@{@"identity":identity,@"index":@(index),@"records":records,
+        @"persist":[persist copy],@"boot":boot,@"result":result,@"enable":@(enable)} mutableCopy];
+    STBCallbacks q={STBandCheck,STBandIntent,STBandSubmit,STBandObserve,(__bridge void *)context};
+    STBRunResult run=STBRun(&q,enable,false);
+    if(run.attempted)result[@"attempted"]=@([result[@"attempted"] intValue]+1);
+    if(run.accepted)result[@"changed"]=@([result[@"changed"] intValue]+1);
+    int error=STBReceiptError(run);
+    NSString *reason=error?@(STBErrorName(error)):(enable?@"enable-accepted-observed":@"clear-accepted-non-immediate");
+    STBandNote(result,[identity[@"pid"] intValue],reason,error,error&&error!=ESRCH,error!=0&&error!=ESRCH);
+    if(!run.intentSaved)return ![result[@"state"] isEqual:@"journal-failed"];
+    NSUInteger slot=index==NSNotFound?records.count-1:index;
+    NSMutableArray *next=[records mutableCopy];
+    if(run.observationError==ESRCH||(run.accepted&&!run.observationError&&!enable)) {
+        [next removeObjectAtIndex:slot];
+    } else if(!run.attempted) {
+        next[slot]=original?:STBandRecord(identity,STBNotSubmitted,error);
+    } else {
+        STBPhase phase=enable?STBUncertainEnable:STBUncertainDisable;
+        if(!run.error&&!run.observationError)phase=STBActive;
+        else if(run.error==EPERM||run.error==EACCES||run.error==EINVAL||run.error==ENOTSUP)phase=enable?STBEnableFailed:STBDisableFailed;
+        next[slot]=STBandRecord(identity,phase,error);
+    }
+    // A failed receipt write retains the DURABLE pending intent, not a claim
+    // that a successful syscall was rolled back or that it can be retried.
+    return STBandSave(records,next,persist,result);
+}
+NSDictionary *STBandReconcile(NSArray<NSString *> *selected,NSArray<NSDictionary *> *previousRecords,
+    BOOL enabled,BOOL dryRun,STBandPersist persist) {
+    NSMutableDictionary *r=[@{@"state":@"ok",@"reason":@"reconciled",@"records":@[],@"events":[NSMutableArray array],
+        @"attempted":@0,@"changed":@0,@"failed":@0,@"deferred":@0,@"ownershipNotExclusive":@YES,
+        @"permissionVerified":@NO,@"journalUnchanged":@YES,@"maxProtected":@(STB_MAX_PROTECTED)} mutableCopy];
+    NSMutableArray *records=[NSMutableArray array];NSMutableSet *seen=[NSMutableSet set];
+    // Malformed journals are never repaired by dropping unknown rows and then
+    // enabling new targets. Parent must keep the original journal on error.
+    if(![selected isKindOfClass:NSArray.class]||selected.count>STB_MAX_SELECTED||
+       ![previousRecords isKindOfClass:NSArray.class]||previousRecords.count>STB_MAX_RECORDS) {
+        r[@"state"]=@"invalid-input";r[@"reason"]=@"invalid-list-or-journal";r[@"failed"]=@1;return r;
+    }
+    for(id item in previousRecords) {
+        NSDictionary *record=STBandValidRecord(item);
+        if(!record||[seen containsObject:record[@"pid"]]){r[@"state"]=@"invalid-input";r[@"reason"]=@"invalid-or-duplicate-record";r[@"failed"]=@1;return r;}
+        [records addObject:record];[seen addObject:record[@"pid"]];
+    }
+    r[@"records"]=records;
+    NSMutableSet *chosen=[NSMutableSet set];
+    for(id item in selected) {
+        if(![item isKindOfClass:NSString.class]||![STBandCleanIdentifier(item) isEqual:item]) {
+            r[@"state"]=@"invalid-input";r[@"reason"]=@"invalid-selection";r[@"failed"]=@1;return r;
+        }
+        [chosen addObject:item];
+    }
+    if(!STBandSupported()||geteuid()!=0){r[@"state"]=@"unavailable";r[@"reason"]=STBandSupported()?@"root-required":@"target-unsupported";r[@"failed"]=@1;return r;}
+    if(!dryRun&&!persist){r[@"state"]=@"unavailable";r[@"reason"]=@"persist-required";r[@"failed"]=@1;return r;}
+    NSString *boot=STBandBoot();if(!boot){r[@"state"]=@"unavailable";r[@"reason"]=@"boot-identity-unreadable";r[@"failed"]=@1;return r;}
+    BOOL running=YES;
+    // Existing records first: clear requested targets before admitting any new
+    // protection. An old PID remains in seen even if its exit record is removed.
+    for(NSDictionary *record in [records copy]) {
+        if(STPolicyCanceled()){STBandNote(r,0,@"canceled",ECANCELED,NO,YES);running=NO;break;}
+        NSUInteger index=[records indexOfObject:record];pid_t pid=[record[@"pid"] intValue];
+        if(![record[@"boot"] isEqual:boot]){STBandNote(r,pid,@"boot-identity-conflict",ESTALE,NO,YES);continue;}
+        NSDictionary *snapshot=nil;int error=STBandRead(pid,boot,&snapshot);
+        STBInput input=STBandInput(record,snapshot,error,[chosen containsObject:record[@"bundleIdentifier"]],enabled,YES);
+        STBDecision d=STBDecide(input);
+        if(d.action==STBForget) {
+            STBandNote(r,pid,dryRun?@"would-forget-exited":@"exited",0,NO,NO);
+            if(!dryRun){NSMutableArray *next=[records mutableCopy];[next removeObjectAtIndex:index];if(!STBandSave(records,next,persist,r)){running=NO;break;}}
+        } else if(d.action==STBClear) {
+            if([r[@"attempted"] unsignedIntValue]>=STB_MAX_MUTATIONS){STBandNote(r,pid,@"mutation-budget",0,NO,YES);continue;}
+            if(dryRun)STBandNote(r,pid,@"would-clear-non-immediate",0,NO,NO);
+            else if(!STBandOperate(records,index,record,NO,boot,persist,r)){running=NO;break;}
+        } else {
+            BOOL problem=d.action==STBDefer||d.reason==STBSystem||d.reason==STBExtension;
+            STBandNote(r,pid,error?@(STBErrorName(error)):@(STBReasonName(d.reason)),error,error&&error!=ESTALE,problem);
+        }
+    }
+    // Reuse the original fixed-size proc_listallpids/path/Info.plist approach,
+    // but never repeatedly write a band or inspect tasks/VM regions.
+    if(running&&enabled&&chosen.count&&STPolicyTuningEnabled()&&!STPolicyCanceled()) {
+        pid_t *pids=calloc(STB_MAX_PIDS,sizeof(*pids));errno=0;
+        int count=pids?proc_listallpids(pids,STB_MAX_PIDS*(int)sizeof(*pids)):-1;
+        if(count<=0||count>=STB_MAX_PIDS)STBandNote(r,0,@"process-list-failed-or-truncated",pids?(errno?:EOVERFLOW):ENOMEM,YES,NO);
+        else {
+            qsort(pids,(size_t)count,sizeof(*pids),STMComparePID);
+            NSUInteger plistReads=0,inspected=0;
+            for(int i=0;i<count;i++) {
+                if(STPolicyCanceled()){STBandNote(r,0,@"canceled",ECANCELED,NO,YES);break;}
+                pid_t pid=pids[i];if(pid<=0||pid==getpid()||[seen containsObject:@(pid)])continue;
+                [seen addObject:@(pid)];NSString *path=nil;int e=STBandPath(pid,&path);
+                if(e||!STBandMainPath(path))continue;
+                if(++plistReads>128){STBandNote(r,0,@"plist-read-budget",0,NO,YES);break;}
+                NSDictionary *info=STBandInfo(path);NSString *bundle=info[@"CFBundleIdentifier"];
+                if(![bundle isKindOfClass:NSString.class]||![chosen containsObject:bundle])continue;
+                if(!STBandMainInfo(path,info)){STBandNote(r,pid,@"not-third-party-main-app",0,NO,NO);continue;}
+                if(++inspected>STB_MAX_RECORDS){STBandNote(r,0,@"identity-read-budget",0,NO,YES);break;}
+                NSDictionary *snapshot=nil;e=STBandRead(pid,boot,&snapshot);
+                // Bind selection discovery to the independently re-read bundle.
+                if(snapshot&&(![snapshot[@"executable"] isEqual:path]||![snapshot[@"bundleIdentifier"] isEqual:bundle]))e=ESTALE;
+                BOOL capacity=records.count<STB_MAX_PROTECTED&&[r[@"attempted"] unsignedIntValue]<STB_MAX_MUTATIONS;
+                STBDecision d=STBDecide(STBandInput(nil,snapshot,e,YES,enabled,capacity));
+                if(d.action==STBApply) {
+                    if(dryRun)STBandNote(r,pid,@"would-enable-inactive",0,NO,NO);
+                    else if(!STBandOperate(records,NSNotFound,snapshot,YES,boot,persist,r))break;
+                } else STBandNote(r,pid,e?@(STBErrorName(e)):@(STBReasonName(d.reason)),e,e&&e!=ESRCH&&e!=ESTALE,d.action==STBDefer);
+            }
+        }
+        free(pids);
+    }
+    r[@"records"]=[records copy];r[@"events"]=[r[@"events"] copy];
+    r[@"journalUnchanged"]=@([records isEqual:previousRecords]);
+    if([r[@"state"] isEqual:@"ok"]) {
+        if([r[@"failed"] intValue])r[@"state"]=@"failed-or-partial";
+        else if([r[@"deferred"] intValue])r[@"state"]=@"deferred";
+        else if(dryRun)r[@"state"]=@"dry-run";
+    }
+    return [r copy];
 }

@@ -158,10 +158,10 @@ class PackagingTests(unittest.TestCase):
         self.bad(p.write_stage, self.stage, self.project)
         self.assertEqual(list(outside.iterdir()), [])
 
-    def test_all_launchd_autostart_triggers_rejected(self):
+    def test_unapproved_daemon_changes_rejected(self):
         d = p.daemon(p.render((self.project / ("Packaging/" + p.LABEL + ".plist.in")).read_bytes()))
-        variants = ({"KeepAlive": True}, {"KeepAlive": {"SuccessfulExit": False}},
-                    {"RunAtLoad": True}, {"Disabled": False}, {"StartInterval": 60},
+        variants = ({"KeepAlive": False}, {"KeepAlive": {"SuccessfulExit": False}},
+                    {"RunAtLoad": False}, {"Disabled": True}, {"UserName": "mobile"}, {"StartInterval": 60},
                     {"WatchPaths": ["/tmp"]}, {"Sockets": {}},
                     {"StandardOutPath": "/rootfs/var/log/swaptune.log"},
                     {"ProgramArguments": ["/var/jb/usr/bin/swaptune", "watch"]},
@@ -177,30 +177,11 @@ class PackagingTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.bad(p.maintainer, data + command.encode() + b"\n", "postinst")
 
-    def test_generated_maintainers_only_stop_via_stub(self):
-        # Only our generated copies run, with PATH containing a fixture stub.
-        # Original maintainer scripts and native launchctl are NEVER executed.
-        p.write_stage(self.stage, self.project)
-        stubdir = self.root / "stub-bin"
-        stubdir.mkdir()
-        stub = stubdir / "launchctl"
-        stub.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$ST_TEST_LOG"\nexit 9\n')
-        stub.chmod(0o755)
-        log = self.root / "calls.txt"
-        cases = {"postinst": ("configure", "abort-upgrade", "abort-remove", "abort-deconfigure"),
-                 "prerm": ("remove", "upgrade", "deconfigure", "failed-upgrade")}
-        for phase, allowed in cases.items():
-            for argument in (*allowed, "ignored", ""):
-                with self.subTest(phase=phase, argument=argument):
-                    log.unlink(missing_ok=True)
-                    path = self.stage / "DEBIAN" / phase
-                    subprocess.run(["/bin/sh", "-n", str(path)], check=True, timeout=5)
-                    run = subprocess.run(["/bin/sh", str(path), argument], timeout=5,
-                                         env={"PATH": str(stubdir), "ST_TEST_LOG": str(log)}, capture_output=True)
-                    self.assertEqual(run.returncode, 0)
-                    calls = log.read_text().splitlines() if log.exists() else []
-                    self.assertEqual(calls, ["bootout system/" + p.LABEL, "bootout user/501/" + p.LABEL]
-                                     if argument in allowed else [])
+    def test_generated_lifecycle_via_isolated_stubs(self):
+        from test_service_scripts import exercise
+        result = exercise(self.root / 'lifecycle', self.project)
+        self.assertEqual(result['cases'], 32)
+        self.assertEqual(result['device_actions'], 0)
 
     def test_synthetic_complete_layout_and_signed_metadata(self):
         result = p.verify_files(self.fixture_files(), self.project)

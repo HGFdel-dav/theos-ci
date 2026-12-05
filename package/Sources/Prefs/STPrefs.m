@@ -2,6 +2,7 @@
 #import <Preferences/PSListController.h>
 
 #include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -21,44 +22,121 @@ static NSDictionary *STPrefsReadSettings(void) {
     id object=STPathsReadObject(ST_SETTINGS_LEAF,NULL);
     return [object isKindOfClass:NSDictionary.class]?object:@{};
 }
-static int STPrefsSettingInt(NSString *key,int fallback) {
-    id value=STPrefsReadSettings()[key];return [value isKindOfClass:NSNumber.class]?[value intValue]:fallback;
-}
 static NSMutableArray *STPrefsReadProtected(void) {
     id object=STPathsReadObject(ST_PROTECT_LEAF,NULL);
     return [object isKindOfClass:NSArray.class]?[object mutableCopy]:[NSMutableArray array];
 }
-static BOOL STPrefsWriteSetting(NSString *key,int value) {
-    BOOL changed=NO;NSError *error=nil;
-    return STPathsUpdateObject(ST_SETTINGS_LEAF,^id(id old){
-        NSMutableDictionary *settings=[old isKindOfClass:NSDictionary.class]?[old mutableCopy]:[NSMutableDictionary dictionary];
-        settings[key]=[key isEqual:@"tuning_enabled"]?(value?@YES:@NO):@(value);return settings;
-    },&changed,&error);
+static dispatch_queue_t STPrefsIOQueue(void) {
+    static dispatch_queue_t queue;static dispatch_once_t once;
+    dispatch_once(&once,^{queue=dispatch_queue_create("dev.pear.swaptune.prefs-io",DISPATCH_QUEUE_SERIAL);});
+    return queue;
 }
-@interface STPrefsBaseController : PSListController { int _stToken; BOOL _stWatching; }
+// Accessed only on STPrefsIOQueue. A save invalidates any earlier service receipt.
+static NSTimeInterval STPrefsReceiptFloor;
+static NSDictionary *STPrefsLoadSnapshot(void);
+@interface STPrefsBaseController : PSListController {
+    int _stToken, _stRuntimeToken; BOOL _stWatching, _stRuntimeWatching, _stVisible, _stRefreshing, _stRefreshAgain, _stScheduled;
+    BOOL _stSaving, _stSaveFailed; NSUInteger _stGeneration;
+    NSDictionary *_stSnapshot;
+}
 - (void)settingsDidChange;
+- (NSDictionary *)loadSnapshot;
+- (void)prepareRows:(NSArray *)rows;
+- (BOOL)canSave;
+- (void)saveLeaf:(NSString *)leaf transform:(id (^)(id))transform;
+- (void)saveSetting:(NSString *)key value:(NSNumber *)value;
 - (void)showSaveError;
 @end
 @implementation STPrefsBaseController
 - (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
+    [super viewWillAppear:animated];_stVisible=YES;_stGeneration++;
+    _stSnapshot=nil;_specifiers=nil;[self reloadSpecifiers];
     if(!_stWatching) {
         __weak STPrefsBaseController *weakSelf=self;
         _stWatching=notify_register_dispatch(STPathsSettingsChangedNotification.UTF8String,&_stToken,dispatch_get_main_queue(),^(int token){
             (void)token;[weakSelf settingsDidChange];
         })==NOTIFY_STATUS_OK;
     }
+    if(!_stRuntimeWatching) {
+        __weak STPrefsBaseController *weakSelf=self;
+        _stRuntimeWatching=notify_register_dispatch(STPathsRuntimeChangedNotification.UTF8String,&_stRuntimeToken,dispatch_get_main_queue(),^(int token){
+            (void)token;[weakSelf settingsDidChange];
+        })==NOTIFY_STATUS_OK;
+    }
     [self settingsDidChange];
 }
-- (void)viewDidDisappear:(BOOL)animated {
+- (void)viewWillDisappear:(BOOL)animated {
+    _stVisible=NO;_stGeneration++;_stScheduled=NO;
     if(_stWatching){notify_cancel(_stToken);_stWatching=NO;}
-    [super viewDidDisappear:animated];
+    if(_stRuntimeWatching){notify_cancel(_stRuntimeToken);_stRuntimeWatching=NO;}
+    [super viewWillDisappear:animated];
 }
-- (void)dealloc {if(_stWatching)notify_cancel(_stToken);}
-- (void)settingsDidChange {_specifiers=nil;[self reloadSpecifiers];}
+- (void)dealloc {if(_stWatching)notify_cancel(_stToken);if(_stRuntimeWatching)notify_cancel(_stRuntimeToken);}
+- (NSDictionary *)loadSnapshot {return STPrefsLoadSnapshot();}
+- (void)prepareRows:(NSArray *)rows {
+    for(PSSpecifier *row in rows) {
+        if(row.cellType==PSSwitchCell) {
+            if(![row propertyForKey:@"stOriginalEnabled"])
+                [row setProperty:[row propertyForKey:@"enabled"]?:@YES forKey:@"stOriginalEnabled"];
+            [row setProperty:@(_stSnapshot!=nil&&!_stSaving&&[[row propertyForKey:@"stOriginalEnabled"] boolValue]) forKey:@"enabled"];
+        }
+    }
+}
+- (void)settingsDidChange {
+    if(!_stVisible)return;
+    if(_stRefreshing){_stRefreshAgain=YES;return;}
+    if(_stScheduled)return;_stScheduled=YES;
+    NSUInteger generation=_stGeneration;__weak STPrefsBaseController *weakSelf=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        STPrefsBaseController *owner=weakSelf;
+        if(!owner||!owner->_stVisible||generation!=owner->_stGeneration)return;
+        owner->_stScheduled=NO;owner->_stRefreshing=YES;
+        dispatch_async(STPrefsIOQueue(),^{
+            // No UIKit work on this queue. The controller is retained only for this read.
+            NSDictionary *snapshot=[owner loadSnapshot];
+            dispatch_async(dispatch_get_main_queue(),^{
+                STPrefsBaseController *live=weakSelf;if(!live)return;
+                live->_stRefreshing=NO;
+                if(!live->_stVisible||generation!=live->_stGeneration){
+                    if(live->_stVisible)[live settingsDidChange];return;
+                }
+                BOOL changed=![snapshot isEqual:live->_stSnapshot];live->_stSnapshot=snapshot;
+                if(changed){live->_specifiers=nil;[live reloadSpecifiers];}
+                if(live->_stSaveFailed&&!live->_stSaving){live->_stSaveFailed=NO;[live showSaveError];}
+                if(live->_stRefreshAgain){live->_stRefreshAgain=NO;[live settingsDidChange];}
+            });
+        });
+    });
+}
+- (BOOL)canSave {return _stVisible&&_stSnapshot&&!_stSaving;}
+- (void)saveLeaf:(NSString *)leaf transform:(id (^)(id))transform {
+    if(![self canSave]){[self reloadSpecifiers];return;}
+    _stSaving=YES;_specifiers=nil;[self reloadSpecifiers];
+    __weak STPrefsBaseController *weakSelf=self;
+    dispatch_async(STPrefsIOQueue(),^{
+        BOOL changed=NO;NSError *error=nil;
+        NSTimeInterval started=NSDate.date.timeIntervalSince1970;
+        BOOL ok=STPathsUpdateObject(leaf,transform,&changed,&error);
+        if(changed)STPrefsReceiptFloor=started;
+        dispatch_async(dispatch_get_main_queue(),^{
+            STPrefsBaseController *live=weakSelf;if(!live)return;
+            live->_stSaving=NO;live->_stSaveFailed=!ok;
+            // Discard the old snapshot until readback is displayed, including on return.
+            live->_stSnapshot=nil;live->_specifiers=nil;
+            if(live->_stVisible){[live reloadSpecifiers];[live settingsDidChange];}
+        });
+    });
+}
+- (void)saveSetting:(NSString *)key value:(NSNumber *)value {
+    [self saveLeaf:ST_SETTINGS_LEAF transform:^id(id old){
+        NSMutableDictionary *settings=[old isKindOfClass:NSDictionary.class]?[old mutableCopy]:[NSMutableDictionary dictionary];
+        settings[key]=value;return settings;
+    }];
+}
 - (void)showSaveError {
-    [self settingsDidChange];
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"没有保存" message:@"隐根路径、旧配置迁移或保存读回未通过；旧文件已保留，不会写真实 var。" preferredStyle:UIAlertControllerStyleAlert];
+    if(!_stVisible){_stSaveFailed=YES;return;}
+    if(self.presentedViewController){_stSaveFailed=YES;return;}
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"没有保存" message:@"隐根路径、旧配置迁移或保存读回未通过；旧文件已保留，不会写真实 var。请查看配置路径状态后重试。" preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -72,6 +150,10 @@ static BOOL STPrefsWriteSetting(NSString *key,int value) {
 @end
 
 @implementation STPrefsApp
+- (BOOL)isEqual:(id)object {
+    return [object isKindOfClass:STPrefsApp.class]&&[self.identifier isEqual:[object identifier]]&&[self.name isEqual:[object name]];
+}
+- (NSUInteger)hash {return self.identifier.hash^self.name.hash;}
 @end
 
 static NSArray<STPrefsApp *> *STPrefsScanInstalledApps(void) {
@@ -159,23 +241,23 @@ static NSArray<STPrefsApp *> *STPrefsInstalledApps(void) {
 
 @implementation STProtectListController
 
-// Rescan on every appearance: an app installed since the last look belongs in
-// the list too, and the rows are cheap to build.
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    _specifiers = nil;
-    [self reloadSpecifiers];
+// Runs only on the shared serial I/O queue, never while constructing rows.
+- (NSDictionary *)loadSnapshot {
+    NSDictionary *snapshot=[super loadSnapshot];
+    return @{@"settings":snapshot[@"settings"],@"protected":snapshot[@"protected"],
+        @"protectionText":snapshot[@"protectionText"],@"apps":STPrefsInstalledApps()};
 }
 
 - (NSArray *)specifiers {
     if (_specifiers == nil) {
-        NSArray<STPrefsApp *> *apps = STPrefsInstalledApps();
+        NSArray<STPrefsApp *> *apps = _stSnapshot[@"apps"]?:@[];
         NSMutableArray *list = [NSMutableArray array];
         PSSpecifier *group = [PSSpecifier groupSpecifierWithName:
             [NSString stringWithFormat:@"受保护应用（%lu 个可选）", (unsigned long)apps.count]];
-        [group setProperty:[NSString stringWithFormat:
-            @"已保存 %lu 个选择。当前仅保存名单；15.5 的优先级恢复未核实，尚未启用进程保护。",
-            (unsigned long)STPrefsReadProtected().count]
+        [group setProperty:!_stSnapshot?@"正在后台读取应用列表…":[NSString stringWithFormat:
+            @"已保存 %lu 个选择。后台自动应用；选项已保存≠当前已生效。%@%@",
+            (unsigned long)[_stSnapshot[@"protected"] count], _stSnapshot[@"protectionText"]?:@"未收到保护回执",
+            apps.count?@"":@"。未读到可选应用，请返回后重试；原名单未清空"]
                  forKey:@"footerText"];
         [list addObject:group];
 
@@ -192,25 +274,25 @@ static NSArray<STPrefsApp *> *STPrefsInstalledApps(void) {
         }
         _specifiers = list;
     }
+    [self prepareRows:_specifiers];
     return _specifiers;
 }
 
 - (id)appEnabled:(PSSpecifier *)specifier {
     NSString *identifier = [specifier propertyForKey:@"identifier"];
-    return @([STPrefsReadProtected() containsObject:identifier]);
+    return @([_stSnapshot[@"protected"] containsObject:identifier]);
 }
 
 - (void)setAppEnabled:(id)value specifier:(PSSpecifier *)specifier {
     NSString *identifier = [specifier propertyForKey:@"identifier"];
-    BOOL changed=NO;NSError *error=nil;
-    BOOL ok=STPathsUpdateObject(ST_PROTECT_LEAF,^id(id old){
+    if(![identifier isKindOfClass:NSString.class]||!identifier.length)return;
+    BOOL enabled=[value boolValue];
+    [self saveLeaf:ST_PROTECT_LEAF transform:^id(id old){
         NSMutableArray *ids=[old isKindOfClass:NSArray.class]?[old mutableCopy]:[NSMutableArray array];
-        if([value boolValue]){if(![ids containsObject:identifier])[ids addObject:identifier];}
+        if(enabled){if(![ids containsObject:identifier])[ids addObject:identifier];}
         else[ids removeObject:identifier];
         return [ids sortedArrayUsingSelector:@selector(compare:)];
-    },&changed,&error);
-    if(!ok)[self showSaveError];
-
+    }];
 }
 
 @end
@@ -311,27 +393,15 @@ static STPrefsSwapState STPrefsSwapStateNow(void) {
     return cached;
 }
 
-// One swap file's size on this device, measured from the lowest-numbered
-// swapfileN the kernel has open. 128 MiB is this line's size and the fallback
-// for a boot that has no swap file yet, where no capacity is booked either.
-static unsigned long long STPrefsSwapFileMB(void) {
-    unsigned long long perFile = STPrefsSwapStateNow().perFileBytes;
-    return perFile ? perFile >> 20 : 128;
-}
-
-static int STCapacityCurrent(void) {
-    return STPrefsSettingInt(@"capacity_mb", 128);
-}
-
 @implementation STCapacityListController
 
 - (NSArray *)specifiers {
     if (_specifiers == nil) {
         NSMutableArray *list = [NSMutableArray array];
         PSSpecifier *group = [PSSpecifier groupSpecifierWithName:@"容量档位"];
-        [group setProperty:[NSString stringWithFormat:
-                                @"选择值 %d MB，观察到单文件 %llu MiB。当前仅保存；容量写入和在用文件身份尚未验证，不会自动扩容、缩容或删除文件。",
-                                STCapacityCurrent(), STPrefsSwapFileMB()]
+        [group setProperty:!_stSnapshot?@"正在后台读取容量…":[NSString stringWithFormat:
+                                @"%@。开启调优后仅提高配置上限；缩小和撤销待办。保存≠生效，上限≠已分配容量。%@。不会删除文件。",
+                                _stSnapshot[@"capacityText"], _stSnapshot[@"capacityResultText"]]
                    forKey:@"footerText"];
         [list addObject:group];
 
@@ -349,12 +419,13 @@ static int STCapacityCurrent(void) {
         }
         _specifiers = list;
     }
+    [self prepareRows:_specifiers];
     return _specifiers;
 }
 
 - (id)capacity:(PSSpecifier *)specifier {
     NSNumber *size = [specifier propertyForKey:@"capacity"];
-    return @(size.intValue == STCapacityCurrent());
+    return @([size isEqual:_stSnapshot[@"settings"][@"capacity_mb"]]);
 }
 
 - (void)setCapacity:(id)value specifier:(PSSpecifier *)specifier {
@@ -364,15 +435,7 @@ static int STCapacityCurrent(void) {
         return;
     }
     NSNumber *size = [specifier propertyForKey:@"capacity"];
-    if (!STPrefsWriteSetting(@"capacity_mb", size.intValue)) {
-        // The switch must not claim a change that never reached the file.
-        [self showSaveError];
-        return;
-    }
-    // The footer quotes the chosen size, so the rows are built again from
-    // scratch; reloadSpecifiers alone would keep the old text.
-    _specifiers = nil;
-    [self reloadSpecifiers];
+    if([STCapacityValues() containsObject:size])[self saveSetting:@"capacity_mb" value:size];
 }
 
 @end
@@ -381,14 +444,88 @@ static int STCapacityCurrent(void) {
 
 @interface STPrefsRootListController : STPrefsBaseController
 @end
-static NSDictionary *STPrefsStatusNow(void) {
+static NSString *STPrefsDeviceValue(const char *key) {
+    char value[256]={0};size_t size=sizeof(value);
+    if(sysctlbyname(key,value,&size,NULL,0)||!size||size>sizeof(value))return nil;
+    value[sizeof(value)-1]=0;return [NSString stringWithUTF8String:value];
+}
+static NSDictionary *STPrefsStatusNow(NSDictionary *settings,NSArray *protected) {
     id status=STPathsReadObject(ST_STATUS_LEAF,NULL);
-    if(![status isKindOfClass:NSDictionary.class])return nil;
+    if(![status isKindOfClass:NSDictionary.class]||![status[@"schema"] isEqual:@5]||
+       ![status[@"parameterPolicy"] isEqual:@"original-core-v1"])return nil;
+    NSError *journalError=nil;id journal=STPathsReadObject(ST_BACKUP_LEAF,&journalError);
+    if((journalError&&journalError.code!=ENOENT)||(journal&&![journal isKindOfClass:NSDictionary.class])||
+       ![status[@"capacityPolicy"] isEqual:@"increase-only-19F77-v1"]||
+       ![status[@"capacityRecord"] isEqual:journal[@"capacity"]?:@{}])return nil;
+    if([journal isKindOfClass:NSDictionary.class]&&[journal[@"quiesced"] boolValue]&&
+       !([status[@"lifecycle"] isKindOfClass:NSDictionary.class]&&[status[@"lifecycle"][@"operation"] isEqual:@"restore-only"]&&
+         [status[@"lifecycle"][@"journalSnapshot"] isEqual:journal]))return nil;
+    if(![status[@"settingsSnapshot"] isEqual:settings]||![status[@"protectionSnapshot"] isEqual:protected])return nil;
     struct timeval boot={0};size_t size=sizeof(boot);
     if(sysctlbyname("kern.boottime",&boot,&size,NULL,0)||size!=sizeof(boot))return nil;
-    id stamp=status[@"boot"];
-    if(![stamp isKindOfClass:NSDictionary.class]||[stamp[@"seconds"] longLongValue]!=boot.tv_sec||[stamp[@"microseconds"] longLongValue]!=boot.tv_usec)return nil;
+    id stamp=status[@"boot"],device=status[@"device"],taken=status[@"takenAt"];
+    if(![stamp isKindOfClass:NSDictionary.class]||
+       ![stamp[@"seconds"] isKindOfClass:NSNumber.class]||![stamp[@"microseconds"] isKindOfClass:NSNumber.class]||
+       [stamp[@"seconds"] longLongValue]!=boot.tv_sec||[stamp[@"microseconds"] longLongValue]!=boot.tv_usec)return nil;
+    if(![device isKindOfClass:NSDictionary.class]||
+       ![device[@"hw.machine"] isEqual:STPrefsDeviceValue("hw.machine")]||
+       ![device[@"kern.osversion"] isEqual:STPrefsDeviceValue("kern.osversion")])return nil;
+    NSTimeInterval time=[taken isKindOfClass:NSDate.class]?[taken timeIntervalSince1970]:
+        ([taken isKindOfClass:NSNumber.class]?[taken doubleValue]:0);
+    if(!isfinite(time)||time<boot.tv_sec||time>NSDate.date.timeIntervalSince1970+5||time<STPrefsReceiptFloor)return nil;
+    // Also reject a receipt older than disk configuration after Settings restarts.
+    NSString *directory=STPathsPreferencesDirectory();if(!directory.length)return nil;
+    for(NSString *leaf in @[ST_SETTINGS_LEAF,ST_PROTECT_LEAF]) {
+        struct stat info;NSString *path=[directory stringByAppendingPathComponent:leaf];
+        if(lstat(path.fileSystemRepresentation,&info)==0) {
+            if(!S_ISREG(info.st_mode)||time<(double)info.st_mtimespec.tv_sec+(double)info.st_mtimespec.tv_nsec/1e9)return nil;
+        } else if(errno!=ENOENT)return nil;
+    }
+    BOOL enabled=STPathsStrictBoolean(settings[@"tuning_enabled"])&&[settings[@"tuning_enabled"] boolValue];
+    if(!STPathsStrictBoolean(status[@"tuningEnabled"])||[status[@"tuningEnabled"] boolValue]!=enabled)return nil;
+    if(![@[@"applied",@"partial",@"disabled",@"quiesced",@"failed",@"conflict"] containsObject:status[@"state"]?:@""]||
+       ![status[@"features"] isKindOfClass:NSDictionary.class])return nil;
     return status;
+}
+static NSString *STPrefsFeatureText(NSDictionary *status,NSString *key) {
+    id feature=status[@"features"][key];
+    if(![feature isKindOfClass:NSDictionary.class])return @"未收到当前功能回执";
+    NSDictionary *names=@{@"applied":@"已应用（服务回执）",@"unchanged":@"无需改动（服务回执）",
+        @"unsupported":@"当前不支持",@"deferred":@"已暂缓",@"failed":@"执行失败",@"disabled":@"已关闭"};
+    id state=feature[@"state"],reason=feature[@"reason"];
+    NSString *name=[state isKindOfClass:NSString.class]?names[state]:nil;
+    if(!name)return @"回执状态未知 · 未确认生效";
+    return [reason isKindOfClass:NSString.class]&&[reason length]?[NSString stringWithFormat:@"%@ · %@",name,reason]:name;
+}
+// This entire snapshot (including filesystem observations) is built off-main.
+static NSDictionary *STPrefsLoadSnapshot(void) {
+    NSDictionary *settings=STPrefsReadSettings();NSArray *protected=STPrefsReadProtected();
+    NSDictionary *status=STPrefsStatusNow(settings,protected);
+    NSString *storage=STPathsResolutionError()?@"隐根不可验证 · 不允许保存":
+        STPathsMaintenancePending()?@"迁移事务未完成 · 保存暂停，原件保留":
+        STPathsMigrationWarning()?@"旧配置需安全迁移 · 当前保存被阻断":
+        STPathsPreferencesDirectory()?@"已解析当前隐根 · 保存时读回":@"未解析 · 不写真实 var";
+    STPrefsSwapState swap=STPrefsSwapStateNow();
+    NSString *usage=swap.usageReadable?[NSString stringWithFormat:@"%.0f / %.0f MB（仅观察）",
+        (double)swap.usedBytes/1048576.0,(double)swap.totalBytes/1048576.0]:@"无法读取 vm.swapusage";
+    NSString *files=!swap.folderReadable?@"真实系统与引导视图均无法读取":!swap.count?@"尚无 swap 文件":
+        [NSString stringWithFormat:@"%u 个 · %llu MB（未判定可删除）",swap.count,swap.bytes>>20];
+    int32_t value=0;size_t size=sizeof(value);
+    NSString *kernel=sysctlbyname("kern.memorystatus_swap_all_apps",&value,&size,NULL,0)||size!=sizeof(value)?
+        @"本系统无可读接口 · 未启用":[NSString stringWithFormat:@"内核当前 %d · 不代表本工具已应用",value];
+    NSDictionary *names=@{@"applied":@"已应用（服务回执）",@"partial":@"部分完成 · 查看各项原因",
+        @"disabled":@"已关闭（服务回执）",@"quiesced":@"已停用 · 本工具记录已处理，设置保留",@"failed":@"执行失败",@"conflict":@"存在冲突 · 未完成"};
+    NSString *overall=status?names[status[@"state"]]:@"未收到当前配置回执 · 未确认生效";
+    id taken=status[@"takenAt"];
+    NSDate *date=[taken isKindOfClass:NSDate.class]?taken:
+        ([taken isKindOfClass:NSNumber.class]?[NSDate dateWithTimeIntervalSince1970:[taken doubleValue]]:nil);
+    NSString *receipt=date?[NSString stringWithFormat:@"最近回执 %@ · 不代表服务实时在线",date]:@"未收到本设备本次开机有效回执";
+    return @{@"settings":settings,@"protected":[protected copy],@"storageText":storage,
+        @"capacityText":settings[@"capacity_mb"]?[NSString stringWithFormat:@"%@ MB · 已保存",settings[@"capacity_mb"]]:@"未设置 · 保持系统现状",
+        @"swapUsageText":usage,@"swapFilesText":files,@"kernelSwapAllText":kernel,
+        @"daemonText":receipt,@"applyStatusText":overall,
+        @"freezerText":STPrefsFeatureText(status,@"freezer"),@"capacityResultText":STPrefsFeatureText(status,@"capacity"),
+        @"protectionText":STPrefsFeatureText(status,@"protection")};
 }
 
 @implementation STPrefsRootListController
@@ -397,84 +534,38 @@ static NSDictionary *STPrefsStatusNow(void) {
     if (_specifiers == nil) {
         _specifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
     }
+    [self prepareRows:_specifiers];
     return _specifiers;
 }
 
-// The status rows say what the tool will find, so refresh them whenever the
-// pane comes back into view (after the picker saved a change, say).
-- (id)storageText:(PSSpecifier *)specifier {
-    (void)specifier;
-    if(STPathsResolutionError())return @"隐根不可验证 · 不允许保存";
-    if(STPathsMaintenancePending())return @"迁移事务未完成 · 保存暂停，原件保留";
-    if(STPathsMigrationWarning())return @"旧配置需安全迁移 · 当前保存被阻断";
-    return STPathsPreferencesDirectory()?@"已解析当前隐根 · 保存时读回":@"未解析 · 不写真实 var";
-}
-- (id)capacityText:(PSSpecifier *)specifier {
-    (void)specifier;id stored=STPrefsReadSettings()[@"capacity_mb"];
-    return stored?[NSString stringWithFormat:@"%@ MB · 仅保存",stored]:@"未设置 · 保持系统现状";
-}
+// Getters use the main-thread immutable snapshot; no disk/scan/migration here.
+- (id)storageText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"storageText"]?:@"正在后台读取…";}
+- (id)capacityText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"capacityText"]?:@"正在后台读取…";}
 - (id)tuningEnabled:(PSSpecifier *)specifier {
-    (void)specifier;id flag=STPrefsReadSettings()[@"tuning_enabled"];
+    (void)specifier;id flag=_stSnapshot[@"settings"][@"tuning_enabled"];
     return @(STPathsStrictBoolean(flag)&&[flag boolValue]);
 }
 - (void)setTuningEnabled:(id)value specifier:(PSSpecifier *)specifier {
-    if(!STPrefsWriteSetting(@"tuning_enabled",[value boolValue]))[self showSaveError];
+    (void)specifier;[self saveSetting:@"tuning_enabled" value:[value boolValue]?@YES:@NO];
 }
-// Current kernel counters, independent of stored capacity choices.
-- (id)swapUsageText:(PSSpecifier *)specifier {
-    STPrefsSwapState state = STPrefsSwapStateNow();
-    if (!state.usageReadable) {
-        return @"无法读取 vm.swapusage";
-    }
-    double used = (double)state.usedBytes / 1048576.0;
-    double total = (double)state.totalBytes / 1048576.0;
-    int percent = state.totalBytes ? (int)(used * 100.0 / total + 0.5) : 0;
-    return [NSString stringWithFormat:@"%.0f / %.0f MB（%d%%）", used, total, percent];
-}
-
-// Read actual kernel value; do not infer tool application from equality.
-- (id)kernelSwapAllText:(PSSpecifier *)specifier {
-    (void)specifier;int32_t value=0;size_t size=sizeof(value);
-    if(sysctlbyname("kern.memorystatus_swap_all_apps",&value,&size,NULL,0)||size!=4)return @"本系统无可读接口 · 未启用";
-    return [NSString stringWithFormat:@"内核当前 %d · 不代表本工具已应用",value];
-}
-- (id)daemonText:(PSSpecifier *)specifier {(void)specifier;return @"安装不自启 · watch 仅检测";}
-// Disabled unsupported choice, retained only for migration/display compatibility.
+- (id)swapUsageText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"swapUsageText"]?:@"正在后台读取…";}
+- (id)kernelSwapAllText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"kernelSwapAllText"]?:@"正在后台读取…";}
+- (id)daemonText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"daemonText"]?:@"未收到服务回执";}
+// Unsupported switch remains disabled; no version-gate bypass.
 - (id)swapAllApps:(PSSpecifier *)specifier {
-    return @(STPrefsSettingInt(@"swap_all_apps", 0) != 0);
+    (void)specifier;return @([_stSnapshot[@"settings"][@"swap_all_apps"] intValue]!=0);
 }
-
 - (void)setSwapAllApps:(id)value specifier:(PSSpecifier *)specifier {
-    if (!STPrefsWriteSetting(@"swap_all_apps", [value boolValue] ? 1 : 0)) {
-        // The switch must not claim a change that never reached the file.
-        [self showSaveError];
-        return;
-    }
-    // Saving an unsupported choice is not reported as an applied kernel value.
-    [self reloadSpecifiers];
+    (void)specifier;[self saveSetting:@"swap_all_apps" value:@([value boolValue]?1:0)];
 }
-
 - (id)protectedRunningText:(PSSpecifier *)specifier {
-    (void)specifier;return [NSString stringWithFormat:@"%lu 个选择 · 保护尚未生效",(unsigned long)STPrefsReadProtected().count];
+    (void)specifier;return _stSnapshot?[NSString stringWithFormat:@"%lu 个选择 · %@",
+        (unsigned long)[_stSnapshot[@"protected"] count],_stSnapshot[@"protectionText"]]:@"正在后台读取…";
 }
-- (id)applyStatusText:(PSSpecifier *)specifier {
-    (void)specifier;NSDictionary *status=STPrefsStatusNow();
-    NSDictionary *names=@{@"in_progress":@"执行中或上轮被中断 · 未确认",@"applied":@"显式 sysctl 参数事务已读回",@"rolled_back":@"失败，已回退",@"rollback_unconfirmed":@"回退未核实，请保留日志",@"canceled":@"已取消",@"preflight_failed":@"写前检查未通过"};
-    NSString *state=[status[@"state"] isKindOfClass:NSString.class]?status[@"state"]:nil;
-    return names[state?:@""]?:@"未应用 · 容量/保护不计为成功";
-}
-- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.14 · 手动预算测试 · 真机未验收";}
-
-// Files observed on disk, not identified as stale or safe to remove.
-- (id)swapFilesText:(PSSpecifier *)specifier {
-    STPrefsSwapState state = STPrefsSwapStateNow();
-    if (!state.folderReadable) {
-        return @"真实系统与引导视图均无法读取";
-    }
-    if (state.count == 0) {
-        return @"尚无 swap 文件";
-    }
-    return [NSString stringWithFormat:@"%u 个 · %llu MB（仅观察，未判定可删除）",state.count,state.bytes>>20];
-}
+- (id)applyStatusText:(PSSpecifier *)specifier {(void)specifier;return _stSaving?@"正在保存 · 尚未确认生效":(_stSnapshot[@"applyStatusText"]?:@"未收到当前配置回执");}
+- (id)freezerText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"freezerText"]?:@"未收到当前功能回执";}
+- (id)capacityResultText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"capacityResultText"]?:@"未收到当前功能回执";}
+- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.15 · 原核心适配 · 真机未验收";}
+- (id)swapFilesText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"swapFilesText"]?:@"正在后台读取…";}
 
 @end

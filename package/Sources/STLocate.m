@@ -7,6 +7,7 @@
 #import "STSwapFiles.h"
 #import "STPolicy.h"
 #import "STSafetyCore.h"
+#import "STSwapIdentityCore.h"
 
 #include <mach-o/loader.h>
 #include <stdio.h>
@@ -509,155 +510,124 @@ BOOL STLocateWrite32(uint64_t address,uint32_t value) {
     return NO;
 }
 
-// The swap triple XNU keeps in vm_compressor_backing_store.c: three consecutive
-// uint64 where the first is a power of two and the other two are either 34/10
-// and 26/10 of it (factory) or both UINT64_MAX (this tool has run). A candidate
-// is only accepted when the (config, files) pair near it also matches, so the
-// looser second shape does not widen the search.
-static BOOL STLocFindSwapConfig(uint64_t triple, unsigned expectedFiles,
-                                uint64_t *address, uint32_t *config, uint32_t *files);
-
-// The shape a swap triple has: a power-of-two hiwater mark, then either the
-// factory 34/10 and 26/10 of it or the two UINT64_MAX this tool itself writes.
-static BOOL STLocSwapTripleLooksReal(uint64_t first, uint64_t second, uint64_t third) {
-    if (first < 16 || first > 65536 || (first & (first - 1)) != 0) {
-        return NO;
+// Candidate discovery reuses the original triple and nearby int-pair shapes.
+// A unique shape is NOT a verified variable identity or permission to write.
+// Scan every declared data segment, reject incomplete reads/ambiguity, and
+// re-read the winning values. No first-hit or cross-call cache shortcut.
+typedef enum {
+    STLocSwapOK, STLocSwapNotFound, STLocSwapAmbiguous, STLocSwapReadFailed,
+    STLocSwapCanceled, STLocSwapChanged, STLocSwapBadSegments
+} STLocSwapIssue;
+static STLocSwapIssue gSwapIssue;
+static const char *STLocSwapIssueText(void) {
+    switch(gSwapIssue) {
+        case STLocSwapOK:return "unique shape only; variable identity unverified";
+        case STLocSwapNotFound:return "no matching candidate";
+        case STLocSwapAmbiguous:return "multiple candidates; no unique result";
+        case STLocSwapReadFailed:return "incomplete data read; uniqueness unknown";
+        case STLocSwapCanceled:return "canceled; no result";
+        case STLocSwapChanged:return "candidate changed during observation";
+        case STLocSwapBadSegments:return "invalid/overlapping data segments";
     }
-    BOOL factory = second == first * 34 / 10 && third == first * 26 / 10;
-    BOOL open = second == UINT64_MAX && third == UINT64_MAX;
-    return factory || open;
+    return "unknown scan state";
 }
-
-// Located once per process and then re-checked, like the knobs: the scan below
-// walks megabytes of __DATA, and one apply asks for the triple twice.
-static uint64_t gCachedTriple;
-
-static BOOL STLocFindSwapTriple(uint64_t *address, uint64_t *a, uint64_t *b, uint64_t *c,
-                                unsigned expectedFiles) {
-    if (gCachedTriple) {
-        uint64_t words[3] = { 0, 0, 0 };
-        if (STLocRead(gCachedTriple, words, sizeof(words)) &&
-            STLocSwapTripleLooksReal(words[0], words[1], words[2]) &&
-            STLocFindSwapConfig(gCachedTriple, expectedFiles, NULL, NULL, NULL)) {
-            if (address) {
-                *address = gCachedTriple;
-            }
-            if (a) {
-                *a = words[0];
-            }
-            if (b) {
-                *b = words[1];
-            }
-            if (c) {
-                *c = words[2];
-            }
-            return YES;
-        }
-        gCachedTriple = 0;
-    }
-
-    const STLocSegment *segments[2] = { STLocSegmentNamed("__DATA_CONST"),
-                                        STLocSegmentNamed("__DATA") };
-    for (int slot = 0; slot < 2; slot++) {
-        const STLocSegment *segment = segments[slot];
-        if (!segment) {
-            continue;
-        }
-        size_t chunk = 64 * 1024;
-        uint64_t *buffer = malloc(chunk + 16);
-        if (!buffer) {
-            return NO;
-        }
-        for (uint64_t base = segment->start & ~7ULL;
-             base < segment->start + segment->size; base += chunk) {
-            size_t wanted = (size_t)MIN((uint64_t)(chunk + 16),
-                                        segment->start + segment->size - base);
-            if (wanted < 24) {
-                break;
-            }
-            if (!STLocRead(base, buffer, wanted)) {
-                continue;
-            }
-            size_t count = wanted / 8;
-            for (size_t index = 0; index + 2 < count; index++) {
-                uint64_t first = buffer[index];
-                if (!STLocSwapTripleLooksReal(first, buffer[index + 1], buffer[index + 2])) {
-                    continue;
-                }
-                uint64_t candidate = base + index * 8;
-                if (!STLocFindSwapConfig(candidate, expectedFiles, NULL, NULL, NULL)) {
-                    continue;
-                }
-                gCachedTriple = candidate;
-                if (address) {
-                    *address = candidate;
-                }
-                if (a) {
-                    *a = first;
-                }
-                if (b) {
-                    *b = buffer[index + 1];
-                }
-                if (c) {
-                    *c = buffer[index + 2];
-                }
-                free(buffer);
-                return YES;
-            }
-        }
-        free(buffer);
+static BOOL STLocSwapDataSegment(const STLocSegment *segment) {
+    return !strcmp(segment->name,"__DATA")||!strcmp(segment->name,"__DATA_CONST");
+}
+static BOOL STLocSwapDataRange(uint64_t address,size_t size) {
+    if(!size||address>UINT64_MAX-size)return NO;
+    for(int i=0;i<gSegmentCount;i++) {
+        const STLocSegment *s=&gSegments[i];
+        if(STLocSwapDataSegment(s)&&size<=s->size&&address>=s->start&&
+           address-s->start<=s->size-size)return YES;
     }
     return NO;
 }
-
-// vm_num_swap_files_config and vm_num_swap_files are adjacent 32-bit ints. On
-// this XNU they sit 0x90 before the triple — the porting guide's own figure —
-// so that spot is checked first and must match the live file count. Only when
-// it does not is a scan made, and then only a single match is accepted: the
-// neighbours hold plausible-looking ints of their own, and taking the first one
-// is how an earlier build wrote 8 into an int that was not the config.
-static BOOL STLocFindSwapConfig(uint64_t triple, unsigned expectedFiles,
-                                uint64_t *address, uint32_t *config, uint32_t *files) {
-    // No gate on the scan window as a whole: near the start of a data segment
-    // its lower end is outside the segment while the pair itself is inside, and
-    // every read below already refuses an address outside the whitelist.
-    uint32_t pair[2] = {0,0};
-    uint64_t onlyAddress = 0;
-    uint32_t onlyConfig = 0;
-    uint32_t onlyFiles = 0;
-    int matches = 0;
-    for (int64_t delta = -0x2000; delta <= 0x2000; delta += 4) {
-        uint64_t candidate = triple + (uint64_t)delta;
-        if (!STLocRead(candidate, pair, sizeof(pair))) {
-            continue;
-        }
-        if (pair[0] < 1 || pair[0] > 64 || pair[1] > pair[0]) {
-            continue;
-        }
-        // The count is always checked, 0 included: a boot that has swapped
-        // nothing yet reports 0 and the pair must agree. Accepting any pair when
-        // the count could not be read is how a guessed int gets written.
-        if (pair[1] != expectedFiles) {
-            continue;
-        }
-        matches++;
-        onlyAddress = candidate;
-        onlyConfig = pair[0];
-        onlyFiles = pair[1];
+static BOOL STLocSwapTripleLooksReal(uint64_t first,uint64_t second,uint64_t third) {
+    if(first<16||first>65536||(first&(first-1))!=0)return NO;
+    return (second==first*34/10&&third==first*26/10)||
+           (second==UINT64_MAX&&third==UINT64_MAX);
+}
+// No fixed -0x90 preference. This is a candidate model from the original
+// implementation, not proof that 19F77 lays out these two variables together.
+static BOOL STLocFindSwapConfig(uint64_t triple,unsigned expectedFiles,
+                                uint64_t *address,uint32_t *config,uint32_t *files) {
+    uint64_t only=0;uint32_t saved[2]={0,0};unsigned matches=0;
+    for(int64_t delta=-0x2000;delta<=0x2000;delta+=4) {
+        if(STPolicyCanceled()){gSwapIssue=STLocSwapCanceled;return NO;}
+        if((delta<0&&triple<(uint64_t)-delta)||(delta>0&&triple>UINT64_MAX-(uint64_t)delta))continue;
+        uint64_t candidate=delta<0?triple-(uint64_t)-delta:triple+(uint64_t)delta;
+        if(!STLocSwapDataRange(candidate,8))continue;
+        // The known uint64 triple cannot itself be the two independent ints.
+        if(candidate<triple+24&&candidate+8>triple)continue;
+        uint32_t pair[2]={0,0};
+        if(!STLocRead(candidate,pair,sizeof(pair))) {gChunksFailed++;gSwapIssue=STLocSwapReadFailed;return NO;}
+        gChunksRead++;
+        if(pair[0]<1||pair[0]>64||pair[1]>pair[0]||pair[1]!=expectedFiles)continue;
+        matches++;only=candidate;saved[0]=pair[0];saved[1]=pair[1];
     }
-    if (matches != 1) {
-        return NO;
-    }
-    if (address) {
-        *address = onlyAddress;
-    }
-    if (config) {
-        *config = onlyConfig;
-    }
-    if (files) {
-        *files = onlyFiles;
-    }
+    if(matches>1){gSwapIssue=STLocSwapAmbiguous;return NO;}
+    if(matches!=1)return NO;
+    if(address)*address=only;
+    if(config)*config=saved[0];
+    if(files)*files=saved[1];
     return YES;
+}
+static BOOL STLocFindSwapTriple(uint64_t *address,uint64_t *a,uint64_t *b,uint64_t *c,
+                                unsigned expectedFiles) {
+    gSwapIssue=STLocSwapOK;
+    if(expectedFiles>64||gSegmentCount<=0||gSegmentCount>40){gSwapIssue=STLocSwapBadSegments;return NO;}
+    unsigned dataCount=0;
+    for(int i=0;i<gSegmentCount;i++) {
+        const STLocSegment *s=&gSegments[i];if(!STLocSwapDataSegment(s))continue;
+        if(!s->size||s->size>UINT64_C(0x100000000)||s->start>UINT64_MAX-s->size||s->start>UINT64_MAX-7){gSwapIssue=STLocSwapBadSegments;return NO;}
+        dataCount++;
+        for(int j=0;j<i;j++) {
+            const STLocSegment *t=&gSegments[j];
+            if(STLocSwapDataSegment(t)&&s->start<t->start+t->size&&t->start<s->start+s->size){gSwapIssue=STLocSwapBadSegments;return NO;}
+        }
+    }
+    if(!dataCount){gSwapIssue=STLocSwapBadSegments;return NO;}
+    const size_t chunk=64*1024;uint64_t *buffer=malloc(chunk+16);
+    if(!buffer){gSwapIssue=STLocSwapReadFailed;return NO;}
+    uint64_t only=0,pairAddress=0,words[3]={0,0,0};uint32_t pair[2]={0,0};unsigned matches=0;
+    for(int slot=0;slot<gSegmentCount;slot++) {
+        const STLocSegment *s=&gSegments[slot];if(!STLocSwapDataSegment(s))continue;
+        uint64_t end=s->start+s->size;
+        for(uint64_t base=(s->start+7)&~UINT64_C(7);base<end;) {
+            if(STPolicyCanceled()){gSwapIssue=STLocSwapCanceled;goto fail;}
+            size_t wanted=(size_t)MIN((uint64_t)(chunk+16),end-base);
+            if(wanted<24)break;
+            if(!STLocRead(base,buffer,wanted)){gChunksFailed++;gSwapIssue=STLocSwapReadFailed;goto fail;}
+            gChunksRead++;
+            for(size_t index=0;index+2<wanted/8;index++) {
+                if(!STLocSwapTripleLooksReal(buffer[index],buffer[index+1],buffer[index+2]))continue;
+                uint64_t candidate=base+index*8,nearby=0;uint32_t config=0,files=0;
+                BOOL found=STLocFindSwapConfig(candidate,expectedFiles,&nearby,&config,&files);
+                if(gSwapIssue!=STLocSwapOK)goto fail;
+                if(!found)continue;
+                matches++;
+                if(matches>1){gSwapIssue=STLocSwapAmbiguous;goto fail;}
+                only=candidate;pairAddress=nearby;pair[0]=config;pair[1]=files;
+                words[0]=buffer[index];words[1]=buffer[index+1];words[2]=buffer[index+2];
+            }
+            if(end-base<=chunk)break;
+            base+=chunk;
+        }
+    }
+    if(matches!=1){gSwapIssue=STLocSwapNotFound;goto fail;}
+    if(STPolicyCanceled()){gSwapIssue=STLocSwapCanceled;goto fail;}
+    uint64_t verify[3]={0,0,0};uint32_t current[2]={0,0};
+    if(!STLocRead(only,verify,sizeof(verify))||!STLocRead(pairAddress,current,sizeof(current))){gSwapIssue=STLocSwapReadFailed;goto fail;}
+    if(memcmp(verify,words,sizeof(words))||memcmp(current,pair,sizeof(pair))){gSwapIssue=STLocSwapChanged;goto fail;}
+    free(buffer);
+    if(address)*address=only;
+    if(a)*a=words[0];
+    if(b)*b=words[1];
+    if(c)*c=words[2];
+    return YES;
+fail:
+    free(buffer);return NO;
 }
 
 static BOOL STLocWrite64Inside(uint64_t address, uint64_t value) {
@@ -678,28 +648,85 @@ static BOOL STLocWrite64Inside(uint64_t address, uint64_t value) {
     return NO;
 }
 
-static unsigned STLocSwapDerivedFiles(void) {
-    STItem *usage = STProbeNamed(@"vm.swapusage");
-    uint64_t total = usage.present ? usage.swapTotalBytes : 0;
-    // One swap file's size is the kernel's own, measured on disk; 128 MiB is
-    // this line's size and only a fallback for a boot that has no swap file
-    // yet, where the total is 0 anyway.
-    uint64_t perFile = STSwapFileSizeBytes();
-    if (perFile == 0) {
-        perFile = 128ull << 20;
-    }
-    return total ? (unsigned)((total + perFile - 1) / perFile) : 0;
+// Estimate only: files can have mixed 64/128 MiB sizes and filenames do not
+// prove vnode ownership. Never turn unreadable swapusage into a zero count.
+static BOOL STLocSwapCountFromBytes(BOOL present,uint64_t total,uint64_t perFile,unsigned *files) {
+    if(!present||!files)return NO;
+    if(total==0){*files=0;return YES;}
+    if((perFile!=(64ull<<20)&&perFile!=(128ull<<20))||total%perFile||total/perFile>64)return NO;
+    *files=(unsigned)(total/perFile);return YES;
+}
+static BOOL STLocSwapDerivedFiles(unsigned *files) {
+    STItem *usage=STProbeNamed(@"vm.swapusage");
+    return STLocSwapCountFromBytes(usage.present&&usage.kind==STKindSwapUsage,
+        usage.swapTotalBytes,STSwapFileSizeBytes(),files);
 }
 
-// "Never reclaim a swap file": both thresholds in the triple go to UINT64_MAX,
-// which is what the guide targets. Each write is read back, and the original is
-// put back if the kernel did not keep it.
+// Exact-19F77 read-only path, independent of the heuristic scanner's layout
+// cache. The raw reads remain bounded by the pinned header/code/data manifest.
+static bool STLocIdentityRead(void *context,uint64_t a,void *p,size_t n) {
+    (void)context;return STKernelReadBuffer(a,p,n);
+}
+static bool STLocIdentityCanceled(void *context) {
+    (void)context;return STPolicyCanceled();
+}
+static STSIState STLocObserveIdentity(STSIObservation *observation) {
+    memset(observation,0,sizeof(*observation));
+    if(STPolicyCanceled())return STSICanceled;
+    if(!STPolicyTargetSupported(NULL))return STSITarget;
+    NSString *error=nil;STKernelConstants c;
+    if(!STKernelLoad(&error)||!STKernelConstantsRead(&c,&error))return STSIReadFailed;
+    STSIOps ops={STLocIdentityRead,STLocIdentityCanceled,NULL};
+    return STSIObserve(true,c.staticBase,c.kernelBase,c.slide,&ops,observation);
+}
+STSIState STLocateSwapObserve(STSIObservation *observation) {
+    if(!observation)return STSIValues;
+    return STLocObserveIdentity(observation);
+}
+static const char *STLocIdentityIssue(STSIState state) {
+    switch(state) {
+        case STSIOK:return "exact production image matched; sampled values only";
+        case STSITarget:return "target mismatch";
+        case STSIBase:return "kernel base/slide mismatch";
+        case STSIHeader:return "kernel header mismatch";
+        case STSIUUID:return "kernel UUID mismatch";
+        case STSILayout:return "segment layout mismatch";
+        case STSICodeMismatch:return "reference code mismatch or runtime patch";
+        case STSIReadFailed:return "kernel read unavailable or incomplete";
+        case STSICanceled:return "canceled";
+        case STSIChanged:return "values changed between observations";
+        case STSIValues:return "invalid signed count or segment size";
+    }
+    return "unknown identity state";
+}
+static void STLocPrintIdentity(const STSIObservation *v) {
+    printf("19F77 exact-image readback: UUID/layout/code matched; no write authorization\n");
+    printf("config @0x%016llx: raw %u, max-space effective %u; active @0x%016llx: %u%s\n",
+        (unsigned long long)v->configAddress,v->configRaw,v->configEffective,
+        (unsigned long long)v->activeAddress,v->active,v->overConfigured?" (above effective config)":"");
+    printf("thresholds @0x%016llx: %llu / %llu / %llu; segment bytes %llu\n",
+        (unsigned long long)v->hiwaterAddress,(unsigned long long)v->hiwater,
+        (unsigned long long)v->reclaim,(unsigned long long)v->minimum,(unsigned long long)v->segmentBytes);
+    printf("19F77 init formulas for observed segment size: %llu / %llu / %llu; not saved originals\n",
+        (unsigned long long)v->initialHiwater,(unsigned long long)v->initialReclaim,(unsigned long long)v->initialMinimum);
+    puts("Two equal observations are not an atomic snapshot. Active count is not pathname/vnode ownership; no deletion or restoration permission.");
+    if(!v->configRaw)puts("raw config zero: only the max-space getter substitutes 5; not evidence every kernel path does so.");
+}
+
+// Original no-reclaim policy preview: two thresholds to UINT64_MAX. This is
+// separate from file-count capacity and is NOT a guarantee of never reclaiming.
+// The legacy write body below remains unreachable behind the explicit refusal.
 int STLocateSwapNoReclaim(BOOL dryRun) {
     if(!dryRun) {
         fprintf(stderr,"swap mutation unavailable: candidate identity and live-file ownership unverified on 19F77; no write\n");
         return 2;
     }
-
+    STSIObservation observation;STSIState identity=STLocObserveIdentity(&observation);
+    if(identity!=STSIOK){printf("exact-image preview unavailable: %s; no write\n",STLocIdentityIssue(identity));return 2;}
+    STLocPrintIdentity(&observation);
+    puts("original no-reclaim preview: two thresholds would be UINT64_MAX; this is not a guarantee against reclamation; no write");
+    return 0;
+    // Legacy body retained, unreachable; no blind rollback is enabled.
     if (!STLocPrepare()) {
         return 1;
     }
@@ -707,8 +734,10 @@ int STLocateSwapNoReclaim(BOOL dryRun) {
     uint64_t first = 0;
     uint64_t second = 0;
     uint64_t third = 0;
-    if (!STLocFindSwapTriple(&triple, &first, &second, &third, STLocSwapDerivedFiles())) {
-        printf("no swap triple found; nothing written\n");
+    unsigned derived=0;
+    if(!STLocSwapDerivedFiles(&derived)){printf("swap count unavailable or inconsistent; nothing written\n");return 2;}
+    if (!STLocFindSwapTriple(&triple, &first, &second, &third, derived)) {
+        printf("swap scan refused: %s; nothing written\n",STLocSwapIssueText());
         return 2;
     }
     printf("triple at 0x%016llx: hiwater %llu, reclaim %llu, minimum %llu\n",
@@ -746,14 +775,21 @@ int STLocateSwapNoReclaim(BOOL dryRun) {
     return 0;
 }
 
-// Puts the two thresholds back to the factory ratio of the hiwater mark, which
-// is the only rollback path this tool has without a reboot.
+// Previews the original ratio policy, NOT restoration of observed old values.
+// The legacy write body remains unreachable; two fields are not an atomic undo.
 int STLocateSwapRestoreReclaim(BOOL dryRun) {
     if(!dryRun) {
         fprintf(stderr,"swap mutation unavailable: candidate identity and live-file ownership unverified on 19F77; no write\n");
         return 2;
     }
-
+    STSIObservation observation;STSIState identity=STLocObserveIdentity(&observation);
+    if(identity!=STSIOK){printf("exact-image preview unavailable: %s; no write\n",STLocIdentityIssue(identity));return 2;}
+    STLocPrintIdentity(&observation);
+    if(observation.hiwater>UINT64_MAX/34){puts("original ratio would overflow; no preview or write");return 2;}
+    printf("original ratio preview from current hiwater: %llu / %llu; equals target init only under its division/value conditions, NOT restoration of saved values; no write\n",
+        (unsigned long long)(observation.hiwater*34/10),(unsigned long long)(observation.hiwater*26/10));
+    return 0;
+    // Legacy body retained, unreachable; two fields are not an atomic undo.
     if (!STLocPrepare()) {
         return 1;
     }
@@ -761,8 +797,10 @@ int STLocateSwapRestoreReclaim(BOOL dryRun) {
     uint64_t first = 0;
     uint64_t second = 0;
     uint64_t third = 0;
-    if (!STLocFindSwapTriple(&triple, &first, &second, &third, STLocSwapDerivedFiles())) {
-        printf("no swap triple found; nothing written\n");
+    unsigned derived=0;
+    if(!STLocSwapDerivedFiles(&derived)){printf("swap count unavailable or inconsistent; nothing written\n");return 2;}
+    if (!STLocFindSwapTriple(&triple, &first, &second, &third, derived)) {
+        printf("swap scan refused: %s; nothing written\n",STLocSwapIssueText());
         return 2;
     }
     uint64_t wantSecond = first * 34 / 10;
@@ -802,9 +840,9 @@ int STLocateSwapRestoreReclaim(BOOL dryRun) {
     return 0;
 }
 
-// vm_num_swap_files_config: how many swap files the kernel may create, 128 MiB
-// each. The pair is only accepted when the live file count matches the capacity
-// vm.swapusage reports, so this never writes the neighbour of a guess.
+// Candidate file-count configuration, not immediate allocation or c_segments
+// expansion. Original 1..32 request range retained. The same-size estimate is
+// not identity proof; every non-dry invocation is still refused before scanning.
 int STLocateSwapSetConfig(uint32_t files, BOOL dryRun) {
     if(!dryRun) {
         fprintf(stderr,"swap mutation unavailable: candidate identity and live-file ownership unverified on 19F77; no write\n");
@@ -816,14 +854,31 @@ int STLocateSwapSetConfig(uint32_t files, BOOL dryRun) {
         printf("a config of %u files is outside 1...32\n", files);
         return 2;
     }
+    STSIObservation observation;STSIState identity=STLocObserveIdentity(&observation);
+    if(identity==STSIOK) {
+        STLocPrintIdentity(&observation);
+        printf("dry run request %u files: configuration ceiling only, not immediate allocation\n",files);
+        if(files<observation.configRaw||files<observation.active) {
+            puts("decrease/restore not established: an in-flight creation can commit after this sample; no write");
+            return STLocateSwapSkipped;
+        }
+        puts(files==observation.configRaw?"observed config already equals request; no write":
+            "increase preview only; backend atomicity and synchronization remain unverified; no write");
+        return 0;
+    }
+    printf("exact-image preview unavailable: %s; no write\n",STLocIdentityIssue(identity));
+    return 2;
+    // Original heuristic and write body retained below, never reachable from
+    // the exact-image preview or the non-dry refusal above.
     if (!STLocPrepare()) {
         return 1;
     }
-    unsigned derived = STLocSwapDerivedFiles();
+    unsigned derived=0;
+    if(!STLocSwapDerivedFiles(&derived)){printf("swap count unavailable or inconsistent; nothing written\n");return 2;}
 
     uint64_t triple = 0;
     if (!STLocFindSwapTriple(&triple, NULL, NULL, NULL, derived)) {
-        printf("no swap triple found; nothing written\n");
+        printf("swap scan refused: %s; nothing written\n",STLocSwapIssueText());
         return 2;
     }
     uint64_t pairAddress = 0;
@@ -868,31 +923,48 @@ int STLocateSwapSetConfig(uint32_t files, BOOL dryRun) {
 static int STLocSwapCandidates(uint64_t triple, unsigned expectedFiles) {
     int found = 0;
     for (int64_t delta = -0x2000; delta <= 0x2000; delta += 4) {
-        uint64_t probe = triple + (uint64_t)delta;
+        if(STPolicyCanceled())return -1;
+        if((delta<0&&triple<(uint64_t)-delta)||(delta>0&&triple>UINT64_MAX-(uint64_t)delta))continue;
+        uint64_t probe=delta<0?triple-(uint64_t)-delta:triple+(uint64_t)delta;
+        if(!STLocSwapDataRange(probe,8)||(probe<triple+24&&probe+8>triple))continue;
         uint32_t pair[2] = { 0, 0 };
         if (!STLocRead(probe, pair, sizeof(pair))) {
-            continue;
+            printf("candidate listing incomplete; read failed\n");return -1;
         }
         if (pair[0] < 1 || pair[0] > 64 || pair[1] > pair[0]) {
             continue;
         }
         printf("  candidate at triple%+lld: config %u, files %u%s\n",
                (long long)delta, pair[0], pair[1],
-               (expectedFiles && pair[1] == expectedFiles) ? "  (files match)" : "");
+               (pair[1] == expectedFiles) ? "  (matches estimate, not ownership)" : "");
         found++;
     }
     return found;
 }
 
 int STLocateSwapRun(void) {
+    STSIObservation observation;STSIState identity=STLocObserveIdentity(&observation);
+    if(identity==STSIOK) {
+        STLocPrintIdentity(&observation);
+        STItem *sample=STProbeNamed(@"vm.swapusage");
+        if(sample.present&&sample.kind==STKindSwapUsage)
+            printf("separate vm.swapusage observation: allocated %llu, used %llu bytes; not used to derive active count\n",
+                sample.swapTotalBytes,sample.swapUsedBytes);
+        else puts("vm.swapusage unavailable; exact active count above was read independently (not zero).");
+        return 0;
+    }
+    printf("exact-image readback unavailable: %s\n",STLocIdentityIssue(identity));
+    if(identity==STSICanceled||identity==STSIReadFailed||identity==STSIChanged||identity==STSIValues||identity==STSITarget||identity==STSIBase)return 2;
+    puts("Legacy diagnostic fallback only: image mismatch remains unverified; no write permission.");
     if (!STLocPrepare()) {
         return 1;
     }
     printf("kernel base 0x%016llx\n", gKernelBase);
 
     STItem *usage = STProbeNamed(@"vm.swapusage");
-    uint64_t totalBytes = usage.present ? usage.swapTotalBytes : 0;
-    uint64_t pageSize = usage.present ? usage.swapPageSize : 0;
+    if(!usage.present||usage.kind!=STKindSwapUsage){printf("vm.swapusage unavailable; not zero\n");return 2;}
+    uint64_t totalBytes = usage.swapTotalBytes;
+    uint64_t pageSize = usage.swapPageSize;
     printf("vm.swapusage: total %llu bytes, page %llu\n",
            (unsigned long long)totalBytes, (unsigned long long)pageSize);
 
@@ -900,8 +972,10 @@ int STLocateSwapRun(void) {
     uint64_t first = 0;
     uint64_t second = 0;
     uint64_t third = 0;
-    if (!STLocFindSwapTriple(&triple, &first, &second, &third, STLocSwapDerivedFiles())) {
-        printf("no swap triple found in __DATA_CONST/__DATA\n");
+    unsigned derived=0;
+    if(!STLocSwapDerivedFiles(&derived)){printf("swap count unavailable or inconsistent; no candidate scan\n");return 2;}
+    if (!STLocFindSwapTriple(&triple, &first, &second, &third, derived)) {
+        printf("swap scan refused: %s\n",STLocSwapIssueText());
         return 2;
     }
     printf("triple at 0x%016llx (offset +0x%llx): %llu / %llu / %llu\n",
@@ -909,15 +983,10 @@ int STLocateSwapRun(void) {
            (unsigned long long)first, (unsigned long long)second,
            (unsigned long long)third);
 
-    // One swap file is 128 MiB on this line of iOS, which is what the guide's
-    // "640 MB = 5" implies; measure it on disk and derive the count from it, so
-    // a device with another file size is not mis-counted.
+    // Same-size estimate only; mixed file sizes / stale directory entries
+    // are not resolved by this scanner. No claim of live ownership or writes.
     uint64_t perFile = STSwapFileSizeBytes();
-    if (perFile == 0) {
-        perFile = 128ull << 20;
-    }
-    unsigned derived = STLocSwapDerivedFiles();
-    printf("swap capacity implies %u file(s) of %llu MiB each (measured on disk)\n",
+    printf("estimated %u file(s), sampled file size %llu MiB; not live-file identity proof\n",
            derived, (unsigned long long)(perFile >> 20));
 
     uint64_t pairAddress = 0;
@@ -929,10 +998,11 @@ int STLocateSwapRun(void) {
                pairAddress, pairAddress - gKernelBase,
                (long long)((int64_t)pairAddress - (int64_t)triple), config, files);
     } else {
-        printf("no (config, files) pair near the triple matching files == %u\n", derived);
+        printf("no (config, files) pair near the triple matching estimate == %u\n", derived);
+        return 2;
     }
-    printf("all candidates:\n");
-    STLocSwapCandidates(triple, derived);
+    printf("candidate only, identity/write synchronization not verified; no writes\nall candidates:\n");
+    if(STLocSwapCandidates(triple, derived)<0)return 2;
 
     printf("\nread: %lu ok, %lu failed, %lu refused\n",
            gChunksRead, gChunksFailed, gReadsRefused);

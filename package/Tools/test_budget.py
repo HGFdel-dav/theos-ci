@@ -20,7 +20,7 @@ def source_checks():
     old_writer=probe.split('int STWriteKnob(',1)[1].split('#pragma mark - explicit manual budget action',1)[0]
     tests=[
         ('ordinary writer remains 32-bit','size != sizeof(int32_t)' in old_writer and 'int32_t payload = (int32_t)value;' in old_writer),
-        ('ordinary gate retained','STPolicyWriteAllowed(error)' in old_writer and 'BOOL STPolicyRuntimeMutationAvailable(void){return NO;}' in (ROOT/'Sources/STPolicy.m').read_text()),
+        ('ordinary writer retains scoped permission','STPolicyWriteAllowed(error)' in old_writer and 'BOOL STPolicyRuntimeMutationAvailable(void){return STPolicyTargetSupported(NULL);}' in (ROOT/'Sources/STPolicy.m').read_text()),
         ('one separate fixed write',probe.count('sysctlbyname("kern.memorystatus_freeze_budget_multiplier",NULL,NULL,')==1 and 'uint64_t multiplier=100;' in probe),
         ('claim uses atomic compare exchange','atomic_compare_exchange_strong' in policy and 'gBudgetAttemptClaimed' in policy),
         ('explicit confirmation target and root','if(!confirmed)' in policy and 'STPolicyTargetSupported(reason)' in policy and 'geteuid()!=0' in policy),

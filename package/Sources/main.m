@@ -12,6 +12,7 @@
 #import "STPolicy.h"
 #import "STMutations.h"
 #import "STMaintenance.h"
+#import "STRuntime.h"
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -24,7 +25,7 @@
 #include <sysexits.h>
 #include <notify.h>
 #ifndef APELIN_VERSION
-#define APELIN_VERSION "0.6.14"
+#define APELIN_VERSION "0.6.15"
 #endif
 #ifndef APELIN_BUILD_ID
 #define APELIN_BUILD_ID "local-unbuilt"
@@ -292,13 +293,17 @@ static void STPrintUsage(FILE *out) {
           "       migration status [--json] (read-only)\n"
           "       budget [status] [--json] (read-only)\n"
           "       budget renew --confirm-budget-reset [--json] [--dry-run]\n"
+          "       service restore [--dry-run | --confirm-service-change] (watch must be stopped)\n"
+          "       service resume --confirm-service-change (no unresolved current-boot records)\n"
           "       migration apply|resume|rollback --maintenance-confirmed (native validation required)\n"
-          "       klocate | swapfind | clean --dry-run | stats [all] | watch [5...3600]\n"
-          "Default is inspection; no install/startup apply, cleanup or elevation.\n"
-          "Ordinary whitelist writes remain closed; only the separately confirmed budget action may attempt once.\n"
-          "Budget reset is NOT reversible: may permit extra NAND writes, changes window/statistics, no automatic retry.\n"
-          "Capacity is saved only; generic sysctl/kernel writes and priority changes are unavailable.\n"
-          "Readability/diagnostic candidates do NOT prove permission or correct addresses.\n",out);
+          "       klocate | swapfind | clean --dry-run | stats [all] | watch [15...3600]\n"
+          "Default command is inspection. Explicit tuning opt-in permits bounded runtime apply; no automatic elevation.\n"
+          "Settings/list saves notify the daemon; saved options are not proof of runtime success.\n"
+          "Budget renewal is separately confirmed, NOT automatic or reversible; no retry.\n"
+          "Original ordinary defaults and saved explicit targets share one verified runtime path; unsupported values are reported per item.\n"
+          "Capacity remains deferred. Raw kernel writes and swap deletion remain blocked.\n"
+          "Inactive-priority protection uses a recorded system request, not foreground forcing or an App relaunch.\n"
+          "Readability/diagnostic candidates do NOT prove permission, correct addresses, or smoother device behavior.\n",out);
 }
 static void STPrintKnobInfo(NSString *name) {
     name=STKnobCanonicalName(name)?:name;STItem *item=STProbeNamed(name);
@@ -308,25 +313,12 @@ static void STPrintKnobInfo(NSString *name) {
         name.UTF8String,item.note.UTF8String,(item.present?item.valueSummary:item.errorLabel).UTF8String,writable?"yes (sysctl may refuse)":"no",low,high);
 }
 static int STRunStatus(BOOL json) {
-    NSDictionary *settings=STCurrentSettings();
-    id targets=settings[@"targets"];if(![targets isKindOfClass:NSDictionary.class])targets=@{};
-    NSMutableArray *rows=[NSMutableArray array];NSUInteger pending=0;
-    for(NSString *key in [[targets allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
-        STItem *item=STProbeNamed(key);id target=targets[key];
-        BOOL equal=item.present&&item.kind==STKindInt&&[target isKindOfClass:NSNumber.class]&&item.signedValue==[target longLongValue];
-        if(!equal)pending++;
-        [rows addObject:@{@"key":key,@"target":target,@"current":item.present?item.valueSummary:@"unreadable",@"state":equal?@"equal_now":@"pending"}];
-    }
-    NSDictionary *status=@{@"tuning_enabled":@(STPolicyTuningEnabled()),@"sysctlWritesAvailable":@(STPolicyRuntimeMutationAvailable()),@"targets":rows,@"pending":@(pending),@"lastTransaction":STMutationStatus(),@"capacityState":@"saved_only_unverified",@"protectionState":@"saved_only_unverified",@"kernelWritesAvailable":@NO,@"cleanupAvailable":@NO};
+    NSDictionary *status=STRuntimeStatus();
     if(json) {
         NSData *bytes=[NSJSONSerialization dataWithJSONObject:status options:NSJSONWritingPrettyPrinted error:NULL];
         if(!bytes)return EX_DATAERR;fwrite(bytes.bytes,1,bytes.length,stdout);puts("");
-    } else {
-        printf("mode: %s; %lu explicit sysctl targets, %lu pending\n",STPolicyTuningEnabled()?"explicit permission (not automatic)":"inspection only",(unsigned long)[targets count],(unsigned long)pending);
-        for(NSDictionary *row in rows)printf("%s: %s, current %s\n",[row[@"key"] UTF8String],[row[@"state"] UTF8String],[row[@"current"] UTF8String]);
-        printf("capacity/protection: saved only, NOT applied; last transaction %s\n",[STMutationStatus()[@"state"] UTF8String]);
-    }
-    return pending?EX_SOFTWARE:EX_OK;
+    } else printf("runtime receipt (not a performance test): %s\n",status.description.UTF8String);
+    return [@[@"applied",@"disabled"] containsObject:status[@"state"]]?EX_OK:EX_UNAVAILABLE;
 }
 static int STRunSettings(NSArray<NSString *> *words,BOOL dryRun) {
     if(words.count==0) {
@@ -358,9 +350,9 @@ static int STRunSettings(NSArray<NSString *> *words,BOOL dryRun) {
 static int STRunProtect(NSArray<NSString *> *words,BOOL dryRun) {
     if(words.count==0||(words.count==1&&[words[0] isEqual:@"list"])) {
         for(NSString *identifier in STBandProtectedIdentifiers())puts(identifier.UTF8String);
-        puts("list is saved only; priority protection NOT applied on this candidate");return EX_OK;
+        puts("saved selection only; use status for the latest protection receipt (not proof of live processes)");return EX_OK;
     }
-    if(words.count==1&&[words[0] isEqual:@"apply"]){fputs("protection restore semantics unverified; no priority set\n",stderr);return EX_UNAVAILABLE;}
+    if(words.count==1&&[words[0] isEqual:@"apply"])return STRuntimeApply(dryRun,YES);
     if(words.count!=2||![@[@"add",@"remove"] containsObject:words[0]])return EX_USAGE;
     if(dryRun){puts("dry run: list unchanged");return EX_OK;}
     NSString *error=nil;BOOL ok=[words[0] isEqual:@"add"]?STBandAddProtected(words[1],&error):STBandRemoveProtected(words[1],&error);
@@ -368,33 +360,12 @@ static int STRunProtect(NSArray<NSString *> *words,BOOL dryRun) {
     puts("list saved and read back; this is NOT active process protection");return EX_OK;
 }
 static int STApplySettings(BOOL dryRun) {
-    NSDictionary *settings=STCurrentSettings();
-    // Saved capacity/protection choices must not be silently skipped while an
-    // unrelated sysctl is changed and the overall operation reported success.
-    if(settings[@"capacity_mb"]||[settings[@"swap_all_apps"] boolValue]||STBandProtectedIdentifiers().count) {
-        fputs("apply blocked before any write: saved capacity/swap-all/protection is not validated on this kernel\n",stderr);return EX_UNAVAILABLE;
-    }
-    return STMutationApplySaved(settings,dryRun);
+    return STRuntimeApply(dryRun,NO);
 }
 static int STRunWatch(NSArray<NSString *> *words,BOOL dryRun) {
-    long long interval=15;
-    if(words.count>1||(words.count==1&&(!STParseInteger(words[0],&interval)||interval<5||interval>3600)))return EX_USAGE;
-    if(dryRun){puts("dry run: inspection-only watch, no startup apply or cleanup");return EX_OK;}
-    puts("inspection-only watch: initial read and readback on settings notifications; no automatic apply or cleanup");
-    int notification=-1;
-    if(notify_register_check(STPathsSettingsChangedNotification.UTF8String,&notification)!=NOTIFY_STATUS_OK)return EX_UNAVAILABLE;
-    __block int result=EX_OK;
-    @try {
-        while(!STPolicyCanceled()) {
-            @autoreleasepool {
-                int changed=0;notify_check(notification,&changed);
-                if(changed){printf("settings notification: %s\n",STCurrentSettings().description.UTF8String);result=STRunStatus(NO);}
-                struct timespec remaining={(time_t)interval,0};
-                while(nanosleep(&remaining,&remaining)!=0&&errno==EINTR&&!STPolicyCanceled()){}
-            }
-        }
-    } @finally {notify_cancel(notification);}
-    return STPolicyCanceled()?EX_TEMPFAIL:result;
+    long long interval=30;
+    if(words.count>1||(words.count==1&&(!STParseInteger(words[0],&interval)||interval<15||interval>3600)))return EX_USAGE;
+    return STRuntimeWatch((unsigned)interval,dryRun);
 }
 static void STReportLogTail(void) {
     // Keep the upstream 4KiB report window, but read the resolved bootstrap log
@@ -478,7 +449,7 @@ int main(int argc,char **argv) {
     (void)argc;(void)argv;setvbuf(stdout,NULL,_IOLBF,0);STPolicyInstallCancelHandlers();
     @autoreleasepool {
         NSArray *args=NSProcessInfo.processInfo.arguments;NSMutableArray *words=[NSMutableArray array];
-        NSString *command=nil;BOOL json=NO,dry=NO,info=NO,maintenanceConfirmed=NO,budgetConfirmed=NO;
+        NSString *command=nil;BOOL json=NO,dry=NO,info=NO,maintenanceConfirmed=NO,budgetConfirmed=NO,serviceConfirmed=NO;
         for(NSUInteger i=1;i<args.count;i++) {
             NSString *arg=args[i];
             if([arg isEqual:@"--version"]){printf("swaptune %s (%s)\n",APELIN_VERSION,APELIN_BUILD_ID);return EX_OK;}
@@ -488,6 +459,7 @@ int main(int argc,char **argv) {
             if([arg isEqual:@"--info"]){info=YES;continue;}
             if([arg isEqual:@"--maintenance-confirmed"]){maintenanceConfirmed=YES;continue;}
             if([arg isEqual:@"--confirm-budget-reset"]){budgetConfirmed=YES;continue;}
+            if([arg isEqual:@"--confirm-service-change"]){serviceConfirmed=YES;continue;}
             if([arg hasPrefix:@"-"]){STPrintUsage(stderr);return EX_USAGE;}
             if(!command)command=arg;else[words addObject:arg];
         }
@@ -496,6 +468,13 @@ int main(int argc,char **argv) {
         if(info&&![command isEqual:@"set"])return EX_USAGE;
         if(maintenanceConfirmed&&![command isEqual:@"migration"])return EX_USAGE;
         if(budgetConfirmed&&![command isEqual:@"budget"])return EX_USAGE;
+        if(serviceConfirmed&&![command isEqual:@"service"])return EX_USAGE;
+        if([command isEqual:@"service"]) {
+            if(words.count!=1||json||info)return EX_USAGE;
+            if([words[0] isEqual:@"restore"])return (dry||serviceConfirmed)?STRuntimeRestore(dry):EX_NOPERM;
+            if([words[0] isEqual:@"resume"])return (!dry&&serviceConfirmed)?STRuntimeResume():EX_NOPERM;
+            return EX_USAGE;
+        }
         if([command isEqual:@"budget"])return STRunBudget(words,budgetConfirmed,dry,json);
         if([command isEqual:@"info"])return (words.count||dry||info)?EX_USAGE:STRunInfo(json);
         if([command isEqual:@"check"])return (words.count||dry||info)?EX_USAGE:STRunCheck();

@@ -6,6 +6,7 @@
 #import "STPolicy.h"
 #import "STPaths.h"
 #import "STSafetyCore.h"
+#import "STLocate.h"
 
 #include <dlfcn.h>
 #include <string.h>
@@ -186,6 +187,25 @@ BOOL STKernelRead64(uint64_t address, uint64_t *value) {
 
 BOOL STKernelAddressLooksKernel(uint64_t address) {
     return STCoreKernelAddress(address);
+}
+
+// Dedicated file-count increase, never an arbitrary-address writer. The
+// primitive is the original libjailbreak int kwrite32(uint64_t,uint32_t) ABI.
+// Rechecking is a best-effort conflict check, NOT atomic against other tweaks.
+STCapDispatch STKernelIncreaseSwapConfig(const STSIObservation *expected,uint32_t files) {
+    STCapDispatch result={false,0};
+    if(!gLibrary||!STCapObservationValid(expected)||files<=expected->configRaw||files>32||
+       !STPolicyCapacityIncreaseAllowed(files))return result;
+    int (*write32)(uint64_t,uint32_t)=(int (*)(uint64_t,uint32_t))dlsym(gLibrary,"kwrite32");
+    if(!write32)return result; // no alternate backend, no 64-bit fallback
+    STSIObservation current={0};
+    if(STLocateSwapObserve(&current)!=STSIOK||!STCapObservationValid(&current)||
+       current.configAddress!=expected->configAddress||current.configRaw!=expected->configRaw||
+       current.segmentBytes!=expected->segmentBytes||files<=current.configRaw||
+       STPolicyCanceled()||!STPolicyCapacityIncreaseAllowed(files))return result;
+    result.submitted=true;
+    result.result=write32(current.configAddress,files); // exactly one 4-byte request
+    return result; // even a nonzero result may have changed memory; caller keeps intent
 }
 
 BOOL STKernelWrite32(uint64_t address,uint32_t value) {

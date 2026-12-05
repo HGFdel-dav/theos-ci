@@ -32,23 +32,23 @@ logged ENVIRONMENT.log python3 Tools/st_package.py environment --theos "$THEOS"
 logged TARGET-SYNTAX.log sh Tools/check_target_sdk.sh
 logged NATIVE-PATHS.log sh Tools/check_native.sh
 logged CLEAN.log make clean THEOS_PACKAGE_SCHEME=roothide
-if ! make package THEOS_PACKAGE_SCHEME=roothide PACKAGE_VERSION=0.6.14 FINALPACKAGE=1 >ci-out/build.log 2>&1; then
+if ! make package THEOS_PACKAGE_SCHEME=roothide PACKAGE_VERSION=0.6.15 FINALPACKAGE=1 >ci-out/build.log 2>&1; then
     cat ci-out/build.log
     exit 1
 fi
 cat ci-out/build.log
-deb=packages/dev.pear.swaptune_0.6.14_iphoneos-arm64e.deb
+deb=packages/dev.pear.swaptune_0.6.15_iphoneos-arm64e.deb
 logged VERIFY.json python3 Tools/st_package.py verify-deb --deb "$deb"
 cp "$deb" ci-out/
 # Archive from the repository root and verify every committed path/blob/mode.
-logged SOURCE-ARCHIVE.json python3 Tools/st_source_archive.py --output "ci-out/SwapTune-0.6.14-Source.zip"
+logged SOURCE-ARCHIVE.json python3 Tools/st_source_archive.py --output "ci-out/SwapTune-0.6.15-Source.zip"
 git rev-parse HEAD >ci-out/SOURCE-COMMIT
 git -C "$THEOS" rev-parse HEAD >ci-out/THEOS-COMMIT
 xcrun clang --version >ci-out/COMPILER.txt
 find .theos -type d -name '*.dSYM' -prune -exec cp -R '{}' ci-out/ \;
 # dSYM generation remains runner-dependent: absence is not a success claim.
 find ci-out -type d -name '*.dSYM' >ci-out/DSYM-LIST.txt
-printf '%s\n' 'SwapTune 0.6.14 manual-budget test candidate; no install/activation/budget call/restart performed.' 'Private permission, loading and actual budget/freezing effects are NOT DEVICE VALIDATED.' 'Budget reset can change its window/statistics and NAND I/O; no rollback, no automatic retries.' >ci-out/BOUNDARY.txt
-python3 -c 'import hashlib,pathlib; root=pathlib.Path("ci-out"); names=["dev.pear.swaptune_0.6.14_iphoneos-arm64e.deb","SwapTune-0.6.14-Source.zip","VERIFY.json","SOURCE-ARCHIVE.json","BOUNDARY.txt","SOURCE-COMMIT"]; print("".join(hashlib.sha256((root/n).read_bytes()).hexdigest()+"  "+n+"\n" for n in names),end="")' >ci-out/SHA256SUMS
+printf '%s\n' 'SwapTune 0.6.15 incomplete smoothness candidate; no install/activation/budget call/restart performed.' 'Service wiring, capacity, private permission, device loading and performance remain UNVALIDATED.' 'Budget renewal is a separate manual command; never invoked by watch or packaging.' >ci-out/BOUNDARY.txt
+python3 -c 'import hashlib,pathlib; root=pathlib.Path("ci-out"); names=["dev.pear.swaptune_0.6.15_iphoneos-arm64e.deb","SwapTune-0.6.15-Source.zip","VERIFY.json","SOURCE-ARCHIVE.json","BOUNDARY.txt","SOURCE-COMMIT"]; print("".join(hashlib.sha256((root/n).read_bytes()).hexdigest()+"  "+n+"\n" for n in names),end="")' >ci-out/SHA256SUMS
 (cd ci-out && shasum -a 256 -c SHA256SUMS)
-printf '%s\n' 'MANUAL_BUDGET_TEST_PACKAGE_VERIFIED 0.6.14; NOT_DEVICE_VALIDATED'
+printf '%s\n' 'LOCAL_CANDIDATE_PACKAGE_STATIC_VERIFIED 0.6.15; INCOMPLETE_NOT_DEVICE_VALIDATED'

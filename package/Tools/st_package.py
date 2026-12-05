@@ -24,7 +24,7 @@ ICONS = {"icon.png": 29, "icon@2x.png": 58, "icon@3x.png": 87}
 PAYLOAD = {"usr/bin/swaptune", DAEMON, ENTRY} | {
     BUNDLE + x for x in ("Info.plist", "Root.plist", "SwapTunePrefs", *ICONS)}
 THEOS_COMMIT = "958fea4f779943505b15b93c88bb4db8d97b346d"
-VERSION = "0.6.14"
+VERSION = "0.6.15"
 
 
 def require(ok, message):
@@ -136,29 +136,26 @@ def render(data, scheme="roothide", prefix=""):
 
 
 def maintainer(data, phase):
-    patterns = {"postinst": "configure|abort-upgrade|abort-remove|abort-deconfigure",
-                "prerm": "remove|upgrade|deconfigure|failed-upgrade"}
-    require(phase in patterns, "unexpected maintainer")
-    lines = [l.strip() for l in data.decode().splitlines() if l.strip()
-             and (not l.strip().startswith("#") or l.strip() == "#!/bin/sh")]
-    expected = ["#!/bin/sh", 'case "${1:-}" in', patterns[phase] + ") ;;",
-                "*) exit 0 ;;", "esac",
-                'launchctl bootout "system/' + LABEL + '" 2>/dev/null || true',
-                'launchctl bootout "user/501/' + LABEL + '" 2>/dev/null || true', "exit 0"]
-    require(lines == expected, "maintainer outside stop-only allowlist: " + phase)
+    # Exact generated scripts: checks apply at source, stage, and extracted DEB.
+    # Changes require new reviewed hashes AND host fake-command path tests.
+    approved = {"postinst": "4b25ccef32e19571775c571b8b276b6b17dd7903a9720620f73f9c4ad09c3ae6",
+                "prerm": "99043fab9220ddb14b4d55c9077b460879051f97e1cde571a3009621174927a1"}
+    require(phase in approved, "unexpected maintainer")
+    require(hashlib.sha256(data).hexdigest() == approved[phase],
+            "maintainer outside exact lifecycle allowlist: " + phase)
 
 
 def daemon(data):
     d = plist(data)
     require(set(d) == {"Label", "ProgramArguments", "Disabled", "RunAtLoad", "KeepAlive",
-                       "ThrottleInterval", "STRequiresRuntimeRootResolution"},
+                       "ThrottleInterval", "UserName"},
             "unexpected launchd trigger/log/path key")
     require(d["Label"] == LABEL and d["ProgramArguments"] == ["/usr/bin/swaptune", "watch"],
-            "wrong dormant daemon target")
-    require(d["Disabled"] is True and d["RunAtLoad"] is False and d["KeepAlive"] is False,
-            "daemon may auto-start")
-    require(d["ThrottleInterval"] == 60 and d["STRequiresRuntimeRootResolution"] is True,
-            "missing dormant-path contract")
+            "wrong scoped daemon target")
+    require(d["Disabled"] is False and d["RunAtLoad"] is True and d["KeepAlive"] is True,
+            "daemon must retain stop/restore follow-up when tuning is disabled")
+    require(type(d["ThrottleInterval"]) is int and d["ThrottleInterval"] == 60 and d["UserName"] == "root",
+            "wrong system-daemon identity or restart throttle")
     return d
 
 
@@ -366,7 +363,7 @@ def source(project=PROJECT, baseline=None):
             and "products" not in archive and "environment" not in archive, "Apelin SDK18.5 still active or stale candidate version")
     return {"layer": "source-only", "status": "PASS", "sdk": "15.5", "arch": "arm64e",
             "scheme": "roothide", "artwork": artwork,
-            "not_proven": ["ObjC compilation", "actual candidate DEB", "runtime read-only watch", "device loading"]}
+            "not_proven": ["ObjC compilation", "actual candidate DEB", "runtime watch/service activation", "device loading", "smoothness benefit"]}
 
 
 def staged_path(stage, destination):

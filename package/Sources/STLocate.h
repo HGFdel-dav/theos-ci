@@ -1,36 +1,35 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 OwnGoal Studio
 //
-// Locates the kernel globals this tool tunes, and writes only the ones it can
-// confirm. The route is the one SwapFix's porting guide documents: find the
-// oid's name string, find the qword that points at it, read the oid's arg1, and
-// accept a candidate variable only when kread32() of it equals what the sysctl
-// reports right now. A write is made at a located address only after that
-// check, only inside the kernel's own __DATA/__DATA_CONST, and is read back
-// afterwards. klocate and swapfind only look.
+// Original locator interfaces retained. Raw writes remain disabled. The new
+// capacity read path binds the scoped target, kernel UUID/layout and code spans
+// before reading exact variables. The old value/shape scanner stays diagnostic;
+// neither path authorizes writes, deletion or atomic restoration.
 
 #import <Foundation/Foundation.h>
+#include "STSwapIdentityCore.h"
+
+/// Same exact-image read path as swapfind; never grants a write permission.
+STSIState STLocateSwapObserve(STSIObservation *observation);
 
 /// One line per target, plus a verified offset table. 0 on success.
 int STLocateRun(void);
 
-/// Read-only: finds the swap triple and the (config, files) pair and prints
-/// them with the capacity check. Writes nothing.
+/// Read-only exact-image observation first; mismatched image may use the old
+/// explicitly unverified heuristic diagnostic. Read/cancel/change failures stop.
 int STLocateSwapRun(void);
 
-/// Sets both swap-file reclaim thresholds to UINT64_MAX (no reclaim). 0 when
-/// applied or already equal; 2 when the triple could not be located.
+/// Original no-reclaim policy preview only. Non-dry calls are refused.
 int STLocateSwapNoReclaim(BOOL dryRun);
 
-/// Sets how many swap files the kernel may create (128 MiB each on this line of
-/// iOS, measured on disk rather than assumed). 0 when applied, 1 when a write
-/// did not stick, 2 when the triple or pair could not be located, and
-/// STLocateSwapSkipped when the ceiling is below the files already in use: the
-/// kernel never gives a swap file back, so only a reboot can lower it.
+/// File-count preview only, not allocation. Reads exact config/active variables;
+/// decreases and requests below active count return STLocateSwapSkipped because
+/// in-flight creation is not synchronized. Non-dry calls are refused.
 #define STLocateSwapSkipped 3
 int STLocateSwapSetConfig(uint32_t files, BOOL dryRun);
 
-/// Puts the two thresholds back to the factory ratio of the hiwater mark.
+/// Compare original ratio preview with target initialization; not saved-value
+/// restoration. Non-dry calls are refused.
 int STLocateSwapRestoreReclaim(BOOL dryRun);
 
 /// Resolves one knob's kernel variable and verifies it against the live sysctl
@@ -41,5 +40,5 @@ int STLocateFindVariable(const char *leaf, uint64_t *address, uint32_t *value);
 /// Reads through the same whitelist the locator uses.
 BOOL STLocateRead32(uint64_t address, uint32_t *value);
 
-/// Writes 4 bytes, only inside __DATA or __DATA_CONST; NO when refused.
+/// Always refuses in this candidate; no raw-write escape hatch.
 BOOL STLocateWrite32(uint64_t address, uint32_t value);

@@ -8,21 +8,19 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>手动预算测试</string>
+			<string>原版核心适配</string>
 			<key>footerText</key>
-			<string>0.6.14 为手动预算测试版：预算重算仅能在命令行明确确认后尝试一次，安装、打开设置、保存配置或后台观察均不会触发。重算会改变预算窗口与统计，可能增加闪存写出和耗电，不能回滚，也可能仍无预算；手机权限与效果尚未验证。普通调参、扩容、保护和清理继续关闭。</string>
+			<string>0.6.15本地候选：沿原参数组逐项应用并读回；部分值比系统默认更积极，可能增加闪存写入、耗电或切换卡顿，真机收益未验。目标仍是打字、开App和切换顺畅，不承诺全保活。不支持或超范围的项单独报告，选项已保存≠当前已生效；没有配置不自动开启，不自动重算预算。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>label</key>
-			<string>允许手动参数写入（尚未开放）</string>
+			<string>启用原核心调优</string>
 			<key>get</key>
 			<string>tuningEnabled:</string>
 			<key>set</key>
 			<string>setTuningEnabled:specifier:</string>
-			<key>enabled</key>
-			<false/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -38,7 +36,7 @@
 			<key>label</key>
 			<string>虚拟内存</string>
 			<key>footerText</key>
-			<string>容量仅保存选择，不自动应用；iOS15.5 内核写入身份与收益尚未验证。不会自动清理或重启。</string>
+			<string>保留容量选择，后台按支持能力自动应用；保存不是生效证明。不支持、暂缓或失败会在容量回执中说明，不自动清理或重启。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -76,7 +74,7 @@
 			<key>label</key>
 			<string>应用保护</string>
 			<key>footerText</key>
-			<string>保留应用选择，但不把名单保存当作保护生效。恢复原始优先级尚未核实，当前不写进程优先级。</string>
+			<string>应用名单后台读取并保存，运行端自动处理。名单已保存不等于保护已生效；以保护回执及原因说明为准。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -94,13 +92,13 @@
 			<key>label</key>
 			<string>运行状态</string>
 			<key>footerText</key>
-			<string>显示当前观察值与显式参数事务回执，静态检查与手机验收分开。</string>
+			<string>仅展示匹配本设备、本次开机的服务回执。没有有效回执即显示未收到；最近回执不代表服务实时在线，静态检查不代表真机生效。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSTitleValueCell</string>
 			<key>label</key>
-			<string>守护进程状态</string>
+			<string>后台服务回执时间</string>
 			<key>get</key>
 			<string>daemonText:</string>
 		</dict>
@@ -111,6 +109,16 @@
 			<string>最近套用结果</string>
 			<key>get</key>
 			<string>applyStatusText:</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSTitleValueCell</string>
+			<key>label</key><string>冻结策略回执</string>
+			<key>get</key><string>freezerText:</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSTitleValueCell</string>
+			<key>label</key><string>容量应用回执</string>
+			<key>get</key><string>capacityResultText:</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -156,7 +164,7 @@
 			<key>cell</key>
 			<string>PSTitleValueCell</string>
 			<key>label</key>
-			<string>受保护应用（运行中）</string>
+			<string>保护应用回执</string>
 			<key>get</key>
 			<string>protectedRunningText:</string>
 		</dict>
