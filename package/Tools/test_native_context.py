@@ -136,6 +136,7 @@ class DriverTests(unittest.TestCase):
         specs,fixture,marker=inputs(kind);calls=[];builds=[];prepared=[]
         mutants=module.MUTANTS
         labels={row[0]:row[-1] for row in mutants}
+        scenarios=re.findall(r'\{ "([a-z-]+)", test\w+ \}',service.FIXTURE.read_text())
         def materialize(root,passed_fixture,passed_marker,passed_specs,folder,mutation=None):
             self.assertEqual(root,ROOT);self.assertEqual(passed_fixture,fixture)
             self.assertEqual(passed_marker,marker);self.assertEqual(passed_specs,specs)
@@ -160,17 +161,23 @@ class DriverTests(unittest.TestCase):
             if behavior=='cancel-run':raise KeyboardInterrupt
             if name=='good':
                 if behavior=='good-fail':return SimpleNamespace(returncode=1,stdout='',stderr='injected')
-                return SimpleNamespace(returncode=0,stdout=('RUNTIME_CONTRACT_PASS' if kind=='runtime' else 'SERVICE_RUNTIME_PASS')+' MOCK_NOT_NATIVE\n',stderr='')
+                if kind=='service':
+                    selected=[cmd[1]] if len(cmd)==2 else scenarios
+                    out=''.join('SERVICE_RUNTIME_CASE_'+kind+' '+case+'\n' for case in selected for kind in ('BEGIN','PASS'))
+                    out+='SERVICE_RUNTIME_PASS %d scenarios 999 assertions REAL_PRODUCTION_FAKE_EXTERNAL_IO\n'%len(selected)
+                    return SimpleNamespace(returncode=0,stdout=out,stderr='')
+                return SimpleNamespace(returncode=0,stdout='RUNTIME_CONTRACT_PASS MOCK_NOT_NATIVE\n',stderr='')
             if behavior=='mutant-escape':return SimpleNamespace(returncode=0,stdout='',stderr='')
             label=labels[name] if behavior!='wrong-marker' else 'wrong-assertion'
             code=-signal.SIGABRT if behavior!='wrong-signal' else -signal.SIGSEGV
             prefix='RUNTIME_CONTRACT_FAIL ' if kind=='runtime' else 'SERVICE_RUNTIME_FAIL '
-            return SimpleNamespace(returncode=code,stdout='',stderr=prefix+label+'\n')
+            out='SERVICE_RUNTIME_CASE_BEGIN '+cmd[1]+'\n' if kind=='service' else ''
+            return SimpleNamespace(returncode=code,stdout=out,stderr=prefix+label+'\n')
         with ExitStack() as stack:
             stack.enter_context(patch.object(module.platform,'system',return_value='Darwin'))
             stack.enter_context(patch.dict(os.environ,{'GITHUB_ACTIONS':'true'}))
             stack.enter_context(patch.object(module.resource,'setrlimit'))
-            stack.enter_context(patch.object(module,'source_check',return_value={}))
+            stack.enter_context(patch.object(module,'source_check',return_value={'scenario_names':scenarios}))
             stack.enter_context(patch.object(module,'materialize',side_effect=materialize))
             stack.enter_context(patch.object(module.subprocess,'run',side_effect=run))
             stack.enter_context(redirect_stdout(io.StringIO()))
@@ -178,13 +185,17 @@ class DriverTests(unittest.TestCase):
                 self.assertEqual(module.native(),0)
                 self.assertEqual(builds,['good']+[row[0] for row in mutants])
                 self.assertEqual(prepared,[None]+[(row[1],row[2]) for row in mutants])
-                self.assertEqual(len(calls),2*(1+len(mutants)))
+                self.assertEqual(len(calls),2+(3 if kind=='service' else 2)*len(mutants))
+                if kind=='service':
+                    runs=[cmd for cmd,_ in calls if cmd[0]!='xcrun']
+                    self.assertEqual([Path(cmd[0]).name for cmd in runs],['good']+[n for row in mutants for n in ('good',row[0])])
+                    self.assertEqual([cmd[1] for cmd in runs[1:]],[row[3] for row in mutants for _ in range(2)])
             else:
                 error={'build-fail':subprocess.CalledProcessError,'cancel-build':KeyboardInterrupt,'cancel-run':KeyboardInterrupt,'timeout':subprocess.TimeoutExpired}.get(behavior,AssertionError)
                 with self.assertRaises(error):module.native()
                 if behavior in ['build-fail','cancel-build']:self.assertEqual(len(calls),1)
                 elif behavior in ['good-fail','cancel-run','timeout']:self.assertEqual(len(calls),2)
-                else:self.assertEqual(len(calls),4)
+                else:self.assertEqual(len(calls),5 if kind=='service' else 4)
         return calls
 
     def test_all_native_variants_dispatch_once_with_original_strict_flags(self):
@@ -214,6 +225,6 @@ class DriverTests(unittest.TestCase):
 
     def test_existing_source_checks_prepare_all_original_scenarios(self):
         report=runtime.source_check();self.assertFalse(report['Apple_executed']);self.assertEqual(report['negative_variants_prepared'],6)
-        report=service.source_check();self.assertEqual(report['scenarios_prepared'],44);self.assertEqual(report['negative_variants_prepared'],27);self.assertEqual(report['Apple_executed'],0)
+        report=service.source_check();self.assertEqual(report['scenarios_prepared'],45);self.assertEqual(report['negative_variants_prepared'],27);self.assertEqual(report['Apple_executed'],0)
 
 if __name__=='__main__':unittest.main(verbosity=2)

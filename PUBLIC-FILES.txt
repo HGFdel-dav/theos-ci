@@ -61,6 +61,7 @@ package/Tools/fixtures/19f77-code.bin
 package/Tools/fixtures/19f77-header.bin
 package/Tools/mkicon.sh
 package/Tools/native_context.py
+package/Tools/service_test_oracles.py
 package/Tools/st_ci_build.sh
 package/Tools/st_package.py
 package/Tools/st_source_archive.py
@@ -96,6 +97,8 @@ package/Tools/test_probe_contracts.m
 package/Tools/test_runtime_contracts.m
 package/Tools/test_runtime_contracts.py
 package/Tools/test_safety_core.c
+package/Tools/test_service_mutant_cases.inc
+package/Tools/test_service_oracles.py
 package/Tools/test_service_runtime.py
 package/Tools/test_service_runtime_native.m
 package/Tools/test_service_scripts.py

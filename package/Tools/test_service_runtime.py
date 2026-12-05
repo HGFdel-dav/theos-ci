@@ -15,6 +15,7 @@ import signal
 import subprocess
 import tempfile
 from native_context import extract, materialize, render
+from service_test_oracles import require_good, require_mutant, report_result
 
 S = Path(__file__).resolve().parents[1]
 FIXTURE = S / 'Tools/test_service_runtime_native.m'
@@ -56,8 +57,8 @@ def production():
 # are failures of this test driver, not evidence of detecting the intended defect.
 MUTANTS = [
     ('stale-receipt', '[value[@"lifecycle"][@"journalSnapshot"] isEqual:journal]', 'YES', 'receipt', 'receipt-stale-restore-rejected'),
-    ('restore-delegation', 'result=STRunApply(dry,NO,YES);', 'result=STRunApply(dry,NO,NO);', 'master-on', 'master-on-restored'),
-    ('restore-master', 'BOOL enabled=configuredEnabled&&!restoreOnly;', 'BOOL enabled=configuredEnabled;', 'master-on', 'master-on-ok'),
+    ('restore-delegation', 'result=STRunApply(dry,NO,YES);', 'result=STRunApply(dry,NO,NO);', 'restore-dispatch', 'restore-dispatch-only-recorded-undo'),
+    ('restore-master', 'BOOL enabled=configuredEnabled&&!restoreOnly;', 'BOOL enabled=configuredEnabled;', 'restore-dispatch', 'restore-dispatch-only-recorded-undo'),
     ('restore-lock', 'if(!dry&&daemonLease<0)', 'if(NO&&!dry&&daemonLease<0)', 'restore-lock', 'restore-lock-refused'),
     ('settings-binding', 'if(gRollback||!same)', 'if(gRollback)', 'settings-change', 'settings-no-submit'),
     ('quiesce-first', 'journal[@"quiesced"]=@YES;', 'journal[@"quiesced"]=@NO;', 'master-on', 'master-on-quiesced-before-submit'),
@@ -100,7 +101,9 @@ def check_delimiters(text, label):
 
 def source_check():
     code, manifest = production()
-    fixture = FIXTURE.read_text() + '\n' + (S / 'Tools/test_core_runtime_cases.inc').read_text() + '\n' + (S / 'Tools/test_capacity_runtime_cases.inc').read_text()
+    fixture = FIXTURE.read_text() + '\n' + '\n'.join(
+        (S / 'Tools' / name).read_text() for name in
+        ('test_core_runtime_cases.inc', 'test_capacity_runtime_cases.inc', 'test_service_mutant_cases.inc'))
     check_delimiters(code, 'production-extraction')
     check_delimiters(fixture, 'fixture-and-cases')
     check_delimiters('T([x isEqual:@"pending"], "label"); /* [ignored */', 'lexical-positive')
@@ -120,8 +123,10 @@ def source_check():
     if '#include "ServiceRuntime.inc"' not in fixture:
         raise AssertionError('fixture must compile verbatim extraction')
     scenarios = re.findall(r'\{ "([a-z-]+)", test\w+ \}', fixture)
-    if len(scenarios) < 15 or len(scenarios) != len(set(scenarios)):
+    if len(scenarios) != 45 or len(scenarios) != len(set(scenarios)):
         raise AssertionError(('scenario table incomplete', scenarios))
+    if len(MUTANTS) != 27 or len({row[0] for row in MUTANTS}) != 27:
+        raise AssertionError('all 27 distinct mutants are required')
     for name, old, new, scenario, label in MUTANTS:
         if code.count(old) != 1 or old == new:
             raise AssertionError(('mutant anchor changed', name, code.count(old)))
@@ -130,7 +135,7 @@ def source_check():
         render(S, FIXTURE, '#include "ServiceRuntime.inc"', specs(), (old, new))
     _, assembled = render(S, FIXTURE, '#include "ServiceRuntime.inc"', specs())
     return {'generated_files': sorted(assembled), 'mode': 'source/extraction ONLY', 'production_sha256': hashlib.sha256(code.encode()).hexdigest(),
-            'extraction_ranges': manifest, 'scenarios_prepared': len(scenarios),
+            'extraction_ranges': manifest, 'scenarios_prepared': len(scenarios), 'scenario_names': scenarios,
             'negative_variants_prepared': len(MUTANTS), 'Apple_builds': 0,
             'Apple_executed': 0, 'device_executed': 0}
 
@@ -139,7 +144,8 @@ def native():
     if platform.system() != 'Darwin' or os.environ.get('GITHUB_ACTIONS') != 'true':
         print('SERVICE_RUNTIME_NATIVE_NOT_RUN: Darwin + GITHUB_ACTIONS=true required; local execution refused')
         return 2
-    source_check()
+    report = source_check()
+    cases = report['scenario_names']
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     variants = [('good', None, None, None)] + [
         (name, (old, new), case, label)
@@ -147,6 +153,12 @@ def native():
     with tempfile.TemporaryDirectory(prefix='swaptune-service-runtime-') as tmp:
         d = Path(tmp)
         for name, mutation, case, label in variants:
+            if label:
+                print('SERVICE_RUNTIME_CONTROL ' + name + ' ' + case, flush=True)
+                control = subprocess.run([str(d / 'good'), case], capture_output=True,
+                                         text=True, timeout=30)
+                report_result(name, 'unmodified-control', case, control)
+                require_good(control, [case])
             folder = d / (name + '-source')
             primary = materialize(S, FIXTURE, '#include "ServiceRuntime.inc"', specs(), folder, mutation)
             binary = d / name
@@ -158,14 +170,12 @@ def native():
             subprocess.run(cmd, check=True, timeout=120)
             result = subprocess.run([str(binary)] + ([case] if case else []),
                                     capture_output=True, text=True, timeout=30)
+            report_result(name, 'mutant' if label else 'unmodified-full', case, result)
             if label:
-                failures = re.findall(r'^SERVICE_RUNTIME_FAIL (.+)$', result.stderr, re.M)
-                if result.returncode != -signal.SIGABRT or failures != [label]:
-                    raise AssertionError((name, result.returncode, failures, result.stdout, result.stderr))
+                require_mutant(result, case, label)
                 print('SERVICE_RUNTIME_MUTANT_KILLED ' + name + ' SIGABRT ' + label, flush=True)
-            elif result.returncode or 'SERVICE_RUNTIME_PASS ' not in result.stdout:
-                raise AssertionError(('good', result.returncode, result.stdout, result.stderr))
             else:
+                require_good(result, cases)
                 print(result.stdout, end='', flush=True)
     print('SERVICE_RUNTIME_COMPLETE REAL_PRODUCTION_FAKE_EXTERNAL_IO; NOT_DEVICE_OR_WATCH_INTEGRATION')
     return 0

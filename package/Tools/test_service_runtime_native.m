@@ -404,6 +404,7 @@ static void testReceipt(void) {
 }
 #include "test_core_runtime_cases.inc"
 #include "test_capacity_runtime_cases.inc"
+#include "test_service_mutant_cases.inc"
 struct Case {const char *name;void (*run)(void);};
 static const struct Case scenarios[]={
     { "missing", testMissing }, { "master-on", testMaster },
@@ -430,13 +431,15 @@ static const struct Case scenarios[]={
     { "capacity-grow", testCapacityGrow }, { "capacity-decrease", testCapacityDecreaseRestore },
     { "capacity-unknown", testCapacityUnknown }, { "capacity-cancel", testCapacityCancel },
     { "capacity-persistence", testCapacityPersistence }, { "capacity-malformed", testCapacityMalformed },
-    { "capacity-fresh", testCapacityFreshReceipt }, { "capacity-permission", testCapacityPermission }
+    { "capacity-fresh", testCapacityFreshReceipt }, { "capacity-permission", testCapacityPermission },
+    { "restore-dispatch", testRestoreDispatch }
 };
 int main(int argc,const char **argv) {@autoreleasepool {
     for(size_t i=0;i<sizeof(scenarios)/sizeof(scenarios[0]);i++) {
         if(argc==2&&strcmp(argv[1],scenarios[i].name))continue;
+        printf("SERVICE_RUNTIME_CASE_BEGIN %s\n",scenarios[i].name);fflush(stdout);
         scenarios[i].run();cases++;
-        printf("SERVICE_RUNTIME_CASE_PASS %s\n",scenarios[i].name);
+        printf("SERVICE_RUNTIME_CASE_PASS %s\n",scenarios[i].name);fflush(stdout);
     }
     T(cases>0&&argc<=2,"scenario-selected");
     printf("SERVICE_RUNTIME_PASS %u scenarios %u assertions REAL_PRODUCTION_FAKE_EXTERNAL_IO\n",cases,checks);

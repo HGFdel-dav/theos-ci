@@ -198,6 +198,6 @@ class SourceContracts(unittest.TestCase):
         self.assertNotEqual(items['tuningEnabled:'].get('enabled'),False)
         self.assertFalse(items['swapAllApps:']['enabled'])
         self.assertNotIn('default',items['tuningEnabled:'])
-        self.assertIn('0.6.17',SRC);self.assertIn('选项已保存≠当前已生效',str(PLIST))
+        self.assertIn('0.6.18',SRC);self.assertIn('选项已保存≠当前已生效',str(PLIST))
 
 if __name__ == '__main__': unittest.main(verbosity=2)
