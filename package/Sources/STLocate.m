@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <sys/sysctl.h>
 
 typedef struct {
@@ -665,24 +666,39 @@ static BOOL STLocSwapDerivedFiles(unsigned *files) {
 // Exact-19F77 read-only path, independent of the heuristic scanner's layout
 // cache. The raw reads remain bounded by the pinned header/code/data manifest.
 static bool STLocIdentityRead(void *context,uint64_t a,void *p,size_t n) {
-    (void)context;return STKernelReadBuffer(a,p,n);
+    STLocalCapIssue *issue=(STLocalCapIssue *)context;int primitiveResult=0;
+    BOOL ok=STKernelReadBufferDetailed(a,p,n,&primitiveResult);
+    if(!ok&&issue)*issue=(STLocalCapIssue){STLocalCapStageKernelRead,STLocalCapKindPrimitiveReadResult,primitiveResult};
+    return ok;
 }
 static bool STLocIdentityCanceled(void *context) {
     (void)context;return STPolicyCanceled();
 }
-static STSIState STLocObserveIdentity(STSIObservation *observation) {
+static STSIState STLocObserveIdentity(STSIObservation *observation,STLocalCapIssue *issue) {
     memset(observation,0,sizeof(*observation));
-    if(STPolicyCanceled())return STSICanceled;
-    if(!STPolicyTargetSupported(NULL))return STSITarget;
-    NSString *error=nil;STKernelConstants c;
-    if(!STKernelLoad(&error)||!STKernelConstantsRead(&c,&error))return STSIReadFailed;
-    STSIOps ops={STLocIdentityRead,STLocIdentityCanceled,NULL};
-    return STSIObserve(true,c.staticBase,c.kernelBase,c.slide,&ops,observation);
+    if(issue)*issue=(STLocalCapIssue){STLocalCapStageNone,STLocalCapKindNone,0};
+    if(STPolicyCanceled()){if(issue)*issue=(STLocalCapIssue){STLocalCapStageCancellation,STLocalCapKindCanceled,ECANCELED};return STSICanceled;}
+    if(!STPolicyTargetSupported(NULL)){if(issue)*issue=(STLocalCapIssue){STLocalCapStageTarget,STLocalCapKindTargetGate,0};return STSITarget;}
+    NSString *error=nil;STLocalCapIssue loadIssue={0};STKernelConstants constants;
+    if(!STKernelLoadDetailed(&error,&loadIssue)){if(issue)*issue=loadIssue;return STSIReadFailed;}
+    STLocalCapIssue constantsIssue={0};
+    if(!STKernelConstantsReadDetailed(&constants,&error,&constantsIssue)){if(issue)*issue=constantsIssue;return STSIReadFailed;}
+    STSIOps ops={STLocIdentityRead,STLocIdentityCanceled,issue};
+    STSIState state=STSIObserve(true,constants.staticBase,constants.kernelBase,constants.slide,&ops,observation);
+    if(issue&&state!=STSIOK) {
+        if(state==STSICanceled)*issue=(STLocalCapIssue){STLocalCapStageCancellation,STLocalCapKindCanceled,ECANCELED};
+        else if(state==STSIReadFailed&&issue->stage==STLocalCapStageNone)
+            *issue=(STLocalCapIssue){STLocalCapStageKernelRead,STLocalCapKindPrimitiveReadResult,EIO};
+        else if(state!=STSIReadFailed)*issue=(STLocalCapIssue){STLocalCapStageValidation,STLocalCapKindIdentityRejected,(int)state};
+    }
+    return state;
 }
-STSIState STLocateSwapObserve(STSIObservation *observation) {
-    if(!observation)return STSIValues;
-    return STLocObserveIdentity(observation);
+STSIState STLocateSwapObserveDetailed(STSIObservation *observation,STLocalCapIssue *issue) {
+    if(issue)*issue=(STLocalCapIssue){STLocalCapStageNone,STLocalCapKindNone,0};
+    if(!observation){if(issue)*issue=(STLocalCapIssue){STLocalCapStageValidation,STLocalCapKindInvalidInput,EINVAL};return STSIValues;}
+    return STLocObserveIdentity(observation,issue);
 }
+STSIState STLocateSwapObserve(STSIObservation *observation) { return STLocateSwapObserveDetailed(observation,NULL); }
 static const char *STLocIdentityIssue(STSIState state) {
     switch(state) {
         case STSIOK:return "exact production image matched; sampled values only";
@@ -721,7 +737,7 @@ int STLocateSwapNoReclaim(BOOL dryRun) {
         fprintf(stderr,"swap mutation unavailable: candidate identity and live-file ownership unverified on 19F77; no write\n");
         return 2;
     }
-    STSIObservation observation;STSIState identity=STLocObserveIdentity(&observation);
+    STSIObservation observation;STSIState identity=STLocObserveIdentity(&observation,NULL);
     if(identity!=STSIOK){printf("exact-image preview unavailable: %s; no write\n",STLocIdentityIssue(identity));return 2;}
     STLocPrintIdentity(&observation);
     puts("original no-reclaim preview: two thresholds would be UINT64_MAX; this is not a guarantee against reclamation; no write");
@@ -782,7 +798,7 @@ int STLocateSwapRestoreReclaim(BOOL dryRun) {
         fprintf(stderr,"swap mutation unavailable: candidate identity and live-file ownership unverified on 19F77; no write\n");
         return 2;
     }
-    STSIObservation observation;STSIState identity=STLocObserveIdentity(&observation);
+    STSIObservation observation;STSIState identity=STLocObserveIdentity(&observation,NULL);
     if(identity!=STSIOK){printf("exact-image preview unavailable: %s; no write\n",STLocIdentityIssue(identity));return 2;}
     STLocPrintIdentity(&observation);
     if(observation.hiwater>UINT64_MAX/34){puts("original ratio would overflow; no preview or write");return 2;}
@@ -854,7 +870,7 @@ int STLocateSwapSetConfig(uint32_t files, BOOL dryRun) {
         printf("a config of %u files is outside 1...32\n", files);
         return 2;
     }
-    STSIObservation observation;STSIState identity=STLocObserveIdentity(&observation);
+    STSIObservation observation;STSIState identity=STLocObserveIdentity(&observation,NULL);
     if(identity==STSIOK) {
         STLocPrintIdentity(&observation);
         printf("dry run request %u files: configuration ceiling only, not immediate allocation\n",files);
@@ -943,7 +959,7 @@ static int STLocSwapCandidates(uint64_t triple, unsigned expectedFiles) {
 }
 
 int STLocateSwapRun(void) {
-    STSIObservation observation;STSIState identity=STLocObserveIdentity(&observation);
+    STSIObservation observation;STSIState identity=STLocObserveIdentity(&observation,NULL);
     if(identity==STSIOK) {
         STLocPrintIdentity(&observation);
         STItem *sample=STProbeNamed(@"vm.swapusage");

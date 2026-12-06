@@ -8,8 +8,10 @@
 
 #import <Foundation/Foundation.h>
 #include "STSwapIdentityCore.h"
+#include "STLocalRepairCore.h"
 
 /// Same exact-image read path as swapfind; never grants a write permission.
+STSIState STLocateSwapObserveDetailed(STSIObservation *observation,STLocalCapIssue *issue);
 STSIState STLocateSwapObserve(STSIObservation *observation);
 
 /// One line per target, plus a verified offset table. 0 on success.

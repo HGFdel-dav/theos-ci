@@ -7,6 +7,7 @@
 
 #import <Foundation/Foundation.h>
 #include "STCapacityCore.h"
+#include "STLocalRepairCore.h"
 
 /// One exact config increase only; result.submitted means the primitive was
 /// invoked even when it reports an error. Never retry or infer rollback.
@@ -35,6 +36,9 @@ typedef struct {
 /// and resolves the read functions. NO and *error when no candidate answered;
 /// no second technique is tried.
 BOOL STKernelLoad(NSString **error);
+BOOL STKernelLoadDetailed(NSString **error,STLocalCapIssue *issue);
+BOOL STKernelConstantsReadDetailed(STKernelConstants *constants,NSString **error,STLocalCapIssue *issue);
+BOOL STKernelReadBufferDetailed(uint64_t address,void *buffer,size_t size,int *primitiveResult);
 
 /// The path the library was loaded from, once STKernelLoad() succeeded.
 NSString *STKernelLibraryPath(void);

@@ -80,7 +80,8 @@ class FixtureMacroTests(unittest.TestCase):
         self.assertNotIn(OLD, text)
         before = text.replace(FIXED, OLD)
         result = self.expect(prepare(fixture, overrides={fixture.name: before}), False, 'exact old expression')
-        self.assertIn('test_service_runtime_native.m:302:', result.stderr)
+        expected_line=text[:text.index(FIXED)].count('\n')+1
+        self.assertIn(f'test_service_runtime_native.m:{expected_line}:', result.stderr)
         self.assertIn('prior-boot-evidence-archived', result.stderr)
         # Parentheses only: condition and label themselves have not changed.
         self.assertEqual(FIXED.replace('T((', 'T(', 1).replace(']),"prior-', '],"prior-', 1), OLD)

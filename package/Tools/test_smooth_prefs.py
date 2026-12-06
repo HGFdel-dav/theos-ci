@@ -71,7 +71,7 @@ DEVICE = {'hw.machine': 'iPhone13,2', 'kern.osversion': '19F77'}
 BOOT = {'seconds': 100, 'microseconds': 7}
 def valid_receipt(s, enabled=False, floor=0, mtime=0, settings=None, selected=None, capacity_record=None, journal_error=False):
     if not isinstance(s, dict) or s.get('schema') != 5: return False
-    if s.get('parameterPolicy') != 'original-core-v1': return False
+    if s.get('parameterPolicy') != 'explicit-core-v2': return False
     if journal_error or s.get('capacityPolicy') != 'increase-only-19F77-v1': return False
     if s.get('capacityRecord') != (capacity_record if capacity_record is not None else {}): return False
     if s.get('settingsSnapshot') != (settings if settings is not None else {}): return False
@@ -84,7 +84,7 @@ def valid_receipt(s, enabled=False, floor=0, mtime=0, settings=None, selected=No
     return s.get('state') in ('applied', 'partial', 'disabled', 'failed', 'conflict') and isinstance(s.get('features'), dict)
 
 def receipt():
-    return dict(schema=5, parameterPolicy='original-core-v1', device=DEVICE.copy(), boot=BOOT.copy(), takenAt=950.5,
+    return dict(schema=5, parameterPolicy='explicit-core-v2', device=DEVICE.copy(), boot=BOOT.copy(), takenAt=950.5,
                 settingsSnapshot={}, protectionSnapshot=[], capacityPolicy='increase-only-19F77-v1', capacityRecord={},
                 tuningEnabled=False, state='disabled', features={k: {'state': 'disabled', 'reason': 'off'} for k in ('freezer', 'capacity', 'protection')})
 
@@ -128,7 +128,7 @@ class Behavior(unittest.TestCase):
         for key,value in [('device',{}),('boot',{}),('schema',4),('takenAt',99),('takenAt',float('nan')),('takenAt',1100),('tuningEnabled',0),('tuningEnabled',True),('state','in_progress'),('features',[])]:
             s=receipt();s[key]=value;self.assertFalse(valid_receipt(s), (key,value))
     def test_parameter_policy_receipt_rejected(self):
-        self.assertIn('![status[@"parameterPolicy"] isEqual:@"original-core-v1"]',SRC)
+        self.assertIn('![status[@"parameterPolicy"] isEqual:@"explicit-core-v2"]',SRC)
         for value in (None, 'old-three-knobs', 1):
             s=receipt();s['parameterPolicy']=value;self.assertFalse(valid_receipt(s))
         s=receipt();del s['parameterPolicy'];self.assertFalse(valid_receipt(s))
@@ -165,9 +165,9 @@ class SourceContracts(unittest.TestCase):
         self.assertEqual(SRC.count('STPathsUpdateObject('),1)
         for bad in ('writeToFile:', 'chmod(', 'setuid(', 'task_for_pid(', 'memorystatus_control(', 'system('): self.assertNotIn(bad,SRC)
     def test_all_getters_are_disk_free(self):
-        names = ['storageText','capacityText','tuningEnabled','swapUsageText','kernelSwapAllText','daemonText','swapAllApps','protectedRunningText','applyStatusText','versionText','swapFilesText','appEnabled','capacity','freezerText','capacityResultText']
+        names = ['storageText','capacityText','tuningEnabled','swapUsageText','kernelSwapAllText','daemonText','swapAllApps','protectedRunningText','applyStatusText','versionText','swapFilesText','appEnabled','capacity','freezerText','capacityResultText','coreTuningSelected']
         for name in names:
-            match=re.search(r'- \(id\)'+name+r':[^\{]+\{(.*?)\n?\}',SRC,re.S)
+            match=re.search(r'- \(id\)'+name+r':[^;\{]+\{(.*?)\n?\}',SRC,re.S)
             self.assertIsNotNone(match,name)
             for bad in ('STPathsRead','STPrefsRead','STPrefsScan','sysctlbyname','STPrefsInstalledApps'):
                 self.assertNotIn(bad,match[1],name)
@@ -193,11 +193,31 @@ class SourceContracts(unittest.TestCase):
         self.assertIn('LSApplicationWorkspace',SRC)
         self.assertIn('/var/containers/Bundle/Application',SRC)
         self.assertIn('STCapacityListController',str(PLIST));self.assertIn('STProtectListController',str(PLIST))
+    def test_separate_freezer_choice_not_implicitly_saved(self):
+        save=SRC.split('- (void)saveSetting:(NSString *)key value:(NSNumber *)value {',1)[1].split('- (void)showSaveError',1)[0]
+        self.assertIn('settings[key]=value',save)
+        self.assertNotIn('core_tuning_selected',save)
+        core=SRC.split('- (void)setCoreTuningSelected:(id)value specifier:(PSSpecifier *)specifier {',1)[1].split('\n}',1)[0]
+        self.assertIn('saveSetting:@"core_tuning_selected"',core)
+        self.assertNotIn('tuning_enabled',core)
+        items={i.get('get'):i for i in PLIST['items']}
+        self.assertNotIn('default',items['coreTuningSelected:'])
+        paths=(ROOT/'Sources/STPaths.h').read_text()
+        self.assertIn('core=object[@"core_tuning_selected"]',paths)
+        self.assertIn('(!core || STPathsStrictBoolean(core))',paths)
+    def test_readonly_detail_controller_uses_only_validated_snapshot(self):
+        pane=SRC.split('@implementation STFreezerResultsController',1)[1].split('@end',1)[0]
+        self.assertIn('_specifiers=list',pane)
+        self.assertIn('_stSnapshot[@"freezerDetails"]',pane)
+        for bad in ('STPathsRead','saveSetting','saveLeaf','sysctlbyname'):
+            self.assertNotIn(bad,pane)
+        self.assertIn('STFreezerResultsController',str(PLIST))
+        self.assertIn('features',SRC);self.assertIn('details',SRC)
     def test_enabled_default_and_unsupported_choice(self):
         items={i.get('get'):i for i in PLIST['items']}
         self.assertNotEqual(items['tuningEnabled:'].get('enabled'),False)
         self.assertFalse(items['swapAllApps:']['enabled'])
         self.assertNotIn('default',items['tuningEnabled:'])
-        self.assertIn('0.6.18',SRC);self.assertIn('选项已保存≠当前已生效',str(PLIST))
+        self.assertIn('0.6.19',SRC);self.assertIn('未选择；不覆盖当前系统冻结参数',SRC)
 
 if __name__ == '__main__': unittest.main(verbosity=2)

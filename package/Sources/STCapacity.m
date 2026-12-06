@@ -4,6 +4,7 @@
 #import "STKernel.h"
 #import "STPolicy.h"
 #include <string.h>
+#include <errno.h>
 
 static BOOL STCapacityInteger(id value,uint32_t maximum,uint32_t *out) {
     if(!out||![value isKindOfClass:NSNumber.class]||
@@ -36,20 +37,37 @@ static NSDictionary *STCapacityEncode(STCapRecord r) {
 @interface STCapacityContext : NSObject
 @property(nonatomic,copy) BOOL (^persist)(NSDictionary *);
 @property(nonatomic) STSIState observationState;
+@property(nonatomic) STLocalCapIssue issue;
+@property(nonatomic) NSUInteger observationCount;
+@property(nonatomic) NSUInteger persistCount;
 @end
 @implementation STCapacityContext
 @end
+static void STCapacityKeepIssue(STCapacityContext *context,STLocalCapIssue issue) {
+    if(context.issue.kind==STLocalCapKindNone&&issue.kind!=STLocalCapKindNone)context.issue=issue;
+}
 static bool STCapacityObserve(void *context,STSIObservation *value) {
-    STCapacityContext *c=(__bridge STCapacityContext *)context;
-    c.observationState=STLocateSwapObserve(value);return c.observationState==STSIOK;
+    STCapacityContext *c=(__bridge STCapacityContext *)context;c.observationCount++;
+    STLocalCapIssue issue={0};
+    c.observationState=STLocateSwapObserveDetailed(value,&issue);
+    STCapacityKeepIssue(c,issue);
+    return c.observationState==STSIOK;
 }
 static bool STCapacityAllowed(void *context,uint32_t files) {
-    (void)context;return STPolicyCapacityIncreaseAllowed(files);
+    STCapacityContext *c=(__bridge STCapacityContext *)context;BOOL allowed=STPolicyCapacityIncreaseAllowed(files);
+    if(!allowed)STCapacityKeepIssue(c,(STLocalCapIssue){STLocalCapStageAllowed,STLocalCapKindPolicyDenied,EPERM});
+    return allowed;
 }
-static bool STCapacityCanceled(void *context) {(void)context;return STPolicyCanceled();}
+static bool STCapacityCanceled(void *context) {
+    STCapacityContext *c=(__bridge STCapacityContext *)context;BOOL canceled=STPolicyCanceled();
+    if(canceled)STCapacityKeepIssue(c,(STLocalCapIssue){STLocalCapStageCancellation,STLocalCapKindCanceled,ECANCELED});
+    return canceled;
+}
 static bool STCapacityPersist(void *context,const STCapRecord *record) {
-    STCapacityContext *c=(__bridge STCapacityContext *)context;
-    return record&&STCapRecordValid(*record)&&c.persist&&c.persist(STCapacityEncode(*record));
+    STCapacityContext *c=(__bridge STCapacityContext *)context;c.persistCount++;
+    BOOL ok=record&&STCapRecordValid(*record)&&c.persist&&c.persist(STCapacityEncode(*record));
+    if(!ok)STCapacityKeepIssue(c,(STLocalCapIssue){c.persistCount==1?STLocalCapStageIntentPersist:STLocalCapStageReceiptPersist,STLocalCapKindPersistFailed,EIO});
+    return ok;
 }
 static STCapDispatch STCapacityIncrease(void *context,const STSIObservation *old,uint32_t files) {
     (void)context;return STKernelIncreaseSwapConfig(old,files);
@@ -67,6 +85,12 @@ NSDictionary *STCapacityReconcile(id requestedMB,BOOL enabled,BOOL dry,id record
     STCapacityContext *context=[STCapacityContext new];context.persist=persist;context.observationState=STSIOK;
     STCapOps ops={STCapacityObserve,STCapacityAllowed,STCapacityCanceled,STCapacityPersist,STCapacityIncrease,(__bridge void *)context};
     STCapResult result=STCapRun(mb/128,restoring,dry,old,&ops);
+    if(context.issue.kind==STLocalCapKindNone) {
+        if(result.state==STCapReadFailed||result.state==STCapConflict)
+            context.issue=(STLocalCapIssue){STLocalCapStageValidation,STLocalCapKindIdentityRejected,(int)(result.state==STCapConflict?STSIChanged:STSIValues)};
+        else if(result.state==STCapDispatchRefused)
+            context.issue=(STLocalCapIssue){STLocalCapStagePreDispatchObserve,STLocalCapKindDispatchRefused,0};
+    }
     NSString *state=@"failed",*reason=@"容量请求无效，未开始写入";
     switch(result.state) {
         case STCapUnchanged:state=@"unchanged";reason=restoring?@"没有本次启动的容量改动需要撤销":@"当前读回配置已相同；不是磁盘已分配或流畅度证明";break;
@@ -76,10 +100,10 @@ NSDictionary *STCapacityReconcile(id requestedMB,BOOL enabled,BOOL dry,id record
         case STCapPriorUnknown:state=@"deferred";reason=@"上次增容有未决记录；不因当前读数相同而重放或假报成功";break;
         case STCapConflict:state=@"deferred";reason=@"配置已被系统或其他写方改变；保留记录，不覆盖";break;
         case STCapCanceled:state=@"deferred";reason=@"已取消，未开始容量写入";break;
-        case STCapReadFailed:reason=@"内核身份或准确读回未通过；没有写容量，不改用估算或扫描结果";break;
-        case STCapNotAllowed:state=@"deferred";reason=@"目标、权限或已保存设置不再匹配；没有写容量";break;
-        case STCapIntentFailed:reason=@"写前记录未成功保存并读回；没有调用写入原语";break;
-        case STCapDispatchRefused:state=@"deferred";reason=@"提交前取消、变化或原语不可用；没有调用写入原语，旧确认记录已保留";break;
+        case STCapReadFailed:reason=[NSString stringWithFormat:@"首次观察未通过（%@/%@）；未写入，保留身份检查",@(STLocalCapStageLabel(context.issue.stage)),@(STLocalCapKindLabel(context.issue.kind))];break;
+        case STCapNotAllowed:state=@"deferred";reason=[NSString stringWithFormat:@"%@；没有写容量",@(STLocalCapKindLabel(context.issue.kind))];break;
+        case STCapIntentFailed:reason=[NSString stringWithFormat:@"%@；没有调用写入原语",@(STLocalCapKindLabel(context.issue.kind))];break;
+        case STCapDispatchRefused:state=@"deferred";reason=[NSString stringWithFormat:@"%@；旧确认记录已保留，不重放",@(STLocalCapKindLabel(context.issue.kind))];break;
         case STCapResultUnknown:reason=@"增容提交结果未确认或提交后取消；保留记录，不重试、不强行回滚";break;
         case STCapApplied:state=@"applied";reason=@"配置上限提高且本次读回一致；仅允许系统随后按需创建，非立即分配或实际可用容量证明";break;
         case STCapStoreFailed:reason=@"执行记录保存失败；保留磁盘上的未决证据，不宣称完成或重试";break;
@@ -88,8 +112,16 @@ NSDictionary *STCapacityReconcile(id requestedMB,BOOL enabled,BOOL dry,id record
     NSMutableDictionary *report=[@{ @"state":state,@"reason":reason,@"policy":@"increase-only-19F77-v1",
         @"writeAttempts":@(result.attempts),@"primitiveResult":@(result.primitiveResult),@"canceledAfterSubmission":@(result.canceledAfter),
         @"restorePending":@(old.phase!=STCapNone||result.attempts>0),@"allocationVerified":@NO,
-        @"observationState":@(context.observationState),@"observedAt":@(NSDate.date.timeIntervalSince1970) } mutableCopy];
+        @"observationState":@(context.observationState),@"diagnosticStage":@(context.issue.stage),
+        @"diagnosticStageName":@(STLocalCapStageName(context.issue.stage)),@"diagnosticStageLabel":@(STLocalCapStageLabel(context.issue.stage)),
+        @"diagnosticKind":@(context.issue.kind),@"diagnosticKindName":@(STLocalCapKindName(context.issue.kind)),@"diagnosticKindLabel":@(STLocalCapKindLabel(context.issue.kind)),
+        @"diagnosticCode":@(context.issue.code),@"observationCount":@(context.observationCount),@"persistCount":@(context.persistCount),
+        @"observedAt":@(NSDate.date.timeIntervalSince1970) } mutableCopy];
     if(!restoring)report[@"requestedMiB"]=@(mb);
+    report[@"observationAttempted"]=@(context.observationCount>0);
+    report[@"writePrimitiveInvoked"]=@(result.attempts>0);
+    if(!context.observationCount)[report removeObjectForKey:@"observationState"];
+    if(!result.attempts)[report removeObjectForKey:@"primitiveResult"];
     if(result.hasBefore)report[@"before"]=STCapacitySample(result.before);
     if(result.hasAfter)report[@"after"]=STCapacitySample(result.after);
     return report;

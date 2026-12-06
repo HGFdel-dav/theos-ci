@@ -1,7 +1,7 @@
 // Compiled with the original ServiceRuntime fixture. Actual production is extracted.
 static void capacitySetup(void) {
     reset();requireDaemon=NO;put(ST_PROTECT_LEAF,@[]);
-    put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"capacity_mb":@1024});
+    put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"core_tuning_selected":@YES,@"capacity_mb":@1024});
 }
 static NSDictionary *capacityRecord(NSString *state) {
     return @{@"policy":@"increase-only-19F77-v1",@"state":state,@"before":@5,@"after":@8,@"previousAfter":@0};
@@ -15,13 +15,13 @@ static void testCapacityGrow(void) {
     unsigned observed=capacityReads;(void)STRuntimeApply(NO,YES);
     T(capacityReads==observed&&capacityWrites==1,"capacity-protection-no-io");
     (void)STRuntimeApply(NO,NO);T(capacityWrites==1,"capacity-same-no-write");
-    put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"capacity_mb":@1536});(void)STRuntimeApply(NO,NO);
+    put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"core_tuning_selected":@YES,@"capacity_mb":@1536});(void)STRuntimeApply(NO,NO);
     T(capacityWrites==2&&capacityLive.configRaw==12,"capacity-retarget-increase");
     T([object(ST_BACKUP_LEAF)[@"capacity"][@"before"] intValue]==5&&[object(ST_BACKUP_LEAF)[@"capacity"][@"previousAfter"] intValue]==8,"capacity-retains-first-before");released();
 }
 static void testCapacityDecreaseRestore(void) {
     capacitySetup();(void)STRuntimeApply(NO,NO);
-    put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"capacity_mb":@512});
+    put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"core_tuning_selected":@YES,@"capacity_mb":@512});
     T(STRuntimeApply(NO,NO)!=EX_OK&&capacityWrites==1,"capacity-decrease-deferred");
     T([object(ST_STATUS_LEAF)[@"features"][@"capacity"][@"state"] isEqual:@"deferred"],"capacity-decrease-receipt");
     requireDaemon=YES;T(STRuntimeRestore(NO)!=EX_OK&&capacityWrites==1,"capacity-restore-deferred");
@@ -60,9 +60,14 @@ static void testCapacityMalformed(void) {
     for(id value in bad){capacitySetup();NSMutableDictionary *j=journal(NO,nil,NO,NO);j[@"capacity"]=value;put(ST_BACKUP_LEAF,j);
         T(STRuntimeApply(NO,NO)==EX_DATAERR&&!capacityWrites&&!ordinaryWrites,"capacity-malformed-stops");released();}
     for(id value in @[@YES,@1024.5,@"1024",@0,@4097,@513]) {
-        capacitySetup();put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"capacity_mb":value});(void)STRuntimeApply(NO,NO);
+        capacitySetup();put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"core_tuning_selected":@YES,@"capacity_mb":value});(void)STRuntimeApply(NO,NO);
         T(!capacityWrites&&!capacityReads,"capacity-bad-setting-no-read-write");released();
     }
+    capacitySetup();capacityFailReadAt=1;(void)STRuntimeApply(NO,NO);
+    NSDictionary *receipt=object(ST_STATUS_LEAF)[@"features"][@"capacity"];
+    T(!capacityWrites&&capacityReads==1&&[receipt[@"writeAttempts"] unsignedIntValue]==0&&!receipt[@"primitiveResult"]&&![receipt[@"writePrimitiveInvoked"] boolValue],"capacity-read-failure-no-write");
+    T([receipt[@"diagnosticStage"] unsignedIntValue]==STLocalCapStageKernelRead&&[receipt[@"diagnosticKind"] unsignedIntValue]==STLocalCapKindPrimitiveReadResult&&[receipt[@"diagnosticCode"] intValue]==17,"capacity-read-failure-stage-code");
+    T([[receipt[@"reason"] description] containsString:@"底层读取原语失败"],"capacity-read-failure-human-reason");released();
 }
 static void testCapacityFreshReceipt(void) {
     capacitySetup();(void)STRuntimeApply(NO,NO);unsigned reads=capacityReads;

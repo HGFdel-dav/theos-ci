@@ -13,12 +13,17 @@ def main():
  entry=extract(text,'int STLocateSwapRun(void) {','int STLocateRun(void) {')
  assert entry.index('STLocObserveIdentity')<entry.index('STLocSwapDerivedFiles')
  assert 'if(identity==STSICanceled||identity==STSIReadFailed||identity==STSIChanged||identity==STSIValues||identity==STSITarget||identity==STSIBase)return 2;' in entry
- assert 'return STSIObserve(true,c.staticBase,c.kernelBase,c.slide,&ops,observation);' in code
+ assert 'STSIState state=STSIObserve(true,constants.staticBase,constants.kernelBase,constants.slide,&ops,observation);' in code
+ assert 'return state;' in code and 'STKernelReadBufferDetailed(a,p,n,&primitiveResult)' in code
  assert 'no write' in code and 'STKernelWrite' not in code
  assert code.count('if(!dryRun) {')==3
- variants=[('skip-target','if(!STPolicyTargetSupported(NULL))return STSITarget;','if(false&&!STPolicyTargetSupported(NULL))return STSITarget;','entry-target-gate'),
+ variants=[('skip-target','if(!STPolicyTargetSupported(NULL)){','if(false&&!STPolicyTargetSupported(NULL)){','entry-target-gate'),
  ('skip-decrease','if(files<observation.configRaw||files<observation.active)','if(false&&(files<observation.configRaw||files<observation.active))','entry-decrease-not-undo'),
- ('permit-nondry','if(!dryRun) {','if(false&&!dryRun) {','entry-nondry-no-read')]
+ ('permit-nondry','if(!dryRun) {','if(false&&!dryRun) {','entry-nondry-no-read'),
+ ('lose-read-code','STLocalCapKindPrimitiveReadResult,primitiveResult','STLocalCapKindPrimitiveReadResult,0','entry-read-diagnostic'),
+ ('lose-load-code','if(issue)*issue=loadIssue;','if(issue)*issue=(STLocalCapIssue){0};','entry-load-diagnostic')]
+ for name,old,new,label in variants:
+  assert old in code and old!=new,(name,'missing mutation anchor')
  rows=[]
  with tempfile.TemporaryDirectory(prefix='swaptune-identity-entry-') as tmp:
   d=Path(tmp);(d/'KernelConstants.inc').write_text(constants)

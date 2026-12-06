@@ -51,7 +51,11 @@ T(!STSmoothRetargetAllowed(2,2,0));
 T(STSmoothTarget("kern.memorystatus_freeze_processes_max",20,&n)&&n==32);
 T(STSmoothTarget("kern.memorystatus_max_freeze_demotions_daily",2,&n)&&n==4);
 T(STSmoothTarget("kern.memorystatus_freeze_max_candidate_band",2,&n)&&n==40);
-return checks==59?0:1;}'''
+T(!STSmoothTargetForChoice("kern.memorystatus_freeze_max_candidate_band",2,&n,true,true));
+T(STSmoothTargetForChoice("kern.memorystatus_freeze_pages_min",64,&n,true,true)&&n==64);
+T(!STSmoothTargetForChoice("kern.memorystatus_freeze_pages_min",64,&n,true,false));
+T(!STLocalCoreDefaultSelected("kern.memorystatus_freeze_max_candidate_band",true));
+return checks==63?0:1;}'''
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'test.c';p.write_text(code)
    for opt in ('-O0','-O2'):
@@ -78,7 +82,7 @@ return 0;}'''
    for label,text,marker in [('good',header,None)]+[(name,header.replace(old,new,1),marker) for name,old,new,marker in variants]:
     for name,old,new,expected in variants:self.assertEqual(header.count(old),1,name)
     (d/'STSmoothCore.h').write_text(text);b=d/label
-    subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-O2',str(p),'-o',str(b)],check=True,capture_output=True)
+    subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-O2','-I'+str(S/'Sources'),str(p),'-o',str(b)],check=True,capture_output=True)
     result=subprocess.run([str(b)],capture_output=True,text=True)
     self.assertEqual(result.returncode,71 if marker else 0,label)
     self.assertEqual(result.stderr,(marker+'\n') if marker else '',label)

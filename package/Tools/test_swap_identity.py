@@ -6,8 +6,8 @@ S=Path(__file__).resolve().parents[1]
 def main():
  core=(S/'Sources/STSwapIdentityCore.h').read_text();reference=(S/'Sources/STSwapIdentity19F77.h').read_text();loc=(S/'Sources/STLocate.m').read_text()
  assert loc.count('swap mutation unavailable: candidate identity and live-file ownership unverified on 19F77; no write')==3
- assert 'STSIObserve(true,c.staticBase,c.kernelBase,c.slide,&ops,observation)' in loc
- assert 'STPolicyTargetSupported(NULL)' in loc and 'STKernelReadBuffer(a,p,n)' in loc
+ assert 'STSIState state=STSIObserve(true,constants.staticBase,constants.kernelBase,constants.slide,&ops,observation);' in loc
+ assert 'STPolicyTargetSupported(NULL)' in loc and 'STKernelReadBufferDetailed(a,p,n,&primitiveResult)' in loc
  assert 'STSIReadFailed||identity==STSIChanged' in loc
  assert 'STSIObserve' not in (S/'Sources/STRuntime.m').read_text()
  fixtures=[S/'Tools/fixtures/19f77-header.bin',S/'Tools/fixtures/19f77-code.bin']

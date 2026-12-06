@@ -3,6 +3,8 @@
 #include "test_swap_identity.c"
 #undef main
 #include <stdarg.h>
+#include <errno.h>
+#include "STLocalRepairCore.h"
 typedef bool BOOL;typedef void NSString;
 #define YES true
 #define NO false
@@ -14,9 +16,15 @@ static unsigned loads,forbidden;
 static bool supported=true,loadOK=true,constantsOK=true;
 static bool STPolicyCanceled(void){return cancelMock(&live);}
 static bool STPolicyTargetSupported(void *reason){(void)reason;return supported;}
-static bool STKernelLoad(NSString **error){(void)error;loads++;return loadOK;}
-static bool STKernelConstantsRead(STKernelConstants *c,NSString **error){(void)error;memset(c,0,sizeof(*c));c->staticBase=base;c->kernelBase=base+live.slide;c->slide=live.slide;return constantsOK;}
-static bool STKernelReadBuffer(uint64_t a,void *p,size_t n){return readMock(&live,a,p,n);}
+static bool STKernelLoadDetailed(NSString **error,STLocalCapIssue *issue){
+ (void)error;loads++;if(issue)*issue=loadOK?(STLocalCapIssue){0}:(STLocalCapIssue){STLocalCapStageLibraryLoad,STLocalCapKindInitializationResult,-31};return loadOK;
+}
+static bool STKernelConstantsReadDetailed(STKernelConstants *c,NSString **error,STLocalCapIssue *issue){
+ (void)error;memset(c,0,sizeof(*c));c->staticBase=base;c->kernelBase=base+live.slide;c->slide=live.slide;
+ if(issue)*issue=constantsOK?(STLocalCapIssue){0}:(STLocalCapIssue){STLocalCapStageConstants,STLocalCapKindConstantsUnavailable,EPROTO};
+ return constantsOK;
+}
+static bool STKernelReadBufferDetailed(uint64_t a,void *p,size_t n,int *result){bool ok=readMock(&live,a,p,n);if(result)*result=ok?0:-73;return ok;}
 static int recordPrint(const char *format,...){(void)format;return 0;}
 static int recordFilePrint(FILE *f,const char *format,...){(void)f;(void)format;return 0;}
 static int recordPuts(const char *s){(void)s;return 0;}
@@ -58,6 +66,16 @@ int main(int argc,char **argv) {
  fresh();live.changePair=1;CHECK(STLocateSwapSetConfig(8,YES)==2&&forbidden==0,"entry-changing-no-fallback");cases++;
  fresh();live.code[0]^=1;CHECK(STLocateSwapSetConfig(8,YES)==2&&forbidden==0,"entry-code-no-fallback");cases++;
  fresh();live.header[command(&live,0x1b,NULL)+8]^=1;CHECK(STLocateSwapSetConfig(8,YES)==2&&forbidden==0,"entry-uuid-no-fallback");cases++;
+ STSIObservation observation;STLocalCapIssue issue;
+ fresh();issue=(STLocalCapIssue){STLocalCapStageTarget,STLocalCapKindTargetGate,123};
+ CHECK(STLocateSwapObserveDetailed(&observation,&issue)==STSIOK&&issue.stage==STLocalCapStageNone&&issue.kind==STLocalCapKindNone&&issue.code==0,"entry-success-clears-diagnostic");cases++;
+ fresh();loadOK=false;CHECK(STLocateSwapObserveDetailed(&observation,&issue)==STSIReadFailed&&issue.stage==STLocalCapStageLibraryLoad&&issue.kind==STLocalCapKindInitializationResult&&issue.code==-31&&live.reads==0,"entry-load-diagnostic");cases++;
+ fresh();constantsOK=false;CHECK(STLocateSwapObserveDetailed(&observation,&issue)==STSIReadFailed&&issue.stage==STLocalCapStageConstants&&issue.kind==STLocalCapKindConstantsUnavailable&&issue.code==EPROTO&&live.reads==0,"entry-constants-diagnostic");cases++;
+ fresh();live.failRead=1;CHECK(STLocateSwapObserveDetailed(&observation,&issue)==STSIReadFailed&&issue.stage==STLocalCapStageKernelRead&&issue.kind==STLocalCapKindPrimitiveReadResult&&issue.code==-73&&live.reads==1,"entry-read-diagnostic");cases++;
+ fresh();live.canceled=true;CHECK(STLocateSwapObserveDetailed(&observation,&issue)==STSICanceled&&issue.stage==STLocalCapStageCancellation&&issue.code==ECANCELED&&loads==0,"entry-cancel-diagnostic");cases++;
+ fresh();live.code[0]^=1;CHECK(STLocateSwapObserveDetailed(&observation,&issue)==STSICodeMismatch&&issue.kind==STLocalCapKindIdentityRejected&&issue.code==STSICodeMismatch,"entry-identity-diagnostic");cases++;
+ fresh();CHECK(STLocateSwapObserveDetailed(NULL,&issue)==STSIValues&&issue.kind==STLocalCapKindInvalidInput&&issue.code==EINVAL&&loads==0,"entry-null-diagnostic");cases++;
+ fresh();CHECK(STLocateSwapObserve(&observation)==STSIOK&&loads==1,"entry-legacy-wrapper-preserved");cases++;
  printf("IDENTITY_ENTRY_PASS %u scenarios %u assertions; VERBATIM_ADAPTERS_FAKE_IO_LOGGING\n",cases,assertions);
  return 0;
 }

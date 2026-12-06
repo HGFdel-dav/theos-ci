@@ -34,6 +34,8 @@ checks = {
     'old list add remove kept': all(s in source for s in ('STPathsUpdateObject(ST_PROTECT_LEAF', 'STBandAddProtected(', 'STBandRemoveProtected(', 'STBandQuery(')),
     'pending release never replayed': 'STBPendingDisable||v.phase==STBUncertainDisable||v.phase==STBDisableFailed' in core,
     'bounded process list': 'calloc(STB_MAX_PIDS,sizeof(*pids))' in source,
+    'bounded reason-only discovery receipt': all(x in source for x in ('@"discovery"','@"skipCounts"','STBandDiscoverySkip','STBandExtensionPath(path)','matchedMainCandidates')) and 'STLocalAppSkipReason' in source,
+    'extension never counted as protected parent': 'STBandExtensionPath' in source and '扩展不等于主App已受保护' in (ROOT/'Sources/STRuntime.m').read_text(),
     'native ESRCH not confirmed exit': 'int error=STBReceiptError(run);' in source,
     'clear request rechecked': 'if(!enable&&!STPolicyRuntimeRestoreOnly()&&!STBClearStillRequested(STPolicyTuningEnabled(),[STBandProtectedIdentifiers() containsObject:bundle]))return ECANCELED;' in source,
     'restore-only refuses enables': 'if(enable&&STPolicyRuntimeRestoreOnly())return EPERM;' in source,
@@ -55,4 +57,8 @@ with tempfile.TemporaryDirectory(prefix='stband-portable-') as scratch:
                         str(ROOT / 'Tools/test_band_core.c'), '-o', exe], check=True)
         print(optimize, flush=True)
         subprocess.run([exe], check=True)
+    for optimize in ('-O0','-O2'):
+        exe=str(Path(scratch)/('repair'+optimize))
+        subprocess.run([cc,'-std=c11','-Wall','-Wextra','-Werror',optimize,'-I'+str(ROOT/'Sources'),str(ROOT/'Tools/test_local_repair_core.c'),'-o',exe],check=True)
+        subprocess.run([exe],check=True)
 print('PASS: Linux portable/synthetic only. Foundation adapter, Apple ABI, entitlement and device behavior NOT tested.')

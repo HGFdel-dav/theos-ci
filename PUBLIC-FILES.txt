@@ -25,6 +25,7 @@ package/Sources/STCapacity.m
 package/Sources/STCapacityCore.h
 package/Sources/STKernel.h
 package/Sources/STKernel.m
+package/Sources/STLocalRepairCore.h
 package/Sources/STLocate.h
 package/Sources/STLocate.m
 package/Sources/STMaintenance.h
@@ -79,6 +80,9 @@ package/Tools/test_capacity_writer.py
 package/Tools/test_core_runtime_cases.inc
 package/Tools/test_fixture_macros.py
 package/Tools/test_local.py
+package/Tools/test_local_repair_core.c
+package/Tools/test_local_repair_core.py
+package/Tools/test_local_repair_read.c
 package/Tools/test_maintenance_abi.c
 package/Tools/test_maintenance_scan.c
 package/Tools/test_maintenance_scan_native.c

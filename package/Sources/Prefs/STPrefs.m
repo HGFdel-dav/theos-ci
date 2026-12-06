@@ -130,7 +130,8 @@ static NSDictionary *STPrefsLoadSnapshot(void);
 - (void)saveSetting:(NSString *)key value:(NSNumber *)value {
     [self saveLeaf:ST_SETTINGS_LEAF transform:^id(id old){
         NSMutableDictionary *settings=[old isKindOfClass:NSDictionary.class]?[old mutableCopy]:[NSMutableDictionary dictionary];
-        settings[key]=value;return settings;
+        settings[key]=value;
+        return settings;
     }];
 }
 - (void)showSaveError {
@@ -440,9 +441,43 @@ static STPrefsSwapState STPrefsSwapStateNow(void) {
 
 @end
 
+#pragma mark - read-only freezer item results
+@interface STFreezerResultsController : STPrefsBaseController
+@end
+@implementation STFreezerResultsController
+- (NSArray *)specifiers {
+    if(!_specifiers) {
+        NSMutableArray *list=[NSMutableArray array];NSDictionary *rows=_stSnapshot[@"freezerDetails"];
+        NSDictionary *labels=@{@"kern.memorystatus_freeze_private_shared_pages_ratio":@"私有/共享页比例",@"kern.memorystatus_freeze_pages_max":@"单次冻结页数上限",
+            @"kern.memorystatus_freeze_pages_min":@"单次冻结页数下限",@"kern.memorystatus_freeze_processes_max":@"冻结进程上限",
+            @"kern.memorystatus_max_freeze_demotions_daily":@"每日降档上限",@"kern.memorystatus_freeze_max_candidate_band":@"候选优先级范围",
+            @"kern.memorystatus_freeze_min_processes":@"冻结进程下限",@"kern.memorystatus_apps_idle_delay_time":@"应用空闲等待",
+            @"kern.memorystatus_sysprocs_idle_delay_time":@"系统进程空闲等待",@"kern.memorystatus_swap_all_apps":@"整应用换出",
+            @"vm.vm_page_free_target":@"空闲页自选目标",@"vm.vm_ripe_target_age_in_secs":@"页龄自选目标"};
+        NSDictionary *states=@{@"applied":@"已应用并读回",@"unchanged":@"原值一致",@"planned":@"仅预览",@"unsupported":@"不适用",
+            @"failed":@"失败",@"deferred":@"暂缓",@"conflict":@"冲突"};
+        PSSpecifier *intro=[PSSpecifier groupSpecifierWithName:@"冻结参数明细"];
+        [intro setProperty:!_stSnapshot?@"正在读取当前配置回执…":!rows.count?@"当前没有逐项执行回执；未选择冻结调优时不会为验证而读取或改动系统值。":@"仅展示本设备、本次开机、当前配置的逐项回执；不是性能或永久保活证明。" forKey:@"footerText"];
+        [list addObject:intro];NSUInteger count=0;
+        for(NSString *key in [[rows allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
+            if(count++>=48)break;NSDictionary *row=rows[key];if(![row isKindOfClass:NSDictionary.class])continue;
+            PSSpecifier *group=[PSSpecifier groupSpecifierWithName:labels[key]?:@"自选参数"];
+            NSString *state=states[row[@"state"]]?:@"未确认",*reason=[row[@"reason"] isKindOfClass:NSString.class]?row[@"reason"]:@"无原因回执";
+            [group setProperty:[NSString stringWithFormat:@"%@：%@",state,reason] forKey:@"footerText"];
+            [list addObject:group];
+        }
+        _specifiers=list;
+    }
+    return _specifiers;
+}
+@end
+
 #pragma mark - the root pane
 
 @interface STPrefsRootListController : STPrefsBaseController
+- (id)freezerSelectionText:(PSSpecifier *)specifier;
+- (id)coreTuningSelected:(PSSpecifier *)specifier;
+- (void)setCoreTuningSelected:(id)value specifier:(PSSpecifier *)specifier;
 @end
 static NSString *STPrefsDeviceValue(const char *key) {
     char value[256]={0};size_t size=sizeof(value);
@@ -452,7 +487,7 @@ static NSString *STPrefsDeviceValue(const char *key) {
 static NSDictionary *STPrefsStatusNow(NSDictionary *settings,NSArray *protected) {
     id status=STPathsReadObject(ST_STATUS_LEAF,NULL);
     if(![status isKindOfClass:NSDictionary.class]||![status[@"schema"] isEqual:@5]||
-       ![status[@"parameterPolicy"] isEqual:@"original-core-v1"])return nil;
+       ![status[@"parameterPolicy"] isEqual:@"explicit-core-v2"])return nil;
     NSError *journalError=nil;id journal=STPathsReadObject(ST_BACKUP_LEAF,&journalError);
     if((journalError&&journalError.code!=ENOENT)||(journal&&![journal isKindOfClass:NSDictionary.class])||
        ![status[@"capacityPolicy"] isEqual:@"increase-only-19F77-v1"]||
@@ -490,12 +525,15 @@ static NSDictionary *STPrefsStatusNow(NSDictionary *settings,NSArray *protected)
 static NSString *STPrefsFeatureText(NSDictionary *status,NSString *key) {
     id feature=status[@"features"][key];
     if(![feature isKindOfClass:NSDictionary.class])return @"未收到当前功能回执";
-    NSDictionary *names=@{@"applied":@"已应用（服务回执）",@"unchanged":@"无需改动（服务回执）",
-        @"unsupported":@"当前不支持",@"deferred":@"已暂缓",@"failed":@"执行失败",@"disabled":@"已关闭"};
-    id state=feature[@"state"],reason=feature[@"reason"];
+    NSDictionary *names=@{@"applied":@"已应用（服务回执）",@"unchanged":@"未改动（服务回执）",@"partial":@"部分完成 · 查看逐项结果",@"unsupported":@"当前不支持",
+        @"deferred":@"已暂缓",@"failed":@"执行失败",@"disabled":@"已关闭"};
+    id state=feature[@"state"],reason=feature[@"reason"],details=feature[@"detailsText"];
     NSString *name=[state isKindOfClass:NSString.class]?names[state]:nil;
     if(!name)return @"回执状态未知 · 未确认生效";
-    return [reason isKindOfClass:NSString.class]&&[reason length]?[NSString stringWithFormat:@"%@ · %@",name,reason]:name;
+    NSMutableArray *parts=[NSMutableArray array];
+    if([reason isKindOfClass:NSString.class]&&[reason length])[parts addObject:reason];
+    if([details isKindOfClass:NSString.class]&&[details length])[parts addObject:details];
+    return parts.count?[NSString stringWithFormat:@"%@ · %@",name,[parts componentsJoinedByString:@"；"]]:name;
 }
 // This entire snapshot (including filesystem observations) is built off-main.
 static NSDictionary *STPrefsLoadSnapshot(void) {
@@ -525,6 +563,7 @@ static NSDictionary *STPrefsLoadSnapshot(void) {
         @"swapUsageText":usage,@"swapFilesText":files,@"kernelSwapAllText":kernel,
         @"daemonText":receipt,@"applyStatusText":overall,
         @"freezerText":STPrefsFeatureText(status,@"freezer"),@"capacityResultText":STPrefsFeatureText(status,@"capacity"),
+        @"freezerDetails":[status[@"features"][@"freezer"][@"details"] isKindOfClass:NSDictionary.class]?status[@"features"][@"freezer"][@"details"]:@{},
         @"protectionText":STPrefsFeatureText(status,@"protection")};
 }
 
@@ -541,6 +580,17 @@ static NSDictionary *STPrefsLoadSnapshot(void) {
 // Getters use the main-thread immutable snapshot; no disk/scan/migration here.
 - (id)storageText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"storageText"]?:@"正在后台读取…";}
 - (id)capacityText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"capacityText"]?:@"正在后台读取…";}
+- (id)freezerSelectionText:(PSSpecifier *)specifier {
+    (void)specifier;BOOL selected=STPathsStrictBoolean(_stSnapshot[@"settings"][@"core_tuning_selected"])&&[_stSnapshot[@"settings"][@"core_tuning_selected"] boolValue];
+    return selected?@"已明确选择；仅此后允许按原核心参数申请，结果以逐项回执为准":@"未选择；不覆盖当前系统冻结参数";
+}
+- (id)coreTuningSelected:(PSSpecifier *)specifier {
+    (void)specifier;id value=_stSnapshot[@"settings"][@"core_tuning_selected"];
+    return @(STPathsStrictBoolean(value)&&[value boolValue]);
+}
+- (void)setCoreTuningSelected:(id)value specifier:(PSSpecifier *)specifier {
+    (void)specifier;[self saveSetting:@"core_tuning_selected" value:[value boolValue]?@YES:@NO];
+}
 - (id)tuningEnabled:(PSSpecifier *)specifier {
     (void)specifier;id flag=_stSnapshot[@"settings"][@"tuning_enabled"];
     return @(STPathsStrictBoolean(flag)&&[flag boolValue]);
@@ -565,7 +615,7 @@ static NSDictionary *STPrefsLoadSnapshot(void) {
 - (id)applyStatusText:(PSSpecifier *)specifier {(void)specifier;return _stSaving?@"正在保存 · 尚未确认生效":(_stSnapshot[@"applyStatusText"]?:@"未收到当前配置回执");}
 - (id)freezerText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"freezerText"]?:@"未收到当前功能回执";}
 - (id)capacityResultText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"capacityResultText"]?:@"未收到当前功能回执";}
-- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.18 · 原核心适配 · 真机未验收";}
+- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.19 · 本地安全修复候选 · 真机未验收";}
 - (id)swapFilesText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"swapFilesText"]?:@"正在后台读取…";}
 
 @end

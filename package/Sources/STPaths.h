@@ -686,8 +686,9 @@ static id _Nullable STPathsDecode(NSData *data, NSString *leaf, NSError **error)
             }
         }
     } else if (valid && [leaf isEqual:@"dev.pear.swaptune.settings.plist"]) {
-        id capacity = object[@"capacity_mb"], tuning = object[@"tuning_enabled"], swap = object[@"swap_all_apps"], targets=object[@"targets"];
+        id capacity = object[@"capacity_mb"], tuning = object[@"tuning_enabled"], swap = object[@"swap_all_apps"], targets=object[@"targets"], core=object[@"core_tuning_selected"];
         valid = (!capacity || STPathsCapacity(capacity)) && (!tuning || STPathsStrictBoolean(tuning)) &&
+            (!core || STPathsStrictBoolean(core)) &&
             (!swap || ([swap isKindOfClass:NSNumber.class] &&
                        ([swap doubleValue] == 0 || [swap doubleValue] == 1))) &&
             (!targets || ([targets isKindOfClass:NSDictionary.class] && [targets count]<=32));

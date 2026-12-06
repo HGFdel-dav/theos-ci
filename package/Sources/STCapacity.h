@@ -2,6 +2,7 @@
 #pragma once
 #import <Foundation/Foundation.h>
 #include "STCapacityCore.h"
+#include "STLocalRepairCore.h"
 
 /// Nil means no current-boot capacity record. Malformed/unknown records are not erased.
 BOOL STCapacityDecodeRecord(id object,STCapRecord *record);

@@ -3,7 +3,7 @@
 from pathlib import Path
 import argparse,json,os,re,shutil,subprocess,tempfile,sys,hashlib
 ROOT=Path(__file__).resolve().parents[1]
-PORTABLE_SUITE=('test_fixture_macros.py','test_service_oracles.py','test_capacity_core.py','test_capacity_writer.py','test_capacity_integration.py','test_smooth_prefs.py','test_smooth_runtime.py','test_swap_scan.py','test_swap_identity.py','test_swap_identity_entry.py','test_band.py','test_runtime_contracts.py','test_service_runtime.py','test_native_context.py')
+PORTABLE_SUITE=('test_fixture_macros.py','test_service_oracles.py','test_capacity_core.py','test_capacity_writer.py','test_capacity_integration.py','test_smooth_prefs.py','test_smooth_runtime.py','test_local_repair_core.py','test_swap_scan.py','test_swap_identity.py','test_swap_identity_entry.py','test_band.py','test_runtime_contracts.py','test_service_runtime.py','test_native_context.py')
 def require(value,message):
     if not value:raise AssertionError(message)
 def source_gate(files):
@@ -32,6 +32,10 @@ def source_gate(files):
         ('invalid input not treated as absent','已有配置损坏；禁止自动覆盖或迁移' in paths and '已有配置字段无效' in paths),
         ('watch follows explicit opt-in without raw retries','STPolicyTuningEnabled()' in runtime and 'STSmoothAttemptUnresolved' in runtime and 'STApplyRun' not in main and 'STBandEnforceProtected' not in main),
         ('original parameter table is explicit and runtime-scoped','STSmoothDefaults' in files['Sources/STSmoothCore.h'] and 'STRunTargets(settings,errors,customKeys)' in runtime and 'STKnobRange(key,&low,&high,&why)' in runtime and 'STSmoothRetargetAllowed' in runtime),
+        ('freeze group requires separate explicit opt-in','core_tuning_selected' in runtime and 'STLocalCoreDefaultSelected(STSmoothDefaults[i].key,explicitlySelected)' in runtime and 'setCoreTuningSelected:' in prefs),
+        ('out-of-range band is not silently clamped','freeze_max_candidate_band",40' in files['Sources/STSmoothCore.h'] and '不自动夹成20' in runtime and 'STLocalCoreDefaultSelected' in runtime),
+        ('capacity failure stage and primitive code retained','STLocateSwapObserveDetailed' in loc and 'STKernelReadBufferDetailed' in kernel and '@"diagnosticStage"' in files['Sources/STCapacity.m'] and '@"diagnosticCode"' in files['Sources/STCapacity.m']),
+        ('protection skip reasons are bounded and path-free','STBandDiscoverySkip' in files['Sources/STBand.m'] and 'extension-not-main-app' in files['Sources/STLocalRepairCore.h'] and 'if(used++>=16)break;' in files['Sources/STBand.m']),
         ('failed features reported','@"features":features' in runtime and '@"customTargets":custom' in runtime and '@"performanceValidated":@NO' in runtime and 'failed?@"partial"' in runtime),
         ('raw writes refused','(void)address;(void)value;return NO;' in kernel and '(void)address;(void)value;' in loc),
         ('swap deletion removed','unlink(' not in files['Sources/STSwapFiles.m'] and 'NOT deletion candidates' in files['Sources/STSwapFiles.m']),

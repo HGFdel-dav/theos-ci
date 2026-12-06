@@ -10,6 +10,7 @@
 #import "STRuntime.h"
 #import "STBand.h"
 #import "STBandCore.h"
+#import "STLocalRepairCore.h"
 #import "STSmoothCore.h"
 #import "STCapacity.h"
 #import "STLocate.h"
@@ -82,10 +83,10 @@ BOOL STPathsWriteDataAtomic(NSData *data,NSString *leaf,NSError **error) {
     }
     if([leaf isEqual:ST_BACKUP_LEAF]&&[j[@"capacity"][@"state"] isEqual:@"pending"]) {
         if(capacityCancelPending){capacityCancelPending=NO;canceled=YES;}
-        if(capacityChangePending){capacityChangePending=NO;put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"capacity_mb":@1536});}
+        if(capacityChangePending){capacityChangePending=NO;put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"core_tuning_selected":@YES,@"capacity_mb":@1536});}
     }
     if(changeAfterPending&&[leaf isEqual:ST_BACKUP_LEAF]&&[j[@"knobs"][knob][@"state"] isEqual:@"pending"]) {
-        changeAfterPending=NO;put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"swap_all_apps":@NO});
+        changeAfterPending=NO;put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"core_tuning_selected":@YES,@"swap_all_apps":@NO});
     }
     return YES;
 }
@@ -178,6 +179,12 @@ STSIState STLocateSwapObserve(STSIObservation *value) {
     if(++capacityReads==capacityFailReadAt)return STSIReadFailed;
     *value=capacityLive;return STSIOK;
 }
+STSIState STLocateSwapObserveDetailed(STSIObservation *value,STLocalCapIssue *issue) {
+    STSIState state=STLocateSwapObserve(value);
+    if(issue)*issue=state==STSIOK?(STLocalCapIssue){STLocalCapStageNone,STLocalCapKindNone,0}:
+        (STLocalCapIssue){STLocalCapStageKernelRead,STLocalCapKindPrimitiveReadResult,17};
+    return state;
+}
 STCapDispatch STKernelIncreaseSwapConfig(const STSIObservation *old,uint32_t files) {
     T(mutationHeld&&STPolicyCapacityIncreaseAllowed(files),"capacity-bound-permission");
     T([object(ST_BACKUP_LEAF)[@"capacity"][@"state"] isEqual:@"pending"], "capacity-durable-intent");
@@ -222,7 +229,7 @@ static void reset(void) {
     capacityReads=capacityWrites=capacityFailReadAt=capacitySaveCalls=capacityFailSaveAt=0;
     capacityCancelPending=capacityChangePending=capacityLateFailure=NO;inputMtime=124;inputGeneration=1;
     daemonCalls=mutationCalls=closes=unlockedWrites=backupAttempts=failBackupAt=0;
-    put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"swap_all_apps":@YES});put(ST_PROTECT_LEAF,@[bundle]);
+    put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"core_tuning_selected":@YES,@"swap_all_apps":@YES});put(ST_PROTECT_LEAF,@[bundle]);
 }
 static void released(void) {
     T(!daemonHeld&&!mutationHeld,"leases-released");T(!STPolicyRuntimeRestoreOnly(),"restore-scope-released");
@@ -350,7 +357,7 @@ static void testGate(void) {
     T(STPolicyRuntimeRestoreOnly()&&STPolicyWriteAllowed(NULL),"restore-scope-bound");
     T(STBandGate(YES,bundle)==EPERM,"restore-gate-enable");
     T(STBandGate(NO,bundle)==0,"restore-gate-clear");
-    put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"swap_all_apps":@NO});
+    put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"core_tuning_selected":@YES,@"swap_all_apps":@NO});
     T(!STPolicyWriteAllowed(NULL)&&STBandGate(NO,bundle)!=0,"restore-gate-change-withdraws");
     STPolicyEndMutation();T(!STPolicyRuntimeRestoreOnly(),"restore-scope-cleared");released();
 }
@@ -382,7 +389,7 @@ static void ordinaryInputs(void) {
     reset();requireDaemon=NO;put(ST_PROTECT_LEAF,@[]);
     for(size_t i=0;i<ST_SMOOTH_DEFAULT_COUNT;i++)knobs[@(STSmoothDefaults[i].key)]=@(STSmoothDefaults[i].value);
     knobs[@"kern.memorystatus_freeze_max_candidate_band"]=@2;knobs[knob]=@6;
-    put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"swap_all_apps":@YES,
+    put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"core_tuning_selected":@YES,@"swap_all_apps":@YES,
         @"targets":@{@"kern.memorystatus_freeze_max_candidate_band":@2}});
 }
 static void testOrdinary(void) {

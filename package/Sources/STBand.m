@@ -23,6 +23,7 @@ extern int memorystatus_control(uint32_t command, int32_t pid, uint32_t flags,
 #import "STPolicy.h"
 #import "STSafetyCore.h"
 #import "STBandCore.h"
+#import "STLocalRepairCore.h"
 #include <sys/sysctl.h>
 extern int proc_pidinfo(int pid,int flavor,uint64_t arg,void *buffer,int buffersize);
 
@@ -247,6 +248,27 @@ static void STBandNote(NSMutableDictionary *r,pid_t pid,NSString *reason,int err
     if(deferred)r[@"deferred"]=@([r[@"deferred"] unsignedIntValue]+1);
     if((failed||deferred)&&[r[@"reason"] isEqual:@"reconciled"])r[@"reason"]=reason;
 }
+static void STBandDiscoverySkip(NSMutableDictionary *r,NSString *reason) {
+    NSMutableDictionary *d=r[@"discovery"];if(![d isKindOfClass:NSMutableDictionary.class])return;
+    NSMutableDictionary *counts=d[@"skipCounts"];if(![counts isKindOfClass:NSMutableDictionary.class])return;
+    NSString *key=[reason isKindOfClass:NSString.class]&&reason.length?reason:@"unknown";
+    counts[key]=@([counts[key] unsignedIntegerValue]+1);
+}
+static void STBandDiscoveryScanned(NSMutableDictionary *r) {
+    NSMutableDictionary *d=r[@"discovery"];if([d isKindOfClass:NSMutableDictionary.class])d[@"scanned"]=@([d[@"scanned"] unsignedIntegerValue]+1);
+}
+static void STBandDiscoveryCandidate(NSMutableDictionary *r) {
+    NSMutableDictionary *d=r[@"discovery"];if([d isKindOfClass:NSMutableDictionary.class])d[@"matchedMainCandidates"]=@([d[@"matchedMainCandidates"] unsignedIntegerValue]+1);
+}
+static NSString *STBandDiscoveryReason(BOOL pathOK,BOOL mainBundlePath,BOOL plistReadable,BOOL identifierValid,
+    BOOL selected,BOOL mainApp,BOOL extension) {
+    const char *name=STLocalAppSkipReason(pathOK,mainBundlePath,plistReadable,identifierValid,selected,mainApp,extension);
+    return [NSString stringWithUTF8String:name]?:@"unknown";
+}
+static BOOL STBandExtensionPath(NSString *path) {
+    for(NSString *part in path.pathComponents)if([part.pathExtension.lowercaseString isEqual:@"appex"])return YES;
+    return NO;
+}
 static BOOL STBandSave(NSMutableArray *records,NSArray *next,STBandPersist persist,NSMutableDictionary *result) {
     BOOL saved=NO;@try{saved=persist&&persist([next copy]);}@catch(NSException *exception){(void)exception;saved=NO;}
     if(!saved){result[@"state"]=@"journal-failed";result[@"reason"]=@"journal-save-failed";result[@"failed"]=@([result[@"failed"] intValue]+1);return NO;}
@@ -329,7 +351,8 @@ NSDictionary *STBandReconcile(NSArray<NSString *> *selected,NSArray<NSDictionary
     BOOL enabled,BOOL dryRun,STBandPersist persist) {
     NSMutableDictionary *r=[@{@"state":@"ok",@"reason":@"reconciled",@"records":@[],@"events":[NSMutableArray array],
         @"attempted":@0,@"changed":@0,@"failed":@0,@"deferred":@0,@"ownershipNotExclusive":@YES,
-        @"permissionVerified":@NO,@"journalUnchanged":@YES,@"maxProtected":@(STB_MAX_PROTECTED)} mutableCopy];
+        @"permissionVerified":@NO,@"journalUnchanged":@YES,@"maxProtected":@(STB_MAX_PROTECTED),
+        @"discovery":[@{@"limit":@(STB_MAX_PIDS),@"scanned":@0,@"matchedMainCandidates":@0,@"scanState":@"not-run",@"skipCounts":[NSMutableDictionary dictionary]} mutableCopy]} mutableCopy];
     NSMutableArray *records=[NSMutableArray array];NSMutableSet *seen=[NSMutableSet set];
     // Malformed journals are never repaired by dropping unknown rows and then
     // enabling new targets. Parent must keep the original journal on error.
@@ -378,6 +401,7 @@ NSDictionary *STBandReconcile(NSArray<NSString *> *selected,NSArray<NSDictionary
     // Reuse the original fixed-size proc_listallpids/path/Info.plist approach,
     // but never repeatedly write a band or inspect tasks/VM regions.
     if(running&&enabled&&chosen.count&&STPolicyTuningEnabled()&&!STPolicyCanceled()) {
+        r[@"discovery"][@"scanState"]=@"entered";
         pid_t *pids=calloc(STB_MAX_PIDS,sizeof(*pids));errno=0;
         int count=pids?proc_listallpids(pids,STB_MAX_PIDS*(int)sizeof(*pids)):-1;
         if(count<=0||count>=STB_MAX_PIDS)STBandNote(r,0,@"process-list-failed-or-truncated",pids?(errno?:EOVERFLOW):ENOMEM,YES,NO);
@@ -386,13 +410,21 @@ NSDictionary *STBandReconcile(NSArray<NSString *> *selected,NSArray<NSDictionary
             NSUInteger plistReads=0,inspected=0;
             for(int i=0;i<count;i++) {
                 if(STPolicyCanceled()){STBandNote(r,0,@"canceled",ECANCELED,NO,YES);break;}
-                pid_t pid=pids[i];if(pid<=0||pid==getpid()||[seen containsObject:@(pid)])continue;
-                [seen addObject:@(pid)];NSString *path=nil;int e=STBandPath(pid,&path);
-                if(e||!STBandMainPath(path))continue;
+                pid_t pid=pids[i];
+                if(pid<=0){STBandDiscoverySkip(r,@"invalid-pid");continue;}
+                if(pid==getpid()){STBandDiscoverySkip(r,@"self-process");continue;}
+                if([seen containsObject:@(pid)]){STBandDiscoverySkip(r,@"already-seen-pid");continue;}
+                [seen addObject:@(pid)];STBandDiscoveryScanned(r);NSString *path=nil;int e=STBandPath(pid,&path);
+                if(e){STBandDiscoverySkip(r,STBandDiscoveryReason(NO,NO,NO,NO,NO,NO,NO));continue;}
+                if(STBandExtensionPath(path)){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,NO,NO,NO,NO,NO,YES));continue;}
+                if(!STBandMainPath(path)){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,NO,NO,NO,NO,NO,NO));continue;}
                 if(++plistReads>128){STBandNote(r,0,@"plist-read-budget",0,NO,YES);break;}
-                NSDictionary *info=STBandInfo(path);NSString *bundle=info[@"CFBundleIdentifier"];
-                if(![bundle isKindOfClass:NSString.class]||![chosen containsObject:bundle])continue;
-                if(!STBandMainInfo(path,info)){STBandNote(r,pid,@"not-third-party-main-app",0,NO,NO);continue;}
+                NSDictionary *info=STBandInfo(path);if(!info){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,YES,NO,NO,NO,NO,NO));continue;}
+                NSString *bundle=info[@"CFBundleIdentifier"];
+                if(![bundle isKindOfClass:NSString.class]||!bundle.length){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,YES,YES,NO,NO,NO,NO));continue;}
+                if(![chosen containsObject:bundle]){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,YES,YES,YES,NO,NO,NO));continue;}
+                if(!STBandMainInfo(path,info)){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,YES,YES,YES,YES,NO,NO));STBandNote(r,pid,@"not-third-party-main-app",0,NO,NO);continue;}
+                STBandDiscoveryCandidate(r);
                 if(++inspected>STB_MAX_RECORDS){STBandNote(r,0,@"identity-read-budget",0,NO,YES);break;}
                 NSDictionary *snapshot=nil;e=STBandRead(pid,boot,&snapshot);
                 // Bind selection discovery to the independently re-read bundle.
@@ -406,6 +438,18 @@ NSDictionary *STBandReconcile(NSArray<NSString *> *selected,NSArray<NSDictionary
             }
         }
         free(pids);
+    } else {
+        STBandDiscoverySkip(r,!running?@"prior-operation-stopped":!enabled?@"master-disabled":!chosen.count?@"empty-selection":
+            STPolicyCanceled()?@"scan-canceled":@"master-changed-before-scan");
+    }
+    NSMutableDictionary *discovery=r[@"discovery"];
+    if([discovery isKindOfClass:NSDictionary.class]) {
+        NSDictionary *counts=discovery[@"skipCounts"];
+        if([counts isKindOfClass:NSDictionary.class]) {
+            NSMutableDictionary *bounded=[NSMutableDictionary dictionary];NSArray *keys=[[counts allKeys] sortedArrayUsingSelector:@selector(compare:)];
+            NSUInteger used=0;for(NSString *key in keys){if(used++>=16)break;bounded[key]=counts[key];}
+            NSMutableDictionary *copy=[discovery mutableCopy];copy[@"skipCounts"]=bounded;r[@"discovery"]=[copy copy];
+        }
     }
     r[@"records"]=[records copy];r[@"events"]=[r[@"events"] copy];
     r[@"journalUnchanged"]=@([records isEqual:previousRecords]);

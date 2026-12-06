@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
-// Original SwapTune apply targets, not measured performance recommendations.
-// Unsupported values remain visible and are rejected by the target's range;
-// never silently clamp band 40 to another priority or reset the budget.
+// Candidate apply targets are opt-in only, not performance recommendations.
+// Unselected targets preserve the values sampled before this invocation.
+// Unsupported values remain visible and are rejected; never silently clamp.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include "STLocalRepairCore.h"
 typedef struct { const char *key; int32_t value; } STSmoothDefault;
 static const STSmoothDefault STSmoothDefaults[] = {
     {"kern.memorystatus_freeze_private_shared_pages_ratio",0},
@@ -20,12 +21,17 @@ static const STSmoothDefault STSmoothDefaults[] = {
     {"kern.memorystatus_sysprocs_idle_delay_time",0},
 };
 #define ST_SMOOTH_DEFAULT_COUNT (sizeof(STSmoothDefaults)/sizeof(STSmoothDefaults[0]))
+static inline bool STSmoothChoiceEnabled(bool enabled,bool explicitlySelected) { return STLocalCapChoiceEnabled(enabled,explicitlySelected); }
 static inline bool STSmoothTarget(const char *key, int32_t current, int32_t *target) {
     if (!key || !target || current < 0) return false;
     for (size_t i=0;i<ST_SMOOTH_DEFAULT_COUNT;i++) {
         if (!strcmp(key,STSmoothDefaults[i].key)) { *target=STSmoothDefaults[i].value;return true; }
     }
     return false;
+}
+static inline bool STSmoothTargetForChoice(const char *key,int32_t current,int32_t *target,bool enabled,bool explicitlySelected) {
+    if(!STSmoothChoiceEnabled(enabled,explicitlySelected)||!STLocalCoreDefaultSelected(key,explicitlySelected))return false;
+    return STSmoothTarget(key,current,target);
 }
 // The same original ordinary whitelist serves apply and recorded restoration.
 // Paging targets are explicit overrides only; no new default paging values.

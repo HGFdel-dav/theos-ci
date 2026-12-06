@@ -50,6 +50,23 @@ static BOOL STRunStore(NSString *leaf,NSDictionary *value) {
 static NSDictionary *STRunFeature(NSString *state,NSString *reason) {
     return @{ @"state":state,@"reason":reason };
 }
+static NSDictionary *STRunKnobCounts(NSDictionary *rows) {
+    NSMutableDictionary *counts=[NSMutableDictionary dictionary];
+    for(NSDictionary *row in rows.allValues) {
+        NSString *state=row[@"state"];
+        if(![@[@"applied",@"unchanged",@"planned",@"unsupported",@"failed",@"conflict",@"deferred"] containsObject:state?:@""])state=@"failed";
+        counts[state]=@([counts[state] unsignedIntegerValue]+1);
+    }
+    return [counts copy];
+}
+static NSString *STRunKnobDetailsText(NSDictionary *rows) {
+    NSDictionary *c=STRunKnobCounts(rows);
+    return [NSString stringWithFormat:@"应用%lu项、原值一致%lu项、预览%lu项、不适用%lu项、失败%lu项、冲突%lu项、暂缓%lu项；点开冻结参数明细查看原因",
+        (unsigned long)[c[@"applied"] unsignedIntegerValue],(unsigned long)[c[@"unchanged"] unsignedIntegerValue],
+        (unsigned long)[c[@"planned"] unsignedIntegerValue],(unsigned long)[c[@"unsupported"] unsignedIntegerValue],
+        (unsigned long)[c[@"failed"] unsignedIntegerValue],(unsigned long)[c[@"conflict"] unsignedIntegerValue],
+        (unsigned long)[c[@"deferred"] unsignedIntegerValue]];
+}
 NSDictionary *STRuntimeStatus(void) {
     id value=STPathsReadObject(ST_STATUS_LEAF,NULL);NSDictionary *boot=STRunBoot();
     NSError *journalError=nil;id journal=STPathsReadObject(ST_BACKUP_LEAF,&journalError);
@@ -62,7 +79,7 @@ NSDictionary *STRuntimeStatus(void) {
          [value[@"lifecycle"][@"operation"] isEqual:@"restore-only"]&&[value[@"lifecycle"][@"journalSnapshot"] isEqual:journal]))
         return @{ @"state":@"not_applied",@"reason":@"已进入停用恢复，但尚未收到当前恢复回执；不能沿用旧应用成功" };
     if([value isKindOfClass:NSDictionary.class]&&[value[@"schema"] isEqual:@5]&&
-       [value[@"parameterPolicy"] isEqual:@"original-core-v1"]&&boot&&
+       [value[@"parameterPolicy"] isEqual:@"explicit-core-v2"]&&boot&&
        [value[@"boot"] isEqual:boot]&&[value[@"device"] isEqual:STRunDevice()]) {
         NSDictionary *settings=STCurrentSettings();NSArray *selected=STBandProtectedIdentifiers();
         id taken=value[@"takenAt"];double time=[taken isKindOfClass:NSNumber.class]?[taken doubleValue]:NAN;
@@ -193,8 +210,15 @@ static NSDictionary *STRunKnob(NSString *key,int32_t target,BOOL restoring,BOOL 
 // to a default the user did not choose. No budget/capacity/kernel-write keys.
 static NSMutableDictionary *STRunTargets(NSDictionary *settings,NSMutableDictionary *errors,NSMutableSet *customKeys) {
     NSMutableDictionary *targets=[NSMutableDictionary dictionary];
-    for(size_t i=0;i<ST_SMOOTH_DEFAULT_COUNT;i++)targets[@(STSmoothDefaults[i].key)]=@(STSmoothDefaults[i].value);
-    NSString *swap=@"kern.memorystatus_swap_all_apps";
+    id choice=settings[@"core_tuning_selected"];
+    BOOL explicitlySelected=STPathsStrictBoolean(choice)&&[choice boolValue];
+    // Missing/false choice never opts legacy enabled installations into this group.
+    if(!STSmoothChoiceEnabled(YES,explicitlySelected))return targets;
+    for(size_t i=0;i<ST_SMOOTH_DEFAULT_COUNT;i++) {
+        if(STLocalCoreDefaultSelected(STSmoothDefaults[i].key,explicitlySelected))
+            targets[@(STSmoothDefaults[i].key)]=@(STSmoothDefaults[i].value);
+    }
+    NSString *swap=@"kern.memorystatus_swap_all_apps",*band=@"kern.memorystatus_freeze_max_candidate_band";
     id swapSetting=settings[@"swap_all_apps"];
     if(swapSetting) {
         if([swapSetting isKindOfClass:NSNumber.class]&&([swapSetting isEqual:@0]||[swapSetting isEqual:@1]))
@@ -206,6 +230,7 @@ static NSMutableDictionary *STRunTargets(NSDictionary *settings,NSMutableDiction
         errors[@"targets"]=STRunFeature(@"failed",@"自选参数字典无效，未套用其中任何值");
         [customKeys addObject:@"targets"];return targets;
     }
+    if(!overrides[band])errors[band]=STRunFeature(@"unsupported",@"原预设band 40超出适配范围0…20；不自动夹成20，保留当前值，需合法自选值才申请");
     for(id key in overrides) {
         if(![key isKindOfClass:NSString.class]) {
             errors[@"targets"]=STRunFeature(@"failed",@"自选参数名不是字符串，未写入此项");[customKeys addObject:@"targets"];continue;
@@ -236,6 +261,7 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         if((!savedSettings&&error.code!=ENOENT)||(savedSettings&&![savedSettings isKindOfClass:NSDictionary.class]))return EX_DATAERR;
         NSDictionary *settings=savedSettings?:@{};
         BOOL configuredEnabled=STPathsStrictBoolean(settings[@"tuning_enabled"])&&[settings[@"tuning_enabled"] boolValue];
+        BOOL coreTuningSelected=STPathsStrictBoolean(settings[@"core_tuning_selected"])&&[settings[@"core_tuning_selected"] boolValue];
         BOOL enabled=configuredEnabled&&!restoreOnly;
         id previous=STPathsReadObject(ST_BACKUP_LEAF,&error);
         if((!previous&&error.code!=ENOENT)||(error&&error.code!=ENOENT)||(previous&&![previous isKindOfClass:NSDictionary.class]))return EX_DATAERR;
@@ -279,8 +305,7 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
                 int32_t target=restore?0:[targets[key] intValue];
                 id requested=restore?records[key][@"before"]?:NSNull.null:@(target);
                 NSDictionary *result=STRunKnob(key,target,restore,dry,journal,records);
-                NSMutableDictionary *detail=[result mutableCopy];
-                detail[@"requested"]=requested;
+                NSMutableDictionary *detail=[result mutableCopy];detail[@"requested"]=requested;
                 detail[@"operation"]=restore?@"restore":@"apply";rows[key]=detail;
                 NSString *state=result[@"state"];
                 if(![@[@"applied",@"unchanged",@"planned"] containsObject:state])failed=YES;
@@ -305,8 +330,26 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
                 if([row[@"phase"] isEqual:@"active"])active=YES;else uncertain=YES;
             }
             protectionView[@"state"]=uncertain?@"deferred":!enabled?@"disabled":active?@"applied":selected.count?@"deferred":@"unchanged";
-            protectionView[@"reason"]=active?@"后台提升已接受并有同身份记录；不代表永久保活或独占保护":
-                selected.count&&enabled?@"当前没有可新增保护的后台目标；不启动不存在的App":@"没有新增保护；撤销由系统后续调度生效";
+            NSMutableDictionary *skipCounts=[protection[@"discovery"][@"skipCounts"] isKindOfClass:NSDictionary.class]?[protection[@"discovery"][@"skipCounts"] mutableCopy]:[NSMutableDictionary dictionary];
+            NSUInteger scanned=[protection[@"discovery"][@"scanned"] unsignedIntegerValue];
+            NSUInteger candidates=[protection[@"discovery"][@"matchedMainCandidates"] unsignedIntegerValue];
+            NSUInteger extensions=[skipCounts[@"extension-not-main-app"] unsignedIntegerValue];
+            NSDictionary *skipLabels=@{@"invalid-pid":@"PID无效",@"self-process":@"自身进程",@"already-seen-pid":@"PID已检查",
+                @"path-unavailable":@"路径读取失败",@"not-application-main-path":@"非支持主App路径",
+                @"info-unreadable":@"Info读取失败",@"bundle-id-missing-or-invalid":@"应用标识缺失",@"not-selected":@"非所选App",
+                @"main-executable-metadata-mismatch":@"主程序信息不匹配",@"extension-not-main-app":@"扩展不属于主App保护范围"};
+            NSMutableArray *skipParts=[NSMutableArray array];
+            for(NSString *skipKey in [[skipCounts allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
+                NSUInteger count=[skipCounts[skipKey] unsignedIntegerValue];if(!count)continue;
+                NSString *label=skipLabels[skipKey]?:@"其它筛选跳过";
+                [skipParts addObject:[NSString stringWithFormat:@"%@%lu",label,(unsigned long)count]];
+            }
+            NSString *skipText=skipParts.count?[NSString stringWithFormat:@"筛除：%@",[skipParts componentsJoinedByString:@"、"]]:@"筛除：无";
+            NSString *scanText=[NSString stringWithFormat:@"进程筛选：扫描%lu、主App候选%lu、扩展进程%lu（扩展不等于主App已受保护）。%@",
+                (unsigned long)scanned,(unsigned long)candidates,(unsigned long)extensions,skipText];
+            NSString *baseReason=active?@"后台提升已接受并有同身份记录；不代表永久保活或独占保护":
+                selected.count&&enabled?@"没有活动记录；以筛选原因计数判断是否找到主App候选":@"没有新增保护；撤销由系统后续调度生效";
+            protectionView[@"reason"]=[NSString stringWithFormat:@"%@。%@",baseReason,scanText];
         } else if([rawState isEqual:@"dry-run"])protectionView[@"state"]=@"planned";
         else if(![rawState isEqual:@"deferred"])protectionView[@"state"]=@"failed";
         protection=protectionView;
@@ -317,11 +360,23 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         id priorFreezer=[priorFeatures isKindOfClass:NSDictionary.class]?priorFeatures[@"freezer"]:nil;
         if(![priorFreezer isKindOfClass:NSDictionary.class])priorFreezer=nil;
         NSString *priorState=[priorFreezer[@"state"] isKindOfClass:NSString.class]?priorFreezer[@"state"]:nil;
+        NSDictionary *counts=STRunKnobCounts(rows);
+        NSUInteger good=[counts[@"applied"] unsignedIntegerValue]+[counts[@"unchanged"] unsignedIntegerValue]+[counts[@"planned"] unsignedIntegerValue];
+        NSUInteger unsupported=[counts[@"unsupported"] unsignedIntegerValue];
         NSString *freezerState=@(STSmoothFreezerReceipt(protectionOnly,priorMatches,priorState.UTF8String,freezerFailed,enabled,dry));
         NSDictionary *freezer=protectionOnly&&priorMatches&&priorState?priorFreezer:nil;
-        if(!freezer)freezer=@{ @"state":freezerState,
-            @"reason":protectionOnly?@"本轮只检查保护；没有当前配置的冻结回执，不能认定已应用":enabled?@"逐项系统调用与读回见details；缺失接口不阻断其它项":@"已停新增调优；仅撤销同次启动有记录且当前值一致的改动",
-            @"details":rows,@"observedAt":@(NSDate.date.timeIntervalSince1970) };
+        if(!protectionOnly) {
+            if(freezerFailed)freezerState=good?@"partial":unsupported==rows.count&&unsupported?@"unsupported":@"failed";
+            else if(enabled&&!coreTuningSelected)freezerState=@"unchanged";
+        }
+        if(!freezer) {
+            NSString *baseReason=protectionOnly?@"本轮只检查保护；没有当前配置的冻结回执，不能认定已应用":
+                !enabled?@"已停新增调优；仅撤销同次启动有记录且当前值一致的改动":
+                !coreTuningSelected?@"未选择冻结调优：不套预设，仅处理此前已记录的恢复；容量与保护不受此开关影响":
+                @"逐项系统调用与读回如下；缺失或范围冲突不连带掩盖其它项结果";
+            freezer=@{@"state":freezerState,@"reason":baseReason,@"details":rows,@"counts":counts,
+                @"detailsText":STRunKnobDetailsText(rows),@"observedAt":@(NSDate.date.timeIntervalSince1970)};
+        }
         // Capacity is last: a failed journal persistence cannot be overwritten
         // by a later protection/knob save in this invocation. Protection ticks
         // reuse only a bound receipt and never read or write kernel capacity.
@@ -341,18 +396,21 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         if(!capacity)capacity=STRunFeature(@"failed",@"容量模块没有有效回执");
         if(![@[@"applied",@"unchanged",@"planned"] containsObject:capacity[@"state"]])failed=YES;
         if(![@[@"applied",@"unchanged",@"disabled",@"planned"] containsObject:freezer[@"state"]])failed=YES;
-        BOOL customTargets=enabled&&settings[@"targets"]!=nil&&
+        BOOL customTargets=enabled&&coreTuningSelected&&settings[@"targets"]!=nil&&
             (![settings[@"targets"] isKindOfClass:NSDictionary.class]||[settings[@"targets"] count]>0);
-        NSMutableDictionary *customDetails=[NSMutableDictionary dictionary];BOOL customFailed=NO;
+        NSMutableDictionary *customDetails=[NSMutableDictionary dictionary];BOOL customFailed=NO,customDeferred=NO,customUnsupported=NO;
         for(NSString *key in customKeys) {
             NSDictionary *row=rows[key]?:STRunFeature(@"deferred",@"本轮在此项前停止，没有执行证据");customDetails[key]=row;
-            if(![@[@"applied",@"unchanged",@"planned"] containsObject:row[@"state"]])customFailed=YES;
+            NSString *state=row[@"state"];
+            if([state isEqual:@"failed"]||[state isEqual:@"conflict"])customFailed=YES;
+            else if([state isEqual:@"deferred"])customDeferred=YES;
+            else if([state isEqual:@"unsupported"])customUnsupported=YES;
         }
         NSDictionary *custom=nil;
         if(protectionOnly&&customTargets) {
             id oldCustom=[priorFeatures isKindOfClass:NSDictionary.class]?priorFeatures[@"customTargets"]:nil;
             custom=priorMatches&&[oldCustom isKindOfClass:NSDictionary.class]?oldCustom:STRunFeature(@"deferred",@"本轮只检查保护，没有当前自选参数回执");
-        } else custom=@{ @"state":!enabled?@"disabled":!customTargets?@"unchanged":customFailed?@"failed":dry?@"planned":@"applied",
+        } else custom=@{ @"state":!enabled?@"disabled":!customTargets?@"unchanged":customFailed?@"failed":customDeferred?@"deferred":customUnsupported?@"unsupported":dry?@"planned":@"applied",
             @"reason":@"自选值与普通参数共用逐项验证、写前记录和读回；只认本轮证据，不表示原生效果已验收",@"details":customDetails };
         if(![@[@"applied",@"unchanged",@"disabled",@"planned"] containsObject:custom[@"state"]])failed=YES;
         if(restoreOnly&&([journal[@"knobs"] count]||[journal[@"protectionRecords"] count]||journal[@"capacity"]))failed=YES;
@@ -360,7 +418,7 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         BOOL sameInput=[settings isEqual:STCurrentSettings()]&&[selected isEqual:STBandProtectedIdentifiers()];
         if(!sameInput)failed=YES;
         NSMutableDictionary *status=[@{ @"schema":@5,@"device":device,@"boot":boot,@"takenAt":@([[NSDate date] timeIntervalSince1970]),@"tuningEnabled":@(configuredEnabled),@"state":failed?@"partial":restoreOnly?@"quiesced":enabled?@"applied":@"disabled",@"features":features,@"performanceValidated":@NO,@"budgetResetAttempted":@NO } mutableCopy];
-        status[@"parameterPolicy"]=@"original-core-v1";
+        status[@"parameterPolicy"]=@"explicit-core-v2";
         status[@"capacityPolicy"]=@"increase-only-19F77-v1";status[@"capacityRecord"]=journal[@"capacity"]?:@{};
         status[@"settingsSnapshot"]=settings;status[@"protectionSnapshot"]=selected;
         if(restoreOnly)status[@"lifecycle"]=@{ @"operation":@"restore-only",@"quiesced":@YES,@"journalSnapshot":[journal copy],

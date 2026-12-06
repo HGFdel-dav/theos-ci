@@ -7,11 +7,20 @@ static void coreTargets(NSDictionary *targets) {
 }
 static NSDictionary *coreRows(void) { return object(ST_STATUS_LEAF)[@"features"][@"freezer"][@"details"]; }
 static void testCoreOriginal(void) {
+    ordinaryInputs();put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES});
+    knobs[knob]=@6;knobs[coreBand]=@7;
+    T(STRuntimeApply(NO,NO)==EX_OK,"core-unselected-no-op-exit");
+    T(ordinaryWrites==0&&knobWrites==0&&[knobs[knob] intValue]==6&&[knobs[coreBand] intValue]==7,"core-unselected-preserves-system");
+    T([object(ST_STATUS_LEAF)[@"features"][@"freezer"][@"state"] isEqual:@"unchanged"],"core-unselected-receipt");released();
     ordinaryInputs();coreTargets(@{});
     T(STRuntimeApply(NO,NO)==EX_UNAVAILABLE,"core-original-partial");
     T([coreRows() count]==10,"core-original-ten-items");
-    T([coreRows()[coreBand][@"state"] isEqual:@"failed"]&&[knobs[coreBand] intValue]==2,"core-band-no-clamp");
+    T([coreRows()[coreBand][@"state"] isEqual:@"unsupported"]&&[knobs[coreBand] intValue]==2,"core-band-not-silently-changed");
     T([knobs[knob] intValue]==0&&ordinaryWrites==1,"core-original-other-items-run");released();
+    ordinaryInputs();T(STRuntimeApply(NO,NO)==EX_OK,"core-explicit-setup");
+    put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"core_tuning_selected":@NO,@"capacity_mb":@1024});
+    T(STRuntimeApply(NO,NO)==EX_OK&&knobWrites==1&&[knobs[knob] intValue]==6,"core-choice-off-restores-recorded");
+    T(capacityWrites==1&&capacityLive.configRaw==8&&STPolicyTuningEnabled(),"core-choice-off-keeps-capacity-master");released();
 }
 static void testCoreOverride(void) {
     ordinaryInputs();knobs[corePaging]=@2000;coreTargets(@{coreBand:@2,knob:@3,corePaging:@5000});
@@ -37,8 +46,11 @@ static void testCoreExternal(void) {
     T(STRuntimeApply(NO,NO)==EX_UNAVAILABLE&&!ordinaryWrites,"core-external-before-not-retargeted");released();
 }
 static void testCoreInvalid(void) {
+    ordinaryInputs();NSMutableDictionary *badJournal=[journal(NO,nil,NO,NO) mutableCopy];NSMutableDictionary *badRecords=[NSMutableDictionary dictionary];
+    NSDictionary *badBand=STRunKnob(coreBand,40,NO,NO,badJournal,badRecords);
+    T([badBand[@"state"] isEqual:@"failed"]&&ordinaryWrites==0,"core-band-range-rejected");released();
     ordinaryInputs();NSMutableDictionary *errors=[NSMutableDictionary dictionary];NSMutableSet *custom=[NSMutableSet set];
-    NSDictionary *plan=STRunTargets(@{@"targets":@{knob:@YES}},errors,custom);
+    NSDictionary *plan=STRunTargets(@{@"core_tuning_selected":@YES,@"targets":@{knob:@YES}},errors,custom);
     T(errors[knob]&&!plan[knob],"core-invalid-boolean-plan");
     coreTargets(@{coreBand:@2,knob:@65,@"kern.memorystatus_freeze_budget_pages_remaining":@0});
     T(STRuntimeApply(NO,NO)==EX_UNAVAILABLE,"core-invalid-partial");
@@ -125,6 +137,11 @@ static void testCoreTypedInput(void) {
         ordinaryInputs();coreTargets(@{coreBand:@2,knob:bad,corePaging:@5000});
         T(STRuntimeApply(NO,NO)==EX_DATAERR&&!ordinaryWrites&&!knobWrites&&!enableCalls,"typed-input-whole-file-refused");
         T(!object(ST_BACKUP_LEAF)&&!object(ST_STATUS_LEAF),"typed-input-no-false-receipt");released();
+    }
+    for(id bad in @[@1,@"true",@[]]) {
+        ordinaryInputs();NSMutableDictionary *settings=[object(ST_SETTINGS_LEAF) mutableCopy];settings[@"core_tuning_selected"]=bad;put(ST_SETTINGS_LEAF,settings);
+        T(STRuntimeApply(NO,NO)==EX_DATAERR&&!ordinaryWrites&&!knobWrites&&!enableCalls,"typed-core-choice-refused");
+        T(!object(ST_BACKUP_LEAF)&&!object(ST_STATUS_LEAF),"typed-core-choice-no-false-receipt");released();
     }
 }
 static void testCoreProbeFailures(void) {
