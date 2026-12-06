@@ -387,6 +387,47 @@ static BOOL DYYYUtilsWriteStaticImageToGIF(UIImage *image, NSURL *gifURL) {
 
 @implementation DYYYUtils
 
+#pragma mark - 固定正则缓存
+
++ (NSRegularExpression * _Nullable)fixedRegularExpressionForPurpose:(DYYYRegularExpressionPurpose)purpose
+                                                            error:(NSError * _Nullable __autoreleasing * _Nullable)error {
+    NSString *pattern = nil;
+    switch (purpose) {
+        case DYYYRegularExpressionCommentTimestampWithSuffix:
+            pattern = @"^(\\d{10,13})([\\s\\S]*)";
+            break;
+        case DYYYRegularExpressionCommentTimestamp:
+            pattern = @"^(\\d{10,13})";
+            break;
+        case DYYYRegularExpressionHashtag:
+            pattern = @"#\\S+";
+            break;
+        default:
+            return nil;
+    }
+
+    // 键只来自上面三种固定用途；不缓存调用方文本，内存紧张时允许系统驱逐。
+    static NSCache<NSString *, NSRegularExpression *> *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [[NSCache alloc] init];
+        cache.name = @"DYYY.FixedRegularExpressions";
+        cache.countLimit = 3;
+    });
+
+    NSRegularExpression *expression = [cache objectForKey:pattern];
+    if (expression) {
+        return expression;
+    }
+
+    // 保留原匹配选项与错误返回；编译失败不缓存，下次仍可重新尝试。
+    expression = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:error];
+    if (expression) {
+        [cache setObject:expression forKey:pattern];
+    }
+    return expression;
+}
+
 static const void *kCurrentIPRequestCityCodeKey = &kCurrentIPRequestCityCodeKey;
 
 #pragma mark - Public Model Filtering Utilities (公共模型过滤工具)

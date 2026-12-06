@@ -10,7 +10,19 @@ NS_ASSUME_NONNULL_BEGIN
 @class AVAssetTrack;
 @class AVMetadataItem;
 
+typedef NS_ENUM(NSUInteger, DYYYRegularExpressionPurpose) {
+    DYYYRegularExpressionCommentTimestampWithSuffix = 0,
+    DYYYRegularExpressionCommentTimestamp = 1,
+    DYYYRegularExpressionHashtag = 2,
+};
+
 @interface DYYYUtils : NSObject
+
+#pragma mark - 固定正则缓存
+
+/** 仅缓存本插件重复使用的三种固定表达式；失败不入缓存，不接管系统匹配。 */
++ (nullable NSRegularExpression *)fixedRegularExpressionForPurpose:(DYYYRegularExpressionPurpose)purpose
+                                                           error:(NSError * _Nullable __autoreleasing * _Nullable)error;
 
 + (NSString *)authorProfileURL:(AWEUserModel *)author;
 + (NSString *)compactAlbumURL:(NSString *)rawURL;

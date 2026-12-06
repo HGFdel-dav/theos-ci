@@ -13,6 +13,7 @@ jobs:
   build:
     name: DYYY ${{ matrix.scheme }}
     runs-on: macos-15-intel
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -22,22 +23,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Run required native speed-label regression tests
+      - name: Run complete source and required native regressions
         shell: bash
         run: |
           set -euo pipefail
-          TEST_ROOT=$(mktemp -d "$RUNNER_TEMP/dyyy-test.XXXXXX")
-          BASE_ROOT=$(mktemp -d "$RUNNER_TEMP/dyyy-base.XXXXXX")
-          git archive --format=tar 191fdc3a319f08739a15417cceebbf4f4acc6a51 debs/DYYY | tar -xf - -C "$BASE_ROOT"
-          mkdir -p "$TEST_ROOT/source/debs" "$TEST_ROOT/evidence" "$TEST_ROOT/tests"
-          cp -R debs/DYYY "$TEST_ROOT/source/debs/DYYY"
-          cp ci/dyyy-speed-label-sync/tests/test_speed_label_sync.py ci/dyyy-speed-label-sync/tests/native_speed_label.m "$TEST_ROOT/tests/"
-          cp ci/dyyy-speed-label-sync/BASELINE.json "$TEST_ROOT/evidence/BASELINE.json"
-          python3 -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); d=json.loads(p.read_text()); d["source"]=sys.argv[2]; p.write_text(json.dumps(d,indent=2)+"\n")' "$TEST_ROOT/evidence/BASELINE.json" "$BASE_ROOT/debs/DYYY"
-          export DYYY_TEST_ROOT="$TEST_ROOT"
-          export DYYY_BASELINE_JSON="$TEST_ROOT/evidence/BASELINE.json"
-          python3 -S "$TEST_ROOT/tests/test_speed_label_sync.py" --require-native
+          python3 -S ci/dyyy-regex-cache/check_inputs.py
+          python3 -S ci/dyyy-regex-cache/run_ci.py --output "$GITHUB_WORKSPACE/test-evidence/${{ matrix.scheme }}"
 
       - name: Setup Theos and iPhoneOS 15.5 SDK
         shell: bash
@@ -50,6 +43,8 @@ jobs:
           ( cd "$HOME/iossdks" && git sparse-checkout set iPhoneOS15.5.sdk )
           mkdir -p "$HOME/theos/sdks"
           cp -R "$HOME/iossdks/iPhoneOS15.5.sdk" "$HOME/theos/sdks/"
+          mkdir -p "$GITHUB_WORKSPACE/test-evidence/${{ matrix.scheme }}"
+          ( sw_vers; xcodebuild -version; xcrun --sdk macosx --show-sdk-version; git -C "$HOME/theos" rev-parse HEAD; git -C "$HOME/iossdks" rev-parse HEAD ) > "$GITHUB_WORKSPACE/test-evidence/${{ matrix.scheme }}/toolchain.log"
 
       - name: Build DYYY
         shell: bash
@@ -69,7 +64,7 @@ jobs:
         run: |
           set -euxo pipefail
           cd debs/DYYY
-          PACKAGE_VERSION='2.3-1+niubi41.1.1'
+          PACKAGE_VERSION='2.3-1+niubi41.1.2'
           DEB=$(find packages -maxdepth 1 -type f -name '*.deb' -print -quit)
           test -n "$DEB"
           test "$(dpkg-deb -f "$DEB" Version)" = "$PACKAGE_VERSION"
@@ -87,9 +82,9 @@ jobs:
           cmp "$BUILT_DYLIB" "$PAYLOAD"
           OUT="$GITHUB_WORKSPACE/artifacts/$SCHEME"
           mkdir -p "$OUT"
-          cp "$PAYLOAD" "$OUT/DYYY.dylib"
-          cp "$DEB" "$OUT/"
-          ( cd "$OUT" && shasum -a 256 DYYY.dylib "$(basename "$DEB")" > SHA256SUMS && shasum -a 256 -c SHA256SUMS )
+          python3 -S ../../ci/dyyy-regex-cache/verify_package.py --deb "$DEB" --scheme "$SCHEME" --source . --version "$PACKAGE_VERSION" --built-dylib "$BUILT_DYLIB" --output "$OUT" --collect
+          python3 -S ../../ci/dyyy-regex-cache/test_image_guard.py --image "$OUT/DYYY.dylib" --output "$GITHUB_WORKSPACE/test-evidence/$SCHEME/image-bad"
+          ( cd "$OUT" && shasum -a 256 -c SHA256SUMS )
           file "$OUT/DYYY.dylib"
           lipo -info "$OUT/DYYY.dylib"
           for script in preinst postinst prerm postrm; do
@@ -103,24 +98,38 @@ jobs:
       - name: Upload package-backed DYYY artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DYYY-41.1.1-${{ matrix.scheme }}
+          name: DYYY-41.1.2-${{ matrix.scheme }}
           if-no-files-found: error
           path: artifacts/${{ matrix.scheme }}/
+
+      - name: Upload bounded validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.2-evidence-${{ matrix.scheme }}
+          if-no-files-found: warn
+          path: test-evidence/${{ matrix.scheme }}/
 
   verify:
     name: Verify both package-backed dylibs
     runs-on: macos-15-intel
+    timeout-minutes: 10
     needs: build
     steps:
+      - name: Checkout exact build source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - name: Download rootless artifact
         uses: actions/download-artifact@v4
         with:
-          name: DYYY-41.1.1-rootless
+          name: DYYY-41.1.2-rootless
           path: artifacts/rootless
       - name: Download roothide artifact
         uses: actions/download-artifact@v4
         with:
-          name: DYYY-41.1.1-roothide
+          name: DYYY-41.1.2-roothide
           path: artifacts/roothide
       - name: Recheck hashes, architectures, version and DEB payload identity
         shell: bash
@@ -132,19 +141,26 @@ jobs:
             ( cd "$DIR" && shasum -a 256 -c SHA256SUMS )
             test -s "$DIR/DYYY.dylib"
             file "$DIR/DYYY.dylib"
-            lipo -verify_arch arm64 arm64e "$DIR/DYYY.dylib"
+            lipo "$DIR/DYYY.dylib" -verify_arch arm64 arm64e
             DEB=$(find "$DIR" -maxdepth 1 -type f -name '*.deb' -print -quit)
             test -n "$DEB"
-            test "$(dpkg-deb -f "$DEB" Version)" = '2.3-1+niubi41.1.1'
+            test "$(dpkg-deb -f "$DEB" Version)" = '2.3-1+niubi41.1.2'
             TMP=$(mktemp -d "$RUNNER_TEMP/dyyy-final.XXXXXX")
             trap 'rm -rf "$TMP"' EXIT
             dpkg-deb -x "$DEB" "$TMP/root"
             PAYLOAD=$(find "$TMP/root" -type f -name DYYY.dylib -print -quit)
             test -n "$PAYLOAD"
             cmp "$DIR/DYYY.dylib" "$PAYLOAD"
+            python3 -S ci/dyyy-regex-cache/verify_package.py --deb "$DEB" --scheme "$scheme" --source debs/DYYY --built-dylib "$DIR/DYYY.dylib" --output "final-verify/$scheme"
             rm -rf "$TMP"
             echo "PASS: $scheme versioned DEB, dual-slice dylib, SHA256, and payload identity"
           done
+      - name: Upload final static verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.2-final-verification
+          if-no-files-found: error
+          path: final-verify/
       - name: Record verified build summary
         if: always()
         shell: bash

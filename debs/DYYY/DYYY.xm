@@ -2628,7 +2628,7 @@ static void DYYYDisableAVPlayerItemHDRMetadata(AVPlayerItem *item) {
     }
 
     NSError *error = nil;
-    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"^(\\d{10,13})([\\s\\S]*)" options:0 error:&error];
+    NSRegularExpression *regex = [DYYYUtils fixedRegularExpressionForPurpose:DYYYRegularExpressionCommentTimestampWithSuffix error:&error];
     
     NSTextCheckingResult *match = [regex firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
 
@@ -2757,7 +2757,7 @@ static void DYYYDisableAVPlayerItemHDRMetadata(AVPlayerItem *item) {
     NSString *plainText = [attributedText string];
 
     NSError *error = nil;
-    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"^(\\d{10,13})" options:0 error:&error];
+    NSRegularExpression *regex = [DYYYUtils fixedRegularExpressionForPurpose:DYYYRegularExpressionCommentTimestamp error:&error];
     NSTextCheckingResult *match = [regex firstMatchInString:plainText options:0 range:NSMakeRange(0, plainText.length)];
 
     if (match) {
@@ -8829,7 +8829,7 @@ static NSHashTable *processedParentViews = nil;
     BOOL hideLabel = [labelStyle isEqualToString:@"文案标签隐藏"];
     if (hideLabel) {
         // 过滤掉所有以 # 开头的标签
-        NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"#\\S+" options:0 error:nil];
+        NSRegularExpression *regex = [DYYYUtils fixedRegularExpressionForPurpose:DYYYRegularExpressionHashtag error:nil];
         NSString *filtered = [regex stringByReplacingMatchesInString:desc options:0 range:NSMakeRange(0, desc.length) withTemplate:@""];
         // 去除首尾空白字符
         filtered = [filtered stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
