@@ -25,7 +25,7 @@ checks = {
     'real selection rechecked': 'STBandProtectedIdentifiers() containsObject:bundle' in source,
     'parent identity reused': 'STMProcessIdentity(STBandBirth(a),STBandBirth(b))' in source,
     'exec bundle boot identity': all(f'[a[@"{key}"] isEqual:b[@"{key}"]]' in source for key in ('executable', 'bundleIdentifier', 'boot')),
-    'extension path excluded': 'isEqualToString:@"appex"' in source,
+    'extension path excluded': 'return STBPClassify(path.UTF8String)==STBPMain;' in source and "if(!b||!b[1]||strchr(b+1,'/'))return STBPShape;" in (ROOT/'Sources/STBandPathCore.h').read_text(),
     'extension plist excluded': '!info[@"NSExtension"]' in source,
     'main executable verified': 'CFBundleExecutable' in source,
     'shared ownership declared': '@"ownershipNotExclusive":@YES' in source,

@@ -3,7 +3,7 @@
 from pathlib import Path
 import argparse,json,os,re,shutil,subprocess,tempfile,sys,hashlib
 ROOT=Path(__file__).resolve().parents[1]
-PORTABLE_SUITE=('test_fixture_macros.py','test_service_oracles.py','test_capacity_core.py','test_capacity_writer.py','test_capacity_integration.py','test_smooth_prefs.py','test_smooth_runtime.py','test_local_repair_core.py','test_swap_scan.py','test_swap_identity.py','test_swap_identity_entry.py','test_band.py','test_runtime_contracts.py','test_service_runtime.py','test_native_context.py')
+PORTABLE_SUITE=('test_compat0620.py','test_fixture_macros.py','test_service_oracles.py','test_capacity_core.py','test_capacity_writer.py','test_capacity_integration.py','test_smooth_prefs.py','test_smooth_runtime.py','test_local_repair_core.py','test_swap_scan.py','test_swap_identity.py','test_swap_identity_entry.py','test_band.py','test_runtime_contracts.py','test_service_runtime.py','test_native_context.py')
 def require(value,message):
     if not value:raise AssertionError(message)
 def source_gate(files):
@@ -13,6 +13,9 @@ def source_gate(files):
     main=files['Sources/main.m'];paths=files['Sources/STPaths.h'];policy=files['Sources/STPolicy.m'];mut=files['Sources/STMutations.m'];prefs=files['Sources/Prefs/STPrefs.m'];loc=files['Sources/STLocate.m'];kernel=files['Sources/STKernel.m']
     runtime=files['Sources/STRuntime.m']
     tests=[
+        ('compatibility checks wired without replacing original gates','test_compat0620.py' in PORTABLE_SUITE and 'python3 Tools/test_compat0620.py --native' in (ROOT/'Tools/check_native.sh').read_text()),
+        ('optional zero size preserves all real identity validation','if (c.virtSize&&(' in files['Sources/STSafetyCore.h'] and 'if (a==b)return false;' in files['Sources/STSafetyCore.h'] and 'memcmp(p+8,STSI_UUID,16)' in files['Sources/STSwapIdentityCore.h']),
+        ('main app uses lexical classifier and preserves raw identity','return STBPClassify(path.UTF8String)==STBPMain;' in files['Sources/STBand.m'] and 'path.stringByStandardizingPath' not in files['Sources/STBand.m'] and '[path isEqual:again]' in files['Sources/STBand.m']),
         ('no real-var writes outside resolver',all('/var/mobile/Library/Preferences' not in text for name,text in files.items() if name.startswith('Sources/') and name.endswith('.m'))),
         ('same storage implementation', '#define ST_PATHS_IMPLEMENTATION 1' in prefs and '#define ST_PATHS_IMPLEMENTATION 1' in files['Sources/STPaths.m']),
         ('plist leaves',all('dev.pear.swaptune.'+k+'.plist' in paths for k in ['settings','protect','status','backup'])),

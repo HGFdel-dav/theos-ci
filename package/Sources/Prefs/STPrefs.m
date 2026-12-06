@@ -615,7 +615,7 @@ static NSDictionary *STPrefsLoadSnapshot(void) {
 - (id)applyStatusText:(PSSpecifier *)specifier {(void)specifier;return _stSaving?@"正在保存 · 尚未确认生效":(_stSnapshot[@"applyStatusText"]?:@"未收到当前配置回执");}
 - (id)freezerText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"freezerText"]?:@"未收到当前功能回执";}
 - (id)capacityResultText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"capacityResultText"]?:@"未收到当前功能回执";}
-- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.19 · 本地安全修复候选 · 真机未验收";}
+- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.20 · 常量与路径兼容候选 · 真机未验收";}
 - (id)swapFilesText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"swapFilesText"]?:@"正在后台读取…";}
 
 @end

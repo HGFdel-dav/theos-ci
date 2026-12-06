@@ -11,6 +11,7 @@
 #import "STBand.h"
 #import "STBandCore.h"
 #import "STLocalRepairCore.h"
+#import "STBandPathCore.h"
 #import "STSmoothCore.h"
 #import "STCapacity.h"
 #import "STLocate.h"

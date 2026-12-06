@@ -36,7 +36,11 @@ static inline bool STCoreConstantsValid(STCoreConstants c) {
     if (!STCoreKernelAddress(c.staticBase)||!STCoreKernelAddress(c.base)||!STCoreKernelAddress(c.virtBase))return false;
     if ((c.staticBase&0x3fff)||(c.base&0x3fff)||(c.slide&0x3fff)||c.slide>UINT64_C(0x80000000))return false;
     if (c.staticBase>UINT64_MAX-c.slide || c.base!=c.staticBase+c.slide)return false;
-    if (c.virtSize<UINT64_C(0x1000000)||c.virtSize>UINT64_C(0x10000000000))return false;
+    // RootHide's boot initializer deliberately leaves virtSize unreported (0).
+    // No consumer uses this field to authorize reads: segment/19F77 identity
+    // validation remains mandatory. Never invent a size; a reported size must
+    // still satisfy the original bounds.
+    if (c.virtSize&&(c.virtSize<UINT64_C(0x1000000)||c.virtSize>UINT64_C(0x10000000000)))return false;
     if (!c.physBase||c.physBase>=UINT64_C(0x1000000000000)||c.physSize<UINT64_C(0x8000000)||c.physSize>UINT64_C(0x10000000000))return false;
     return true;
 }

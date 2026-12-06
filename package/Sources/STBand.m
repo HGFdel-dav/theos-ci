@@ -24,6 +24,7 @@ extern int memorystatus_control(uint32_t command, int32_t pid, uint32_t flags,
 #import "STSafetyCore.h"
 #import "STBandCore.h"
 #import "STLocalRepairCore.h"
+#import "STBandPathCore.h"
 #include <sys/sysctl.h>
 extern int proc_pidinfo(int pid,int flavor,uint64_t arg,void *buffer,int buffersize);
 
@@ -155,14 +156,11 @@ static int STBandPath(pid_t pid,NSString **out) {
     *out=[NSString stringWithUTF8String:path];return *out?0:EPROTO;
 }
 static BOOL STBandMainPath(NSString *path) {
-    if(![path isEqualToString:path.stringByStandardizingPath])return NO;
-    NSString *prefix=[path hasPrefix:@"/private/var/"]?@"/private/var/containers/Bundle/Application/":@"/var/containers/Bundle/Application/";
-    if(![path hasPrefix:prefix])return NO;
-    NSArray *parts=[[path substringFromIndex:prefix.length] componentsSeparatedByString:@"/"];
-    if(parts.count!=3||![[NSUUID alloc] initWithUUIDString:parts[0]])return NO;
-    if(![[parts[1] pathExtension] isEqualToString:@"app"]||![parts[2] length])return NO;
-    for(NSString *part in path.pathComponents)if([[part pathExtension].lowercaseString isEqualToString:@"appex"])return NO;
-    return YES;
+    // Classify only; never rewrite proc_pidpath bytes used by STBandSame,
+    // Info.plist validation, journal identity or the final submission recheck.
+    const char *bytes=path.UTF8String;
+    if(!bytes||[path lengthOfBytesUsingEncoding:NSUTF8StringEncoding]!=strlen(bytes))return NO;
+    return STBPClassify(path.UTF8String)==STBPMain;
 }
 static NSDictionary *STBandInfo(NSString *path) {
     return [NSDictionary dictionaryWithContentsOfFile:[path.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Info.plist"]];
@@ -352,7 +350,7 @@ NSDictionary *STBandReconcile(NSArray<NSString *> *selected,NSArray<NSDictionary
     NSMutableDictionary *r=[@{@"state":@"ok",@"reason":@"reconciled",@"records":@[],@"events":[NSMutableArray array],
         @"attempted":@0,@"changed":@0,@"failed":@0,@"deferred":@0,@"ownershipNotExclusive":@YES,
         @"permissionVerified":@NO,@"journalUnchanged":@YES,@"maxProtected":@(STB_MAX_PROTECTED),
-        @"discovery":[@{@"limit":@(STB_MAX_PIDS),@"scanned":@0,@"matchedMainCandidates":@0,@"scanState":@"not-run",@"skipCounts":[NSMutableDictionary dictionary]} mutableCopy]} mutableCopy];
+        @"discovery":[@{@"pathPolicy":@"lexical-main-app-v2",@"limit":@(STB_MAX_PIDS),@"scanned":@0,@"matchedMainCandidates":@0,@"scanState":@"not-run",@"skipCounts":[NSMutableDictionary dictionary]} mutableCopy]} mutableCopy];
     NSMutableArray *records=[NSMutableArray array];NSMutableSet *seen=[NSMutableSet set];
     // Malformed journals are never repaired by dropping unknown rows and then
     // enabling new targets. Parent must keep the original journal on error.
@@ -417,7 +415,7 @@ NSDictionary *STBandReconcile(NSArray<NSString *> *selected,NSArray<NSDictionary
                 [seen addObject:@(pid)];STBandDiscoveryScanned(r);NSString *path=nil;int e=STBandPath(pid,&path);
                 if(e){STBandDiscoverySkip(r,STBandDiscoveryReason(NO,NO,NO,NO,NO,NO,NO));continue;}
                 if(STBandExtensionPath(path)){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,NO,NO,NO,NO,NO,YES));continue;}
-                if(!STBandMainPath(path)){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,NO,NO,NO,NO,NO,NO));continue;}
+                if(!STBandMainPath(path)){STBandDiscoverySkip(r,@(STBPReason(STBPClassify(path.UTF8String))));continue;}
                 if(++plistReads>128){STBandNote(r,0,@"plist-read-budget",0,NO,YES);break;}
                 NSDictionary *info=STBandInfo(path);if(!info){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,YES,NO,NO,NO,NO,NO));continue;}
                 NSString *bundle=info[@"CFBundleIdentifier"];

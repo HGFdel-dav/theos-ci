@@ -20,6 +20,7 @@ package/Sources/Prefs/STPrefs.m
 package/Sources/STBand.h
 package/Sources/STBand.m
 package/Sources/STBandCore.h
+package/Sources/STBandPathCore.h
 package/Sources/STCapacity.h
 package/Sources/STCapacity.m
 package/Sources/STCapacityCore.h
@@ -77,6 +78,9 @@ package/Tools/test_capacity_integration.py
 package/Tools/test_capacity_runtime_cases.inc
 package/Tools/test_capacity_writer.c
 package/Tools/test_capacity_writer.py
+package/Tools/test_compat0620.c
+package/Tools/test_compat0620.py
+package/Tools/test_compat0620_native.m
 package/Tools/test_core_runtime_cases.inc
 package/Tools/test_fixture_macros.py
 package/Tools/test_local.py

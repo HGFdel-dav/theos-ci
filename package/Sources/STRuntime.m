@@ -336,6 +336,8 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
             NSUInteger extensions=[skipCounts[@"extension-not-main-app"] unsignedIntegerValue];
             NSDictionary *skipLabels=@{@"invalid-pid":@"PID无效",@"self-process":@"自身进程",@"already-seen-pid":@"PID已检查",
                 @"path-unavailable":@"路径读取失败",@"not-application-main-path":@"非支持主App路径",
+                @"path-unsafe-text":@"路径含不安全组件",@"path-prefix-unsupported":@"非支持App容器前缀",
+                @"path-container-invalid":@"App容器UUID无效",@"path-main-shape-invalid":@"非三段主App路径",
                 @"info-unreadable":@"Info读取失败",@"bundle-id-missing-or-invalid":@"应用标识缺失",@"not-selected":@"非所选App",
                 @"main-executable-metadata-mismatch":@"主程序信息不匹配",@"extension-not-main-app":@"扩展不属于主App保护范围"};
             NSMutableArray *skipParts=[NSMutableArray array];
