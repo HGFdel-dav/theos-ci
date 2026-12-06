@@ -41,7 +41,7 @@ jobs:
           mkdir -p "$HOME/theos/sdks"
           cp -R "$HOME/iossdks/iPhoneOS15.5.sdk" "$HOME/theos/sdks/"
           test -d "$HOME/theos/sdks/iPhoneOS15.5.sdk"
-      - name: Verify pinned alpha455 payload from the uploaded original
+      - name: Verify pinned alpha474 payload from the uploaded original
         working-directory: debs/ParallelX
         run: PYTHONDONTWRITEBYTECODE=1 python3 tools/validate.py --pinned-vendor
       - name: Compile with Apple arm64e ABI and run machine-code gate
@@ -49,6 +49,8 @@ jobs:
         run: |
           set -euo pipefail
           ./tools/generate_maintainer_scripts.sh '${{ matrix.scheme }}'
+          export PX_VENDOR_LDID="$RUNNER_TEMP/parallelx-vendor-signer-${{ github.run_id }}-${{ github.run_attempt }}/ldid"
+          python3 tools/prepare_vendor_signer.py --out "$(dirname "$PX_VENDOR_LDID")" 2>&1 | tee build-vendor-signing.log
           make clean THEOS_PACKAGE_SCHEME='${{ matrix.scheme }}'
           make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME='${{ matrix.scheme }}' 2>&1 | tee build-${{ matrix.scheme }}.log
       - name: Verify actual DEB, preserve symbols and provenance
@@ -57,7 +59,9 @@ jobs:
           set -euo pipefail
           mkdir -p ci-out
           python3 tools/verify_repair_package.py --scheme '${{ matrix.scheme }}' --out ci-out
-          cp tools/baseline-alpha455.json ci-out/BASELINE-ALPHA455.json
+          cp tools/baseline-alpha474.json ci-out/BASELINE-ALPHA474.json
+          cp "$RUNNER_TEMP/parallelx-vendor-signer-${{ github.run_id }}-${{ github.run_attempt }}/PROVENANCE.json" ci-out/VENDOR-SIGNER.json
+          cp build-vendor-signing.log ci-out/
           find .theos -type d -name '*.dSYM' -prune -exec cp -R '{}' ci-out/ \;
           git rev-parse HEAD > ci-out/SOURCE-COMMIT
           git -C "$HOME/theos" rev-parse HEAD > ci-out/THEOS-COMMIT

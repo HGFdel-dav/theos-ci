@@ -45,19 +45,41 @@ def signed_pages(path):
             pos += size
         if signature is None:
             raise ValueError(f"unsigned {path}")
+        if len(signature) < 12:
+            raise ValueError("invalid signature superblob")
         magic, length, count = struct.unpack_from(">III", signature)
-        if magic != 0xFADE0CC0 or length > len(signature):
+        if magic != 0xFADE0CC0 or not 12 + count * 8 <= length <= len(signature):
             raise ValueError("invalid signature superblob")
         code_dirs = 0
         for index in range(count):
             slot, off = struct.unpack_from(">II", signature, 12 + index * 8)
+            if not 12 + count * 8 <= off <= length - 8:
+                raise ValueError("invalid signature directory offset")
             magic, cdlength = struct.unpack_from(">II", signature, off)
+            if cdlength < 8 or off + cdlength > length:
+                raise ValueError("invalid signature directory length")
             if magic != 0xFADE0C02:
                 continue
             code_dirs += 1
             cd = signature[off:off + cdlength]
-            version, _, hash_offset, _, _, ncode, limit = struct.unpack_from(">7I", cd, 8)
+            if len(cd) < 44:
+                raise ValueError("short CodeDirectory header")
+            version, _, hash_offset, _, nspecial, ncode, limit = struct.unpack_from(">7I", cd, 8)
+            header_size = 44
+            for minimum_version, size in ((0x20100, 48), (0x20200, 52), (0x20300, 64),
+                                          (0x20400, 88), (0x20500, 96), (0x20600, 108)):
+                if version >= minimum_version:
+                    header_size = size
+            if len(cd) < header_size:
+                raise ValueError("short CodeDirectory header")
             hash_size, hash_type, _, shift = struct.unpack_from("4B", cd, 36)
+            expected_size = {1: 20, 2: 32, 3: 20}.get(hash_type)
+            if expected_size is None:
+                raise ValueError(f"unsupported hash type {hash_type}")
+            if hash_size != expected_size:
+                raise ValueError("invalid CodeDirectory hash size")
+            if hash_offset - nspecial * hash_size < header_size or hash_offset + ncode * hash_size > len(cd):
+                raise ValueError("invalid CodeDirectory hash table bounds")
             if version >= 0x20300 and limit == 0xFFFFFFFF:
                 limit = struct.unpack_from(">Q", cd, 56)[0]
             if limit != sigoff or not ncode or shift > 20:
@@ -65,8 +87,6 @@ def signed_pages(path):
             page_size = 1 << shift
             if ncode != (limit + page_size - 1) // page_size:
                 raise ValueError("CodeDirectory page count mismatch")
-            if hash_type not in (1, 2, 3):
-                raise ValueError(f"unsupported hash type {hash_type}")
             for page in range(ncode):
                 data = image[page * page_size:min((page + 1) * page_size, limit)]
                 digest = hashlib.sha1(data).digest() if hash_type == 1 else hashlib.sha256(data).digest()
@@ -145,21 +165,30 @@ def main():
             if any(word in subprocess.check_output(["xcrun", "nm", str(image)], text=True)
                    for word in ("__ZL15PXPerformAction", "_PXCloneHookMessage")):
                 raise ValueError("unstripped private C hook symbols")
-        for original in sorted((ROOT / "vendor/alpha455").rglob("*")):
+        for original in sorted((ROOT / "vendor/alpha474").rglob("*")):
             if not original.is_file():
                 continue
-            relative = original.relative_to(ROOT / "vendor/alpha455")
+            relative = original.relative_to(ROOT / "vendor/alpha474")
             if str(relative).endswith("ParallelXPrefs.bundle/Root.plist"):
                 original_spec = plistlib.loads(original.read_bytes())
                 installed_spec = plistlib.loads((prefix / relative).read_bytes())
                 original_rows = [row for row in installed_spec['items'] if row.get('detail') not in
                                  ('PXCloneAccountsController', 'PXWindowMemoryController')]
                 if {**installed_spec, 'items': original_rows} != original_spec:
-                    raise ValueError('existing alpha455 settings rows changed')
+                    raise ValueError('existing alpha474 settings rows changed')
                 continue
             installed = prefix / relative
-            if installed.read_bytes() != original.read_bytes():
-                raise ValueError(f"changed vendor payload: {relative}")
+            if str(relative) == 'Library/MobileSubstrate/DynamicLibraries/ParallelX.dylib':
+                if stat.S_IMODE(installed.stat().st_mode) != 0o755:
+                    raise ValueError('packaged main mode must be 0755')
+                from vendor_signature import verify as verify_vendor_signature
+                report['vendor_signature_adaptation'] = verify_vendor_signature(original.read_bytes(), installed.read_bytes())
+                report['images']['ParallelX'] = {'signatures': signed_pages(installed)}
+            else:
+                if installed.read_bytes() != original.read_bytes():
+                    raise ValueError(f"changed vendor payload: {relative}")
+                if relative.name in ('ParallelXCameraSupport.dylib', 'ParallelXPrefs'):
+                    report['images'][relative.name] = {'signatures': signed_pages(installed)}
         postinst = controls / "postinst"
         script = postinst.read_text()
         expected_prefix = "" if arch == "arm64e" else "/var/jb"
