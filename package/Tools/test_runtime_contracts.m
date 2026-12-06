@@ -5,6 +5,7 @@
 #import "STPolicy.h"
 #import "STBand.h"
 #import "STBandCore.h"
+#import "STBandPathCore.h"
 #import "STSmoothCore.h"
 #import "STCapacity.h"
 #include <string.h>

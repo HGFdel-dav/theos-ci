@@ -10,6 +10,35 @@ import test_runtime_contracts as runtime
 import test_service_runtime as service
 ROOT=Path(__file__).resolve().parents[1]
 
+# Deliberately narrow: these fixtures have a direct, unconditional import preamble.
+# This is an offline regression contract, NOT a C preprocessor/compiler substitute.
+REQUIRED_FIXTURE_HEADERS={
+    'test_runtime_contracts.m':('STPaths.h','STPolicy.h','STBand.h','STBandCore.h',
+                               'STBandPathCore.h','STSmoothCore.h','STCapacity.h'),
+    'test_service_runtime_native.m':('STPaths.h','STPolicy.h','STProbe.h','STMutations.h',
+        'STRuntime.h','STBand.h','STBandCore.h','STLocalRepairCore.h','STBandPathCore.h',
+        'STSmoothCore.h','STCapacity.h','STLocate.h','STKernel.h'),
+    'test_compat0620_native.m':('STKernel.h','STSafetyCore.h','STBandPathCore.h'),
+}
+
+
+def require_direct_fixture_headers(text,required):
+    # Stop at the first declaration or unreviewed directive. A later string,
+    # commented import or #if-hidden import cannot satisfy this fixed preamble.
+    token=re.compile(r'\s+|//[^\n]*(?:\n|$)|/\*.*?\*/|'
+        r'#[ \t]*(?:import|include)[ \t]+(?:"(?P<quoted>[^"\n]+)"|<[^>\n]+>)'
+        r'[ \t]*(?:\n|$)',re.S)
+    position=0;seen=[]
+    while position<len(text):
+        match=token.match(text,position)
+        if not match:break
+        if match.group('quoted') is not None:seen.append(match.group('quoted'))
+        position=match.end()
+    for name in required:
+        if seen.count(name)!=1:
+            raise AssertionError('fixture direct dependency missing/duplicate: '+name)
+    return tuple(seen)
+
 
 def inputs(kind):
     if kind=='runtime':return runtime.SPECS,runtime.FIXTURE,runtime.MARKER
@@ -17,6 +46,52 @@ def inputs(kind):
 
 
 class AssemblyTests(unittest.TestCase):
+    def test_direct_dependencies_in_runtime_service_and_compat_fixtures(self):
+        for name,required in REQUIRED_FIXTURE_HEADERS.items():
+            with self.subTest(fixture=name):
+                require_direct_fixture_headers((ROOT/'Tools'/name).read_text(),required)
+                for header in required:self.assertTrue((ROOT/'Sources'/header).is_file(),header)
+
+    def test_missing_header_is_rejected_for_every_adjacent_dependency(self):
+        for name,required in REQUIRED_FIXTURE_HEADERS.items():
+            text=(ROOT/'Tools'/name).read_text()
+            for header in required:
+                with self.subTest(fixture=name,header=header):
+                    line='#import "'+header+'"\n';self.assertEqual(text.count(line),1)
+                    with self.assertRaisesRegex(AssertionError,re.escape(header)):
+                        require_direct_fixture_headers(text.replace(line,'',1),required)
+
+    def test_disabled_commented_duplicate_and_late_path_imports_cannot_pass(self):
+        line='#import "STBandPathCore.h"\n'
+        for name,required in REQUIRED_FIXTURE_HEADERS.items():
+            text=(ROOT/'Tools'/name).read_text();self.assertEqual(text.count(line),1)
+            variants=[text.replace(line,'// '+line,1),
+                      text.replace(line,'/*\n'+line+'*/\n',1),
+                      text.replace(line,'#if 0\n'+line+'#endif\n',1),
+                      text.replace(line,'#ifdef UNKNOWN_FIXTURE_CONDITION\n'+line+'#endif\n',1),
+                      text.replace(line,line+line,1),
+                      text.replace(line,'',1)+'\n'+line]
+            for index,bad in enumerate(variants):
+                with self.subTest(fixture=name,variant=index):
+                    with self.assertRaisesRegex(AssertionError,'fixture direct dependency'):
+                        require_direct_fixture_headers(bad,required)
+        require_direct_fixture_headers('// heading\n/* #if ignored */\n'+line,('STBandPathCore.h',))
+        with self.assertRaisesRegex(AssertionError,'fixture direct dependency'):
+            require_direct_fixture_headers('const char *fake="header follows";\n'+line,('STBandPathCore.h',))
+
+    def test_real_path_header_precedes_unmodified_extracted_adapter(self):
+        original=(ROOT/'Sources/STBand.m').read_text()
+        begin=original.index('static BOOL STBandMainPath(');end=original.index('static NSDictionary *STBandInfo(',begin)
+        body=original[begin:end]
+        self.assertIn('#import "STBandPathCore.h"',original[:begin])
+        self.assertIn('return STBPClassify(path.UTF8String)==STBPMain;',body)
+        for kind in ['runtime','service']:
+            specs,fixture,marker=inputs(kind);main,files=context.render(ROOT,fixture,marker,specs)
+            text=files[main];self.assertEqual(text.count(body),1)
+            self.assertLess(text.index('#import "STBandPathCore.h"'),text.index(body))
+            self.assertNotRegex(fixture.read_text(),r'\bSTBPClassify\s*\(')
+            self.assertNotRegex(fixture.read_text(),r'\bSTBPMain\b')
+
     def test_header_fragments_keep_the_original_scoped_context(self):
         for kind,expected in [('runtime',3),('service',2)]:
             specs,fixture,marker=inputs(kind);rows=context.pieces(ROOT,specs)

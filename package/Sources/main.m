@@ -25,7 +25,7 @@
 #include <sysexits.h>
 #include <notify.h>
 #ifndef APELIN_VERSION
-#define APELIN_VERSION "0.6.20"
+#define APELIN_VERSION "0.6.21"
 #endif
 #ifndef APELIN_BUILD_ID
 #define APELIN_BUILD_ID "local-unbuilt"
