@@ -8,6 +8,7 @@ fi
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/swaptune-native.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
+python3 Tools/test_prefs_recovery.py --native
 python3 Tools/test_diagnostics.py --native
 python3 Tools/test_diagnostics_storage.py --native
 python3 Tools/test_diagnostics_runtime.py --native

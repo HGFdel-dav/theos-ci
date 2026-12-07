@@ -9,7 +9,7 @@
 #define STD_CONTROL @"dev.pear.swaptune.diagnostics-control.plist"
 #define STD_RUNTIME @"dev.pear.swaptune.diagnostics-runtime.plist"
 #define STD_UI @"dev.pear.swaptune.diagnostics-ui.plist"
-#define STD_VERSION @"0.6.23"
+#define STD_VERSION @"0.6.24"
 #define STD_MAX_EVENTS 64u
 static NSArray *STDStages(void) {
     return @[@"begin",@"identity",@"boot",@"mutation_lock",@"settings_read",@"journal_read",@"policy",@"freezer",@"protection",@"capacity",@"status_save",@"finished",@"daemon_lock",@"notify_register",@"notify_received",@"inputs_invalid",@"inputs_read",@"watch_stopped",@"settings_begin",@"settings_saved_notified",@"settings_unchanged",@"settings_failed",@"panel_received",@"panel_unavailable"];

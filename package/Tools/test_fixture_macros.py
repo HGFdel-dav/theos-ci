@@ -66,7 +66,8 @@ class FixtureMacroTests(unittest.TestCase):
 
     def test_all_tracked_objc_fixtures(self):
         fixtures = sorted(TOOLS.glob('test*.m'))
-        self.assertEqual(len(fixtures), 11, 'review newly added/removed native fixtures')
+        self.assertEqual(len(fixtures), 12, 'review newly added/removed native fixtures')
+        self.assertIn(TOOLS / 'test_prefs_recovery_native.m', fixtures)
         self.assertIn(TOOLS / 'test_diagnostics_native.m', fixtures)
         self.assertIn(TOOLS / 'test_diagnostics_storage.m', fixtures)
         self.assertIn(TOOLS / 'test_compat0620_native.m', fixtures)

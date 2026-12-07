@@ -124,6 +124,9 @@ package/Tools/test_paths_input_native.m
 package/Tools/test_paths_native.m
 package/Tools/test_paths_recheck.py
 package/Tools/test_paths_recheck_native.m
+package/Tools/test_prefs_recovery.py
+package/Tools/test_prefs_recovery_driver.py
+package/Tools/test_prefs_recovery_native.m
 package/Tools/test_probe_contracts.m
 package/Tools/test_runtime_contracts.m
 package/Tools/test_runtime_contracts.py

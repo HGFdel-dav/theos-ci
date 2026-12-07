@@ -75,7 +75,7 @@ static void ordinaryPreserved(void) {
 static void validEvents(NSString *leaf) {
     NSDictionary *log=store[leaf];
     T(keys(log,@[@"schema",@"version",@"events",@"lastFailure",@"dropped"]),"fixed-log-fields");
-    T([log[@"version"] isEqual:@"0.6.23"],"diagnostic-version");
+    T([log[@"version"] isEqual:@"0.6.24"],"diagnostic-version");
     NSArray *ops=@[@"apply",@"restore",@"resume",@"protection_tick",@"watch",@"settings",@"panel"];
     NSArray *stages=@[@"begin",@"identity",@"boot",@"mutation_lock",@"settings_read",@"journal_read",@"policy",@"freezer",@"protection",@"capacity",@"status_save",@"finished",@"daemon_lock",@"notify_register",@"notify_received",@"inputs_invalid",@"inputs_read",@"watch_stopped",@"settings_begin",@"settings_saved_notified",@"settings_unchanged",@"settings_failed",@"panel_received",@"panel_unavailable"];
     for(NSDictionary *row in events(leaf)) {
