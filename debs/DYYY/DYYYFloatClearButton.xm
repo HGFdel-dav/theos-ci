@@ -35,6 +35,9 @@ typedef NS_ENUM(NSInteger, DYYYClearButtonEdge) {
 @property(nonatomic, strong) NSSet<NSString *> *targetNames;
 @property(nonatomic, assign) BOOL needsDiscovery;
 @property(nonatomic, assign) BOOL refreshScheduled;
+@property(nonatomic, assign) BOOL dyyyMaintenanceApplicationActive;
+- (BOOL)dyyyShouldRunPeriodicCheck;
+- (void)stopPeriodicCheck;
 - (void)invalidateTargetCache;
 - (void)restoreCachedTargetViews;
 @end
@@ -390,6 +393,7 @@ void reloadClearButtonConfiguration(void) {
         self.layer.cornerRadius = frame.size.width / 2;
         self.layer.masksToBounds = YES;
         self.isElementsHidden = NO;
+        self.dyyyMaintenanceApplicationActive = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
         self.hiddenViewsList = [NSHashTable weakObjectsHashTable];
         self.progressViews = [NSHashTable weakObjectsHashTable];
         self.classifications = [NSMapTable strongToStrongObjectsMapTable];
@@ -440,22 +444,53 @@ void reloadClearButtonConfiguration(void) {
     [self resetFadeTimer];
 }
 
-- (void)startPeriodicCheck {
-    if (self.checkTimer) {
-        [self.checkTimer invalidate];
-        self.checkTimer = nil;
+- (BOOL)dyyyShouldRunPeriodicCheck {
+    // 自动净化可以隐藏按钮本身，不能用 self.hidden 判断是否仍需清屏巡检。
+    return self.window != nil && self.isElementsHidden && self.dyyyMaintenanceApplicationActive;
+}
+
+- (void)updatePeriodicCheckForApplicationActive:(BOOL)active {
+    if (!NSThread.isMainThread) {
+        __weak HideUIButton *weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf updatePeriodicCheckForApplicationActive:active]; });
+        return;
     }
+    self.dyyyMaintenanceApplicationActive = active;
+    [self startPeriodicCheck];
+}
+
+- (void)stopPeriodicCheck {
+    [self.checkTimer invalidate];
+    self.checkTimer = nil;
+}
+
+- (void)startPeriodicCheck {
+    if (!NSThread.isMainThread) {
+        __weak HideUIButton *weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf startPeriodicCheck]; });
+        return;
+    }
+    if (![self dyyyShouldRunPeriodicCheck]) {
+        [self stopPeriodicCheck];
+        return;
+    }
+    if (self.checkTimer.isValid) return;
+    [self stopPeriodicCheck];
     __weak __typeof(self) weakSelf = self;
     NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:0.2
                                                     repeats:YES
                                                       block:^(NSTimer *timer) {
                                                         __strong __typeof(weakSelf) strongSelf = weakSelf;
-                                                        if (!strongSelf) {
+                                                        // 旧回调只取消自己，不能停掉离窗/恢复后创建的新计时器。
+                                                        if (!strongSelf || strongSelf.checkTimer != timer) {
+                                                            [timer invalidate];
                                                             return;
                                                         }
-                                                        if (strongSelf.isElementsHidden) {
-                                                            [strongSelf hideUIElements];
+                                                        if (![strongSelf dyyyShouldRunPeriodicCheck]) {
+                                                            [strongSelf stopPeriodicCheck];
+                                                            return;
                                                         }
+                                                        [strongSelf hideUIElements];
                                                       }];
     self.checkTimer = timer;
 }
@@ -489,10 +524,7 @@ void reloadClearButtonConfiguration(void) {
 }
 
 - (void)stopTimers {
-    if (self.checkTimer) {
-        [self.checkTimer invalidate];
-        self.checkTimer = nil;
-    }
+    [self stopPeriodicCheck];
     if (self.fadeTimer) {
         [self.fadeTimer invalidate];
         self.fadeTimer = nil;
@@ -830,6 +862,7 @@ void reloadClearButtonConfiguration(void) {
     initTargetClassNames();
     BOOL entering = !self.isElementsHidden;
     self.isElementsHidden = YES;
+    [self startPeriodicCheck];
     if (self.needsDiscovery) {
         self.needsDiscovery = NO;
         [self findAndHideViews:targetClassNames];
@@ -860,6 +893,7 @@ void reloadClearButtonConfiguration(void) {
     self.manualClearActive = NO;
     _homePurificationActive = NO;
     self.isElementsHidden = NO;
+    [self stopPeriodicCheck];
     forceResetAllUIElements();
     [self restoreAWEPlayInteractionProgressContainerView];
     [self.hiddenViewsList removeAllObjects];

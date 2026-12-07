@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Exact candidate inputs, one approved parent, fixed version; no network or build."""
+import hashlib, json, os, pathlib, subprocess, sys
+ROOT=pathlib.Path(__file__).resolve().parents[2]
+META='ci/dyyy-cpu-work/INPUTS.json'
+PARENT='81342042c2092c3a4fe6a24d0b351db458767c22'
+VERSION='2.3-1+niubi41.1.3'
+class Refused(ValueError): pass
+def require(ok,msg):
+    if not ok: raise Refused(msg)
+def git(root,args):
+    try: return subprocess.check_output(['git',*args],cwd=root,stderr=subprocess.PIPE,timeout=40)
+    except subprocess.SubprocessError as e: raise Refused('local Git evidence unavailable: '+str(e)) from e
+def safe_path(root,name):
+    pure=pathlib.PurePosixPath(name)
+    require(not pure.is_absolute() and pure.as_posix()==name and '..' not in pure.parts and bool(pure.parts),'unsafe input path')
+    p=root
+    for part in pure.parts:
+        p=p/part; require(not p.is_symlink(),'symlink input refused: '+name)
+    require(p.is_file(),'input absent: '+name)
+    return p
+def validate(root=ROOT):
+    root=pathlib.Path(root).resolve(); meta=(root/META).read_bytes(); m=json.loads(meta)
+    require(isinstance(m,dict),'manifest must be an object')
+    require(m.get('parent')==PARENT and m.get('version')==VERSION,'wrong approved parent/version in manifest')
+    require(git(root,['rev-parse','--show-toplevel']).decode().strip()==str(root),'wrong source root')
+    commit=git(root,['cat-file','commit','HEAD']).split(b'\n\n',1)[0]
+    parents=[x[7:].decode() for x in commit.splitlines() if x.startswith(b'parent ')]
+    require(parents==[PARENT],'HEAD must have exactly approved single parent')
+    require(git(root,['cat-file','blob','HEAD:'+META])==meta,'manifest not exact committed blob')
+    entries={}
+    for line in git(root,['ls-tree','-rz','HEAD']).split(b'\0'):
+        if not line: continue
+        attrs,name=line.split(b'\t',1); mode,kind,oid=attrs.split(); entries[name.decode()]=(mode.decode(),kind.decode(),oid.decode())
+    files=m.get('files'); require(isinstance(files,dict) and META not in files,'bad input list')
+    products={n for n in files if n.startswith('debs/DYYY/')}
+    require(len(products)==83,'complete83 source missing')
+    require({n for n in entries if n.startswith('debs/DYYY/')}==products,'committed product paths differ')
+    require({str(p.relative_to(root)) for p in (root/'debs/DYYY').iterdir()}==products,'extra/missing product filesystem entries')
+    for name,row in files.items():
+        p=safe_path(root,name); data=p.read_bytes()
+        require(len(data)==row['bytes'] and hashlib.sha256(data).hexdigest()==row['sha256'],'input bytes differ: '+name)
+        require(p.stat().st_mode&511==row['mode'],'input mode differs: '+name)
+        blob=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+        require(blob==row['git_blob'],'manifest blob differs: '+name)
+        require(entries.get(name)==('100%03o'%row['mode'],'blob',blob),'not exact committed input: '+name)
+    require(('Version: '+VERSION+'\n') in (root/'debs/DYYY/control').read_text(),'package version differs')
+    require(('#define DYYY_VERSION @"'+VERSION+'"') in (root/'debs/DYYY/DYYYConstants.h').read_text(),'runtime version differs')
+    return {'status':'EXACT_COMMITTED_INPUTS_PASS','files':len(files)+1,'source':83,'parent':PARENT,'version':VERSION}
+if __name__=='__main__':
+    try: print(json.dumps(validate(),sort_keys=True),flush=True)
+    except (OSError,ValueError) as e:
+        print('EXACT_INPUTS_REFUSED: '+str(e),file=sys.stderr); sys.exit(1)

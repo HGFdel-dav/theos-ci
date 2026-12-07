@@ -1,0 +1,433 @@
+// Harness only. Exactly five method implementations are injected from production.
+#import <Foundation/Foundation.h>
+#import <dispatch/dispatch.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+@interface FakeTimer : NSObject
+@property(nonatomic, getter=isValid) BOOL valid;
+@property(nonatomic) NSTimeInterval timeInterval;
+@property(nonatomic) BOOL repeats;
+@property(nonatomic) BOOL scheduledOnMain;
+@property(nonatomic, copy) NSString *scheduledMode;
+@property(nonatomic) NSUInteger invalidations;
+@property(nonatomic) BOOL invalidatedOffMain;
+@property(nonatomic, copy) void (^callback)(NSTimer *);
++ (NSTimer *)scheduledTimerWithTimeInterval:(NSTimeInterval)interval
+                                   repeats:(BOOL)repeats
+                                     block:(void (^)(NSTimer *))block;
+- (void)invalidate;
+- (void)deliver;
+- (void)deliverLateCallback;
+@end
+
+static NSMutableArray<FakeTimer *> *createdTimers;
+
+@implementation FakeTimer
++ (NSTimer *)scheduledTimerWithTimeInterval:(NSTimeInterval)interval
+                                   repeats:(BOOL)repeats
+                                     block:(void (^)(NSTimer *))block {
+    FakeTimer *timer = [FakeTimer new];
+    timer.valid = YES;
+    timer.timeInterval = interval;
+    timer.repeats = repeats;
+    timer.callback = block;
+    timer.scheduledOnMain = NSThread.isMainThread;
+    // Records the scheduledTimer factory contract, NOT a real run-loop test.
+    timer.scheduledMode = NSDefaultRunLoopMode;
+    [createdTimers addObject:timer]; // Stands in for run-loop ownership.
+    return (NSTimer *)(id)timer;
+}
+- (void)invalidate {
+    self.valid = NO;
+    self.invalidations += 1;
+    if (!NSThread.isMainThread) self.invalidatedOffMain = YES;
+    // Keep the block for deliberate adversarial late delivery after invalidate.
+}
+- (void)deliver {
+    if (self.valid) [self deliverLateCallback];
+}
+- (void)deliverLateCallback {
+    if (self.callback) self.callback((NSTimer *)(id)self);
+}
+@end
+
+// NSObject state double: NOT UIButton, product init, didMove, or product dealloc.
+@interface HideUIButton : NSObject
+@property(nonatomic, strong) NSObject *window;
+@property(nonatomic) BOOL isElementsHidden;
+@property(nonatomic) BOOL dyyyMaintenanceApplicationActive;
+@property(nonatomic) BOOL hidden;
+@property(nonatomic, strong) NSTimer *checkTimer;
+@property(nonatomic, strong) NSTimer *fadeTimer;
+@property(nonatomic) NSUInteger hideCalls;
+@property(nonatomic) BOOL hideCalledOffMain;
+- (void)hideUIElements;
+- (BOOL)dyyyShouldRunPeriodicCheck;
+- (void)updatePeriodicCheckForApplicationActive:(BOOL)active;
+- (void)stopPeriodicCheck;
+- (void)startPeriodicCheck;
+- (void)stopTimers;
+@end
+
+@implementation HideUIButton
+- (void)hideUIElements {
+    self.hideCalls += 1;
+    if (!NSThread.isMainThread) self.hideCalledOffMain = YES;
+    // No copied hiding algorithm and no fake start/reset/coordinator wiring.
+}
+/*__PRODUCTION_METHODS__*/
+@end
+
+static NSUInteger assertions;
+static void Require(BOOL condition, const char *expression, int line) {
+    assertions += 1;
+    if (!condition) {
+        @throw [NSException exceptionWithName:@"FixtureFailure"
+            reason:[NSString stringWithFormat:@"line %d: %s", line, expression]
+            userInfo:nil];
+    }
+}
+#define REQUIRE(condition) Require((condition), #condition, __LINE__)
+
+static HideUIButton *MakeHost(BOOL window, BOOL hidden, BOOL active) {
+    HideUIButton *host = [HideUIButton new];
+    host.window = window ? [NSObject new] : nil;
+    host.isElementsHidden = hidden;
+    host.dyyyMaintenanceApplicationActive = active;
+    return host;
+}
+static FakeTimer *Fake(NSTimer *timer) { return (FakeTimer *)(id)timer; }
+static FakeTimer *SetFade(HideUIButton *host) {
+    FakeTimer *fade = [FakeTimer new];
+    fade.valid = YES;
+    fade.timeInterval = 3.0;
+    host.fadeTimer = (NSTimer *)(id)fade;
+    return fade;
+}
+static void Combination(BOOL window, BOOL hidden, BOOL active) {
+    HideUIButton *host = MakeHost(window, hidden, active);
+    BOOL expected = window && hidden && active;
+    REQUIRE([host dyyyShouldRunPeriodicCheck] == expected);
+    [host startPeriodicCheck];
+    REQUIRE((host.checkTimer != nil) == expected);
+    REQUIRE(createdTimers.count == (expected ? 1U : 0U));
+    if (expected) REQUIRE(host.checkTimer.isValid);
+    [host stopTimers];
+}
+#define COMBO(name, w, h, a) static void name(void) { Combination(w, h, a); }
+COMBO(Combo000, NO, NO, NO)
+COMBO(Combo001, NO, NO, YES)
+COMBO(Combo010, NO, YES, NO)
+COMBO(Combo011, NO, YES, YES)
+COMBO(Combo100, YES, NO, NO)
+COMBO(Combo101, YES, NO, YES)
+COMBO(Combo110, YES, YES, NO)
+COMBO(Combo111, YES, YES, YES)
+
+static void DefaultHost(void) {
+    HideUIButton *host = [HideUIButton new];
+    [host startPeriodicCheck];
+    REQUIRE(host.checkTimer == nil);
+    REQUIRE(createdTimers.count == 0);
+    [host stopTimers];
+    [host stopTimers];
+}
+static void Ordinary(void) {
+    HideUIButton *host = MakeHost(YES, NO, YES);
+    [host updatePeriodicCheckForApplicationActive:YES];
+    [host startPeriodicCheck];
+    REQUIRE(host.checkTimer == nil);
+    REQUIRE(host.hideCalls == 0);
+    REQUIRE(createdTimers.count == 0);
+}
+
+static void ActiveCadence(void) {
+    HideUIButton *host = MakeHost(YES, YES, YES);
+    host.hidden = YES; // Button self-hidden must NOT disable maintenance.
+    [host startPeriodicCheck];
+    FakeTimer *timer = Fake(host.checkTimer);
+    REQUIRE(timer != nil && timer.isValid);
+    REQUIRE(fabs(timer.timeInterval - 0.2) < 1e-12);
+    REQUIRE(timer.repeats);
+    REQUIRE(timer.scheduledOnMain);
+    REQUIRE([timer.scheduledMode isEqualToString:NSDefaultRunLoopMode]);
+    for (NSUInteger i = 0; i < 4; i++) [timer deliver];
+    REQUIRE(host.hideCalls == 4);
+    REQUIRE(!host.hideCalledOffMain);
+    REQUIRE(host.isElementsHidden);
+    REQUIRE(host.checkTimer == (NSTimer *)(id)timer);
+    REQUIRE(createdTimers.count == 1);
+    [host stopTimers];
+}
+static void Reuse(void) {
+    HideUIButton *host = MakeHost(YES, YES, YES);
+    [host startPeriodicCheck];
+    NSTimer *original = host.checkTimer;
+    for (NSUInteger i = 0; i < 100; i++) {
+        [host startPeriodicCheck];
+        [host updatePeriodicCheckForApplicationActive:YES];
+    }
+    REQUIRE(host.checkTimer == original);
+    REQUIRE(Fake(original).invalidations == 0);
+    REQUIRE(createdTimers.count == 1);
+    [host stopTimers];
+}
+static void Disabled(void) {
+    HideUIButton *host = MakeHost(YES, YES, YES);
+    [host startPeriodicCheck];
+    FakeTimer *old = Fake(host.checkTimer);
+    host.isElementsHidden = NO;
+    [host startPeriodicCheck];
+    REQUIRE(host.checkTimer == nil);
+    REQUIRE(!old.isValid && old.invalidations == 1);
+    [old deliverLateCallback];
+    REQUIRE(host.hideCalls == 0);
+    REQUIRE(!host.isElementsHidden);
+    REQUIRE(createdTimers.count == 1);
+}
+static void CallbackGuards(void) {
+    // Each false combination is also exercised with an already-existing timer.
+    for (NSUInteger bits = 0; bits < 7; bits++) {
+        HideUIButton *host = MakeHost(YES, YES, YES);
+        [host startPeriodicCheck];
+        FakeTimer *timer = Fake(host.checkTimer);
+        host.window = (bits & 4) ? [NSObject new] : nil;
+        host.isElementsHidden = (bits & 2) != 0;
+        host.dyyyMaintenanceApplicationActive = (bits & 1) != 0;
+        [timer deliver];
+        REQUIRE(host.checkTimer == nil);
+        REQUIRE(!timer.isValid);
+        REQUIRE(timer.invalidations == 1);
+        REQUIRE(host.hideCalls == 0);
+    }
+    REQUIRE(createdTimers.count == 7);
+}
+static void ForegroundRestore(void) {
+    HideUIButton *host = MakeHost(YES, YES, YES);
+    [host startPeriodicCheck];
+    FakeTimer *old = Fake(host.checkTimer);
+    [host updatePeriodicCheckForApplicationActive:NO];
+    REQUIRE(!host.dyyyMaintenanceApplicationActive);
+    REQUIRE(host.checkTimer == nil && !old.isValid);
+    REQUIRE(host.isElementsHidden);
+    [old deliverLateCallback];
+    REQUIRE(host.hideCalls == 0);
+    [host updatePeriodicCheckForApplicationActive:YES];
+    REQUIRE(host.dyyyMaintenanceApplicationActive);
+    REQUIRE(host.checkTimer != (NSTimer *)(id)old);
+    REQUIRE(host.checkTimer.isValid);
+    [host updatePeriodicCheckForApplicationActive:YES];
+    REQUIRE(createdTimers.count == 2);
+    [Fake(host.checkTimer) deliver];
+    REQUIRE(host.hideCalls == 1);
+    [host stopTimers];
+}
+static void DetachedRestore(void) {
+    HideUIButton *host = MakeHost(YES, YES, YES);
+    [host startPeriodicCheck];
+    FakeTimer *old = Fake(host.checkTimer);
+    host.window = nil;
+    [host startPeriodicCheck]; // State/start test, not product didMoveToWindow.
+    REQUIRE(host.checkTimer == nil && !old.isValid);
+    [old deliverLateCallback];
+    REQUIRE(host.hideCalls == 0);
+    host.window = [NSObject new];
+    [host startPeriodicCheck];
+    REQUIRE(host.checkTimer.isValid);
+    REQUIRE(host.checkTimer != (NSTimer *)(id)old);
+    REQUIRE(createdTimers.count == 2);
+    [host stopTimers];
+}
+static void StaleIdentity(void) {
+    HideUIButton *host = MakeHost(YES, YES, YES);
+    [host startPeriodicCheck];
+    FakeTimer *old = Fake(host.checkTimer);
+    [host stopPeriodicCheck];
+    [host startPeriodicCheck];
+    NSTimer *current = host.checkTimer;
+    [old deliverLateCallback];
+    REQUIRE(old.invalidations == 2);
+    REQUIRE(!old.isValid);
+    REQUIRE(host.checkTimer == current && current.isValid);
+    REQUIRE(Fake(current).invalidations == 0);
+    REQUIRE(host.hideCalls == 0 && createdTimers.count == 2);
+    [Fake(current) deliver];
+    REQUIRE(host.hideCalls == 1);
+    [host stopTimers];
+}
+static void OwnerReleased(void) {
+    __weak HideUIButton *weakHost;
+    NSTimer *retainedTimer;
+    @autoreleasepool {
+        HideUIButton *host = MakeHost(YES, YES, YES);
+        weakHost = host;
+        [host startPeriodicCheck];
+        retainedTimer = host.checkTimer;
+    }
+    REQUIRE(weakHost == nil);
+    REQUIRE(retainedTimer.isValid); // Stub deliberately has no product dealloc.
+    [Fake(retainedTimer) deliverLateCallback];
+    REQUIRE(!retainedTimer.isValid);
+    REQUIRE(Fake(retainedTimer).invalidations == 1);
+    REQUIRE(createdTimers.count == 1);
+}
+
+static void InvalidCurrent(void) {
+    HideUIButton *host = MakeHost(YES, YES, YES);
+    [host startPeriodicCheck];
+    FakeTimer *old = Fake(host.checkTimer);
+    [old invalidate];
+    REQUIRE(host.checkTimer != nil && !host.checkTimer.isValid);
+    [host startPeriodicCheck];
+    NSTimer *current = host.checkTimer;
+    REQUIRE(current.isValid && current != (NSTimer *)(id)old);
+    REQUIRE(old.invalidations == 2);
+    [host startPeriodicCheck];
+    REQUIRE(host.checkTimer == current && createdTimers.count == 2);
+    [host stopTimers];
+}
+static void FadeIndependent(void) {
+    HideUIButton *host = MakeHost(YES, YES, YES);
+    FakeTimer *fade = SetFade(host);
+    [host startPeriodicCheck];
+    FakeTimer *periodic = Fake(host.checkTimer);
+    [host stopPeriodicCheck];
+    REQUIRE(!periodic.isValid && host.checkTimer == nil);
+    REQUIRE(host.fadeTimer == (NSTimer *)(id)fade && fade.isValid);
+    REQUIRE(fade.invalidations == 0);
+    [host startPeriodicCheck];
+    FakeTimer *second = Fake(host.checkTimer);
+    [host stopTimers]; // This is the real extracted product method.
+    REQUIRE(host.checkTimer == nil && host.fadeTimer == nil);
+    REQUIRE(!second.isValid && second.invalidations == 1);
+    REQUIRE(!fade.isValid && fade.invalidations == 1);
+    [host stopTimers];
+    REQUIRE(fade.invalidations == 1 && second.invalidations == 1);
+    REQUIRE(createdTimers.count == 2);
+}
+static void Worker(dispatch_block_t action) {
+    dispatch_semaphore_t finished = dispatch_semaphore_create(0);
+    __block dispatch_block_t pending = [action copy];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        @autoreleasepool { pending(); pending = nil; }
+        dispatch_semaphore_signal(finished);
+    });
+    REQUIRE(dispatch_semaphore_wait(finished,
+        dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) == 0);
+}
+static void PumpMain(void) {
+    // FIFO sentinel: worker has returned, so its main-queue work is before this.
+    __block BOOL drained = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{ drained = YES; });
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2.0];
+    while (!drained && deadline.timeIntervalSinceNow > 0) {
+        @autoreleasepool {
+            [[NSRunLoop mainRunLoop] runMode:NSDefaultRunLoopMode
+                beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
+        }
+    }
+    REQUIRE(drained); // Timeout FAILS; never reports a green skip.
+}
+static void OffMainStart(void) {
+    HideUIButton *host = MakeHost(YES, YES, YES);
+    Worker(^{ [host startPeriodicCheck]; });
+    REQUIRE(host.checkTimer == nil && createdTimers.count == 0);
+    PumpMain();
+    REQUIRE(host.checkTimer.isValid && createdTimers.count == 1);
+    REQUIRE(Fake(host.checkTimer).scheduledOnMain);
+    [host stopTimers];
+}
+static void OffMainUpdate(void) {
+    HideUIButton *host = MakeHost(YES, YES, YES);
+    [host startPeriodicCheck];
+    FakeTimer *old = Fake(host.checkTimer);
+    Worker(^{ [host updatePeriodicCheckForApplicationActive:NO]; });
+    REQUIRE(host.dyyyMaintenanceApplicationActive && old.isValid);
+    PumpMain();
+    REQUIRE(!host.dyyyMaintenanceApplicationActive);
+    REQUIRE(host.checkTimer == nil && !old.isValid);
+    REQUIRE(!old.invalidatedOffMain);
+    Worker(^{ [host updatePeriodicCheckForApplicationActive:YES]; });
+    REQUIRE(!host.dyyyMaintenanceApplicationActive && host.checkTimer == nil);
+    PumpMain();
+    REQUIRE(host.dyyyMaintenanceApplicationActive && host.checkTimer.isValid);
+    REQUIRE(Fake(host.checkTimer).scheduledOnMain);
+    REQUIRE(createdTimers.count == 2);
+    [host stopTimers];
+}
+static void OffMainOwnerReleased(void) {
+    __weak HideUIButton *weakHost;
+    @autoreleasepool {
+        HideUIButton *host = MakeHost(YES, YES, YES);
+        weakHost = host;
+        Worker(^{
+            [host startPeriodicCheck];
+            [host updatePeriodicCheckForApplicationActive:NO];
+        });
+        REQUIRE(createdTimers.count == 0);
+    }
+    REQUIRE(weakHost == nil);
+    PumpMain();
+    REQUIRE(createdTimers.count == 0);
+}
+
+typedef struct { const char *label; void (*body)(void); } FixtureCase;
+static const FixtureCase cases[] = {
+    {"BOOL_000_NO_WINDOW_IDLE_INACTIVE", Combo000},
+    {"BOOL_001_NO_WINDOW_IDLE_ACTIVE", Combo001},
+    {"BOOL_010_NO_WINDOW_CLEAR_INACTIVE", Combo010},
+    {"BOOL_011_NO_WINDOW_CLEAR_ACTIVE", Combo011},
+    {"BOOL_100_WINDOW_IDLE_INACTIVE", Combo100},
+    {"BOOL_101_WINDOW_IDLE_ACTIVE", Combo101},
+    {"BOOL_110_WINDOW_CLEAR_INACTIVE", Combo110},
+    {"BOOL_111_WINDOW_CLEAR_ACTIVE", Combo111},
+    {"DEFAULT_FALSE_HOST_NOT_PRODUCT_INIT", DefaultHost},
+    {"ORDINARY_IDLE_NO_TIMER", Ordinary},
+    {"ACTIVE_0_2_DEFAULT_FACTORY_SELF_HIDDEN", ActiveCadence},
+    {"REPEAT_START_AND_UPDATE_REUSE_VALID", Reuse},
+    {"DISABLED_STATE_START_STOPS", Disabled},
+    {"CALLBACK_GUARDS_ALL_SEVEN_FALSE_STATES", CallbackGuards},
+    {"APPLICATION_INACTIVE_ACTIVE_RESTORE", ForegroundRestore},
+    {"DETACH_STATE_START_RESTORE_NOT_DIDMOVE", DetachedRestore},
+    {"STALE_TIMER_INVALIDATES_ONLY_ITSELF", StaleIdentity},
+    {"RELEASED_OWNER_WEAK_CALLBACK_INVALIDATES", OwnerReleased},
+    {"INVALID_CURRENT_REBUILT_ONCE", InvalidCurrent},
+    {"FADE_INDEPENDENT_REAL_STOP_TIMERS", FadeIndependent},
+    {"OFFMAIN_START_REAL_MAIN_QUEUE", OffMainStart},
+    {"OFFMAIN_UPDATE_REAL_MAIN_QUEUE", OffMainUpdate},
+    {"OFFMAIN_WEAK_QUEUED_OWNER_RELEASE", OffMainOwnerReleased},
+};
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        if (!NSThread.isMainThread) return 3;
+        if (argc != 1 && argc != 2) return 64;
+        createdTimers = [NSMutableArray array];
+        NSUInteger passed = 0, failed = 0, executed = 0;
+        NSUInteger count = sizeof(cases) / sizeof(cases[0]);
+        for (NSUInteger i = 0; i < count; i++) {
+            if (argc == 2 && strcmp(argv[1], cases[i].label) != 0) continue;
+            executed += 1;
+            [createdTimers removeAllObjects];
+            @autoreleasepool {
+                @try {
+                    cases[i].body();
+                    printf("PASS [%s]\n", cases[i].label);
+                    passed += 1;
+                } @catch (NSException *exception) {
+                    printf("FAIL [%s] %s\n", cases[i].label,
+                           exception.reason.UTF8String);
+                    failed += 1;
+                }
+            }
+        }
+        [createdTimers removeAllObjects];
+        if (executed == 0) return 64;
+        printf("NATIVE_RESULT cases=%lu passed=%lu failed=%lu assertions=%lu\n",
+               (unsigned long)executed, (unsigned long)passed,
+               (unsigned long)failed, (unsigned long)assertions);
+        return failed == 0 ? 0 : 1;
+    }
+}

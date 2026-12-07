@@ -1,0 +1,5 @@
+{
+  "baseline_commit": "81342042c2092c3a4fe6a24d0b351db458767c22",
+  "runtime_performance_evidence": false,
+  "scope": "CI source and macOS Foundation fixture; no device actions"
+}

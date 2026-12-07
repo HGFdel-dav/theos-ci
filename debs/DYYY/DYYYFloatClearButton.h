@@ -44,6 +44,7 @@ void DYYYApplyFloatClearProgressStateToView(UIView *view);
 - (void)findAndHideViews:(NSArray *)classNames;
 - (void)safeResetState;
 - (void)startPeriodicCheck;
+- (void)updatePeriodicCheckForApplicationActive:(BOOL)active;
 - (UIViewController *)findViewController:(UIView *)view;
 - (void)loadIcons;
 - (void)handlePan:(UIPanGestureRecognizer *)gesture;

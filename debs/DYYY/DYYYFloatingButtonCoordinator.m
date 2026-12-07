@@ -259,6 +259,8 @@
         if (hideButton.edgeIndicatorView) {
             hideButton.edgeIndicatorView.hidden = clearHidden || !hideButton.isElementsHidden;
         }
+        // 复用现有生命周期通知；闲置/后台不轮询，恢复后仅启动必要的清屏巡检。
+        [hideButton updatePeriodicCheckForApplicationActive:coordinator.applicationActive];
     } @finally {
         coordinator.refreshing = NO;
     }
