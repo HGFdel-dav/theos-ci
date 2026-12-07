@@ -1,15 +1,32 @@
 #!/usr/bin/env python3
-"""Strict alpha474 signature-only adaptation. No trust/runtime claim or generic signer."""
+"""Strict alpha475 signature-only adaptation. No trust/runtime claim or generic signer."""
 import hashlib
 from pathlib import Path
 import struct
 
 ROOT = Path(__file__).resolve().parents[1]
 REL = 'Library/MobileSubstrate/DynamicLibraries/ParallelX.dylib'
-SOURCE = ROOT / 'vendor/alpha474' / REL
-SOURCE_SHA = 'ce34add02565f1438f4da3b7f36a8a89351f26f0e0848c1d37c7984d56b4f09d'
+SOURCE = ROOT / 'vendor/alpha475' / REL
+SOURCE_SHA = '28a874448a5ee0b2f1fb58137291aea56d22b0af052d3d3f34b49ee44de82a01'
 IDENTIFIER = b'ParallelX.dylib.804c181c.unsigned\0'
 REQUIREMENTS_SHA = 'a225b9969a6d74fa5725891a9d1f74ae987680398de0e4a3fe20489c4e126090'
+# Closed inventory: no caller-provided paths, hashes, algorithms or exceptions.
+IMAGES = {
+    'main': {'rel': REL, 'sha256': SOURCE_SHA, 'commands': (42, 6176),
+             'signature_offset': 761664, 'pages': 186, 'exec_limit': 622592,
+             'identifier': IDENTIFIER, 'requirements_bytes': 152,
+             'requirements_sha256': REQUIREMENTS_SHA},
+    'prefs': {'rel': 'Library/PreferenceBundles/ParallelXPrefs.bundle/ParallelXPrefs',
+              'sha256': 'f2432535aa11f59fba15d110a54d19a32b7f919a7476273682ae797d76e52d5c',
+              'commands': (53, 6904), 'signature_offset': 514528, 'pages': 126,
+              'exec_limit': 376832, 'identifier': b'ParallelXPrefs.804c181c.unsigned\0',
+              'requirements_bytes': 148,
+              'requirements_sha256': '71e681bda76faf3b4a7063d8763102cd4a86ed66dd684a7e6f3dd66184903b87'}
+}
+
+def profile(image):
+    require(image in IMAGES, 'unexpected vendor image')
+    return IMAGES[image]
 
 def require(ok, message):
     if not ok:
@@ -18,11 +35,12 @@ def require(ok, message):
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
-def structure(raw):
-    require(6208 <= len(raw) <= 850000, 'image size')
+def structure(raw, image="main"):
+    cfg = profile(image)
+    require(32 + cfg["commands"][1] <= len(raw) <= 850000, 'image size')
     require(struct.unpack_from('<3I', raw) == (0xfeedfacf, 0x100000c, 0x80000002), 'arm64e header')
     count, size = struct.unpack_from('<II', raw, 16)
-    require((count, size) == (42, 6176), 'load command inventory')
+    require((count, size) == cfg["commands"], 'load command inventory')
     pos = 32
     sig = link = None
     for _ in range(count):
@@ -37,12 +55,13 @@ def structure(raw):
         pos += n
     require(pos == 32+size and sig is not None and link is not None, 'missing load commands')
     so, sn = sig[1:]
-    require(so == 745264 and 12 <= sn <= 65536 and so+sn <= len(raw), 'signature file bounds')
+    require(so == cfg["signature_offset"] and 12 <= sn <= 65536 and so+sn <= len(raw), 'signature file bounds')
     require(len(raw)-(so+sn) < 16 and not any(raw[so+sn:]), 'trailing non-signature bytes')
     return sig, link
 
-def directories(raw, allow_original=False):
-    sig, _ = structure(raw)
+def directories(raw, allow_original=False, image="main"):
+    cfg = profile(image)
+    sig, _ = structure(raw, image)
     so, sn = sig[1:]
     s = raw[so:so+sn]
     magic, length, count = struct.unpack_from('>3I', s)
@@ -58,7 +77,7 @@ def directories(raw, allow_original=False):
         require(all(off+n <= a or off >= b for a,b in intervals), 'overlapping blobs')
         intervals.append((off,off+n)); blobs[slot] = s[off:off+n]
     require(set(blobs) == set(expected), 'missing signature directory')
-    require(len(blobs[2]) == 152 and sha(blobs[2]) == REQUIREMENTS_SHA, 'requirements changed')
+    require(len(blobs[2]) == cfg["requirements_bytes"] and sha(blobs[2]) == cfg["requirements_sha256"], 'requirements changed')
     end = 36
     for a,b in sorted(intervals):
         require(not any(s[end:a]), 'unaccounted signature bytes'); end = b
@@ -68,12 +87,12 @@ def directories(raw, allow_original=False):
         cd = blobs[slot]
         require(len(cd) >= 88, 'short directory')
         ver, flags, ho, ident, ns, nc, limit = struct.unpack_from('>7I', cd, 8)
-        require((ver,flags,ident,ns,nc,limit)==(0x20400,0,88,2,182,so), 'directory identity or limits')
+        require((ver,flags,ident,ns,nc,limit)==(0x20400,0,88,2,cfg["pages"],so), 'directory identity or limits')
         require(struct.unpack_from('4B', cd, 36)==(hs,ht,0,12), 'directory algorithm')
         require(cd[40:64] == bytes(24), 'scatter/team/alternate limit')
-        require(struct.unpack_from('>3Q', cd, 64)==(0,606208,0), 'executable segment flags')
-        require(ho == 88+len(IDENTIFIER)+ns*hs and len(cd) == ho+nc*hs, 'hash table bounds')
-        require(cd[88:ho-ns*hs] == IDENTIFIER, 'identifier changed')
+        require(struct.unpack_from('>3Q', cd, 64)==(0,cfg["exec_limit"],0), 'executable segment flags')
+        require(ho == 88+len(cfg["identifier"])+ns*hs and len(cd) == ho+nc*hs, 'hash table bounds')
+        require(cd[88:ho-ns*hs] == cfg["identifier"], 'identifier changed')
         digest = hashlib.sha1 if ht==1 else hashlib.sha256
         require(cd[ho-hs:ho] == bytes(hs), 'unexpected external special slot')
         require(cd[ho-2*hs:ho-hs] == digest(blobs[2]).digest(), 'requirements special hash')
@@ -87,15 +106,15 @@ def directories(raw, allow_original=False):
         result.append({'slot':slot,'hash_type':ht,'pages':nc,'bad_pages':bad})
     return result, blobs[2]
 
-def original(raw):
-    require(sha(raw) == SOURCE_SHA, 'not exact alpha474 input')
-    return directories(raw, allow_original=True)
+def original(raw, image="main"):
+    require(sha(raw) == profile(image)["sha256"], 'not exact alpha475 input')
+    return directories(raw, allow_original=True, image=image)
 
-def verify(source, staged):
+def verify(source, staged, image="main"):
     """Only precise ldid header-size fields and signature may differ; all else exact."""
-    original(source)
-    s_sig, s_link = structure(source)
-    sig, link = structure(staged)
+    original(source, image)
+    s_sig, s_link = structure(source, image)
+    sig, link = structure(staged, image)
     require(sig[0:2] == s_sig[0:2] and link[0] == s_link[0], 'signature/layout moved')
     require(len(staged) == ((sig[1]+sig[2]+15)&~15), 'ldid output alignment')
     lp, vm, vs, fo, fs = link
@@ -105,7 +124,7 @@ def verify(source, staged):
     for o,n in ((lp+32,8),(lp+48,8),(sig[0]+12,4)):
         a[o:o+n] = b'\0'*n; b[o:o+n] = b'\0'*n
     require(a == b, 'non-signature bytes changed')
-    pages, _ = directories(staged)
-    return {'source_sha256':sha(source),'staged_sha256':sha(staged),
+    pages, _ = directories(staged, image=image)
+    return {'image':image,'source_sha256':sha(source),'staged_sha256':sha(staged),
             'signature_only':True,'no_entitlements_or_cms':True,'directories':pages,
             'runtime_verified':False}

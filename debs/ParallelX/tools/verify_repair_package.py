@@ -165,25 +165,28 @@ def main():
             if any(word in subprocess.check_output(["xcrun", "nm", str(image)], text=True)
                    for word in ("__ZL15PXPerformAction", "_PXCloneHookMessage")):
                 raise ValueError("unstripped private C hook symbols")
-        for original in sorted((ROOT / "vendor/alpha474").rglob("*")):
+        for original in sorted((ROOT / "vendor/alpha475").rglob("*")):
             if not original.is_file():
                 continue
-            relative = original.relative_to(ROOT / "vendor/alpha474")
+            relative = original.relative_to(ROOT / "vendor/alpha475")
             if str(relative).endswith("ParallelXPrefs.bundle/Root.plist"):
                 original_spec = plistlib.loads(original.read_bytes())
                 installed_spec = plistlib.loads((prefix / relative).read_bytes())
                 original_rows = [row for row in installed_spec['items'] if row.get('detail') not in
                                  ('PXCloneAccountsController', 'PXWindowMemoryController')]
                 if {**installed_spec, 'items': original_rows} != original_spec:
-                    raise ValueError('existing alpha474 settings rows changed')
+                    raise ValueError('existing alpha475 settings rows changed')
                 continue
             installed = prefix / relative
-            if str(relative) == 'Library/MobileSubstrate/DynamicLibraries/ParallelX.dylib':
+            image_key = {'Library/MobileSubstrate/DynamicLibraries/ParallelX.dylib': 'main',
+                         'Library/PreferenceBundles/ParallelXPrefs.bundle/ParallelXPrefs': 'prefs'}.get(str(relative))
+            if image_key is not None:
                 if stat.S_IMODE(installed.stat().st_mode) != 0o755:
-                    raise ValueError('packaged main mode must be 0755')
+                    raise ValueError('packaged vendor mode must be 0755')
                 from vendor_signature import verify as verify_vendor_signature
-                report['vendor_signature_adaptation'] = verify_vendor_signature(original.read_bytes(), installed.read_bytes())
-                report['images']['ParallelX'] = {'signatures': signed_pages(installed)}
+                result = verify_vendor_signature(original.read_bytes(), installed.read_bytes(), image_key)
+                report.setdefault('vendor_signature_adaptations', {})[image_key] = result
+                report['images']['ParallelX' if image_key == 'main' else 'ParallelXPrefs'] = {'signatures': signed_pages(installed)}
             else:
                 if installed.read_bytes() != original.read_bytes():
                     raise ValueError(f"changed vendor payload: {relative}")
