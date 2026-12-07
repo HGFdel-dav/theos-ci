@@ -57,7 +57,7 @@ def generate(phase):
     CHECK(DYYYNormalizeSpeedSettingsForRequiredSpeeds()==NO);
     CHECK(!setCurrentSpeedValue(NAN)); CHECK(!setCurrentSpeedValue(-1));
     setCurrentSpeedIndex(-1); CHECK(getCurrentSpeedIndex()==3); CHECK(fabsf(getCurrentSpeed()-3.0f)<0.001f);
-    printf("PASS additional-normalization-and-index-contracts\\n");
+    printf("PROGRESS additional-normalization-and-index-contracts\\n");
 '''
  if phase=='candidate':
   extra+=(R/'tests/hotpath_speed_cases.part').read_text()

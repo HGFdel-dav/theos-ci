@@ -17,14 +17,19 @@ def archive(commit,dest):
         require(kind==b'blob' and mode in (b'100644',b'100755') and pathlib.PurePosixPath(name).name==name,'unexpected baseline tree')
         entries.append((name,mode,oid))
     require(len(entries)==83 and len({e[0] for e in entries})==83,'baseline incomplete')
-    raw=subprocess.run(['git','cat-file','--batch'],cwd=ROOT,input=b'\n'.join(e[2] for e in entries)+b'\n',capture_output=True,check=True,timeout=60).stdout
-    stream=io.BytesIO(raw); dest.mkdir()
+    rawfile=tempfile.TemporaryFile()
+    subprocess.run(['git','cat-file','--batch'],cwd=ROOT,input=b'\n'.join(e[2] for e in entries)+b'\n',stdout=rawfile,check=True,timeout=60)
+    rawfile.seek(0);stream=rawfile;dest.mkdir()
     for name,mode,oid in entries:
         head=stream.readline().split(); require(len(head)==3 and head[:2]==[oid,b'blob'],'bad baseline blob header')
-        size=int(head[2]); data=stream.read(size); require(len(data)==size and stream.read(1)==b'\n','truncated baseline')
-        require(hashlib.sha1(b'blob '+str(size).encode()+b'\0'+data).hexdigest().encode()==oid,'wrong baseline blob')
-        p=dest/name; p.write_bytes(data); os.chmod(p,int(mode[-3:],8))
+        size=int(head[2]);p=dest/name;h=hashlib.sha1();h.update(b'blob '+str(size).encode()+b'\0');remaining=size
+        with p.open('wb') as out:
+            while remaining:
+                data=stream.read(min(65536,remaining));require(bool(data),'truncated baseline blob');out.write(data);h.update(data);remaining-=len(data)
+            require(stream.read(1)==b'\n','truncated baseline separator')
+        require(h.hexdigest().encode()==oid,'wrong baseline blob');os.chmod(p,int(mode[-3:],8))
     require(stream.read()==b'','extra baseline bytes')
+    rawfile.close()
 
 def main():
     p=argparse.ArgumentParser(); p.add_argument('--source-only',action='store_true'); p.add_argument('--output',required=True); args=p.parse_args()

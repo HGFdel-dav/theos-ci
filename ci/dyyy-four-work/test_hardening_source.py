@@ -5,7 +5,7 @@ sys.dont_write_bytecode=True
 C=pathlib.Path(__file__).resolve().parent;ROOT=C.parents[1]
 OLD='void applyTopBarTransparency(UIView *_Nullable topBar);'
 NEW='__attribute__((visibility("hidden"))) '+OLD
-V4='2.3-1+niubi41.1.4';V5='2.3-1+niubi41.1.6'
+V4='2.3-1+niubi41.1.4';V5='2.3-1+niubi41.1.7'
 class Refused(ValueError):pass
 def require(ok,why):
  if not ok:raise Refused(why)

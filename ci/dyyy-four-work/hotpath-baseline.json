@@ -11,8 +11,8 @@
     "DYYYConstants.h": [
       {
         "label": "runtime-version-only",
-        "new": "#define DYYY_VERSION @\"2.3-1+niubi41.1.6\"",
-        "new_sha256": "39440231931cd07f7cb164727d4aac9069eb78b2e27da392af592f3f4f4effda",
+        "new": "#define DYYY_VERSION @\"2.3-1+niubi41.1.7\"",
+        "new_sha256": "8d4d76f11ef796d62a20015f354b8ae8fadb5fb3f79f0f61cdc8441863d8a756",
         "old": "#define DYYY_VERSION @\"2.3-1+niubi41.1.5\""
       }
     ],
@@ -47,14 +47,14 @@
         "label": "coalesced-callback",
         "new": "- (void)defaultsDidChange:(NSNotification *)notification {\n    // Coalesce before enqueueing, not after one block per notification.\n    @synchronized (self) {\n        if (self.defaultsRefreshScheduled) return;\n        self.defaultsRefreshScheduled = YES;\n    }\n    dispatch_async(dispatch_get_main_queue(), ^{\n        @synchronized (self) {\n            self.defaultsRefreshScheduled = NO;\n        }\n        self.configurationDirty = YES;\n        [DYYYFloatingButtonCoordinator setNeedsRefresh];\n    });\n}",
         "new_sha256": "4cefc298ceeffc69155f83a806f7f989521b64287f9665de863c38aebd449db8",
-        "old": "- (void)defaultsDidChange:(NSNotification *)notification {\n    // \u500d\u901f\u7d22\u5f15\u3001\u62d6\u52a8\u4f4d\u7f6e\u7b49\u4e5f\u4f1a\u4ea7\u751f\u901a\u77e5\uff0c\u540c\u4e00\u8f6e\u4e3b\u961f\u5217\u53ea\u5408\u5e76\u5237\u65b0\u4e00\u6b21\u3002\n    dispatch_async(dispatch_get_main_queue(), ^{\n        self.configurationDirty = YES;\n        [DYYYFloatingButtonCoordinator setNeedsRefresh];\n    });\n}"
+        "old": "- (void)defaultsDidChange:(NSNotification *)notification {\n    // 倍速索引、拖动位置等也会产生通知，同一轮主队列只合并刷新一次。\n    dispatch_async(dispatch_get_main_queue(), ^{\n        self.configurationDirty = YES;\n        [DYYYFloatingButtonCoordinator setNeedsRefresh];\n    });\n}"
       }
     ],
     "control": [
       {
         "label": "package-version-only",
-        "new": "Version: 2.3-1+niubi41.1.6",
-        "new_sha256": "acfbdc8923389c14365525bcaf6c09af05bb3a8beda79f74814c873faab2a5e5",
+        "new": "Version: 2.3-1+niubi41.1.7",
+        "new_sha256": "cc5dce8fdf55a80e42056afea452b18cd43e2a9933d89ce719cfb5df935dfcef",
         "old": "Version: 2.3-1+niubi41.1.5"
       }
     ]

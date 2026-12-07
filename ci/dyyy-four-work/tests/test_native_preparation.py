@@ -23,6 +23,14 @@ class Prepared(unittest.TestCase):
    raw=function((R/phase/'debs/DYYY/DYYYFloatSpeedButton.m').read_text(),'+ (void)reloadConfiguration')
    fixture=(R/'evidence/config-native-prepared'/(phase+'.m')).read_text()
    self.assertEqual(fixture.count(raw.replace('[NSValue valueWithCGRect:','[NSValue valueWithRect:')),1)
+ def test_speed_midpoint_is_progress_not_success(self):
+  O=R/'evidence/speed-native-prepared';row=next(x for x in json.loads((O/'MANIFEST.json').read_text())['fixtures'] if x['phase']=='candidate');text=(O/row['fixture']).read_text()
+  self.assertIn('PROGRESS additional-normalization-and-index-contracts\\n',text)
+  self.assertNotIn('PASS additional-normalization-and-index-contracts',text)
+  progress=text.index('printf(\"PROGRESS additional-normalization-and-index-contracts')
+  hotpath=text.index('printf(\"PASS hotpath-speed-cache')
+  final=text.index('printf(\"PASS production-excerpt speed-label')
+  self.assertLess(progress,hotpath);self.assertLess(hotpath,final)
  def test_old_fifteen_case_body_preserved(self):
   old=(R/'before/ci/dyyy-speed-label-sync/tests/native_speed_label.m').read_text();span=old[old.index('    Reset(); [gCurrent viewDidLayoutSubviews]'):old.index('    printf("PASS production-excerpt')]
   for phase in ['before','candidate']:

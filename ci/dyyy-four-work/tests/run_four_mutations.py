@@ -16,7 +16,9 @@ M=[
  ('OBSERVER_MISSING_INVALIDATION','DYYYSettings.xm','_active = NO;\n        _refreshState = nil;\n        token = _token;','/* invalidation lost */\n        token = _token;'),
 ]
 def run(label,S):
- env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1',DYYY_FOUR_SOURCE=str(S));p=subprocess.run([sys.executable,'-S',str(R/'tests/test_four_source.py')],env=env,capture_output=True,timeout=90);data=p.stdout+p.stderr;(O/(label+'.log')).write_bytes(data);return p.returncode,data
+ env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1',DYYY_FOUR_SOURCE=str(S));log=O/(label+'.log')
+ with log.open('wb') as f:p=subprocess.run([sys.executable,'-S',str(R/'tests/test_four_source.py')],env=env,stdout=f,stderr=subprocess.STDOUT,timeout=90)
+ data=log.read_bytes();return p.returncode,data
 rows=[]
 for label,name,a,b in M:
  with tempfile.TemporaryDirectory(prefix='dyyy-four-neg-') as d:
