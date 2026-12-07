@@ -16,10 +16,18 @@ SPECS=[
  ('STBand.m','static STBPhase STBandPhase(','static STBInput STBandInput('),
  ('STCapacity.m','static BOOL STCapacityInteger(','static NSDictionary *STCapacityEncode('),
  ('STRuntime.m','static BOOL STRunInt32(','// syscall/write/readback is not atomic'),
- ('STPaths.h','BOOL STPathsWriteDataAtomic(NSData *data, NSString *leaf, NSError **error) {','@interface STPathsSource'),
+ ('STPaths.h','BOOL STPathsWriteDataAtomic(NSData *data, NSString *leaf, NSError **error) {','// Diagnostic access shares the verified root and atomic primitive, not the'),
  ('STMutations.m','int STMutationBackupSave(void) {','int STMutationBackupShow(')]
 def production():
     joined,_=extract(S,SPECS)
+    # This fixture tests the real preference/journal writer, not diagnostic I/O.
+    # Fail during source preparation if a future range again includes unrelated
+    # diagnostic functions without their private root/account dependencies.
+    if joined.count('BOOL STPathsWriteDataAtomic(')!=1:
+        raise AssertionError('runtime extraction must retain the complete production writer')
+    if any(name in joined for name in ('STPathsReadDiagnostic','STPathsUpdateDiagnostic',
+                                      'STPathsOpenDirectory','stpMobile','stpGroup')):
+        raise AssertionError('runtime extraction includes unrelated diagnostic storage')
     for mark in ('STPolicyBeginRuntimeMutation','STRunValidJournal','STBandValidateRecords','运行防重记录不得'):
         assert mark in joined,mark
     return joined

@@ -45,6 +45,72 @@ def inputs(kind):
     return service.specs(),service.FIXTURE,'#include "ServiceRuntime.inc"'
 
 
+class RuntimeExtractionBoundaryTests(unittest.TestCase):
+    """Pin the writer itself, independently of the driver's end-marker choice."""
+    def broad_specs(self):
+        return [(name,start,'@interface STPathsSource' if start.startswith('BOOL STPathsWriteDataAtomic(') else end)
+                for name,start,end in runtime.SPECS]
+
+    def test_writer_is_the_exact_complete_production_function(self):
+        text=(ROOT/'Sources/STPaths.h').read_text()
+        start=text.index('BOOL STPathsWriteDataAtomic(NSData *data, NSString *leaf, NSError **error) {')
+        # In this reviewed function only the function-closing brace is unindented.
+        # This independent oracle deliberately does not use runtime.SPECS's end.
+        end=text.index('\n}\n',start)+len('\n}\n')
+        wanted=text[start:end]
+        rows=context.pieces(ROOT,runtime.SPECS)
+        writer=[r for r in rows if r['start'].startswith('BOOL STPathsWriteDataAtomic(')]
+        self.assertEqual(len(writer),1)
+        self.assertEqual(writer[0]['body'].strip(),wanted.strip())
+        main,files=context.render(ROOT,runtime.FIXTURE,runtime.MARKER,runtime.SPECS)
+        self.assertEqual(sum(v.count(wanted) for v in files.values()),1)
+        self.assertEqual(writer[0]['source_line'],text[:start].count('\n')+1)
+        for name in ['STPathsReadDiagnostic','STPathsUpdateDiagnostic','STPathsOpenDirectory','stpMobile','stpGroup']:
+            self.assertNotIn(name,writer[0]['body'])
+            self.assertNotIn(name,runtime.FIXTURE.read_text())
+        self.assertNotIn('#define ST_PATHS_IMPLEMENTATION',runtime.FIXTURE.read_text())
+        self.assertIn('STPathsEndWrite(dir, lock);',wanted)
+        self.assertIn('CFNotificationCenterPostNotification',wanted)
+
+    def test_old_broad_boundary_reproduces_missing_dependencies_and_is_rejected(self):
+        broad=self.broad_specs()
+        self.assertNotEqual(broad,runtime.SPECS)
+        code,_=context.extract(ROOT,broad)
+        for name in ['STPathsReadDiagnostic','STPathsUpdateDiagnostic','STPathsOpenDirectory','stpMobile','stpGroup']:
+            self.assertIn(name,code)
+        self.assertNotIn('static int STPathsOpenDirectory(',code)
+        self.assertNotIn('static uid_t stpMobile;',code)
+        self.assertNotIn('static gid_t stpGroup;',code)
+        with patch.object(runtime,'SPECS',broad):
+            with self.assertRaisesRegex(AssertionError,'unrelated diagnostic storage'):
+                runtime.source_check()
+
+    def test_removing_the_real_writer_cannot_make_source_preparation_pass(self):
+        missing=[r for r in runtime.SPECS if not r[1].startswith('BOOL STPathsWriteDataAtomic(')]
+        self.assertEqual(len(missing),len(runtime.SPECS)-1)
+        with patch.object(runtime,'SPECS',missing):
+            with self.assertRaisesRegex(AssertionError,'complete production writer'):
+                runtime.source_check()
+
+    def test_invalid_extraction_stops_before_materialization_or_compiler(self):
+        with patch.object(runtime,'SPECS',self.broad_specs()),patch.object(runtime.platform,'system',return_value='Darwin'),patch.dict(os.environ,{'GITHUB_ACTIONS':'true'}),patch.object(runtime,'materialize') as materialize,patch.object(runtime.subprocess,'run') as run,patch.object(runtime.resource,'setrlimit') as limits:
+            with self.assertRaisesRegex(AssertionError,'unrelated diagnostic storage'):
+                runtime.native()
+            materialize.assert_not_called();run.assert_not_called();limits.assert_not_called()
+
+    def test_adjacent_service_extraction_excludes_private_diagnostic_storage(self):
+        code,_=service.production()
+        for declaration in ['NSDictionary * _Nullable STPathsReadDiagnostic(',
+                            'BOOL STPathsUpdateDiagnostic(',
+                            'static int STPathsOpenDirectory(',
+                            'static uid_t stpMobile;', 'static gid_t stpGroup;']:
+            self.assertNotIn(declaration,code)
+        report=service.source_check()
+        self.assertEqual(report['scenarios_prepared'],57)
+        self.assertEqual(report['negative_variants_prepared'],30)
+        self.assertEqual(report['Apple_executed'],0)
+
+
 class AssemblyTests(unittest.TestCase):
     def test_direct_dependencies_in_runtime_service_and_compat_fixtures(self):
         for name,required in REQUIRED_FIXTURE_HEADERS.items():
