@@ -112,7 +112,6 @@
 		<dict>
 			<key>cell</key><string>PSLinkCell</string>
 			<key>label</key><string>选择受保护键盘</string>
-			<key>bundle</key><string>SwapTunePrefs</string>
 			<key>detail</key><string>STKeyboardListController</string>
 			<key>isController</key><true/>
 		</dict>

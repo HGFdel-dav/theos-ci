@@ -2,6 +2,7 @@
 // Copyright (c) 2026 OwnGoal Studio
 
 #import "STBand.h"
+#import "STBootIdentity.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -141,9 +142,7 @@ int STBandEnforceProtected(uint32_t band,int *failed) {
 
 #pragma mark - bounded elevated-inactive reconciliation
 static NSString *STBandBoot(void) {
-    struct timeval t={0};size_t n=sizeof(t);
-    if(sysctlbyname("kern.boottime",&t,&n,NULL,0)||n!=sizeof(t)||t.tv_sec<=0||t.tv_usec<0||t.tv_usec>=1000000)return nil;
-    return [NSString stringWithFormat:@"%lld:%d",(long long)t.tv_sec,(int)t.tv_usec];
+    return STBootStamp(STBootRead());
 }
 static int STBandBSD(pid_t pid,STMProcBSDInfo *v) {
     memset(v,0,sizeof(*v));errno=0;
@@ -342,6 +341,7 @@ static int STBandIdentityGate(BOOL enable,NSDictionary *identity) {
 static int STBandCheck(void *context,bool enable) {
     NSMutableDictionary *c=(__bridge NSMutableDictionary *)context;
     NSDictionary *expected=c[@"identity"],*snapshot=nil;int e=STBandIdentityGate(enable,expected);if(e)return e;
+    if(![c[@"boot"] isEqual:STBandBoot()])return ESTALE;
     e=STBandRead([expected[@"pid"] intValue],c[@"boot"],&snapshot);if(e)return e;
     if(!STBandSame(expected,snapshot))return ESTALE;
     STBInput input=STBandInput(enable?nil:expected,snapshot,0,YES,YES,YES);

@@ -74,7 +74,7 @@ class Drivers(unittest.TestCase):
   report=runtime.prepare();names=report['inputs']
   for name in ['Sources/STPaths.h','Sources/STKeyboard.h','Sources/STCapacity.m','Tools/test_core_runtime_cases.inc','Tools/test_capacity_runtime_cases.inc','Tools/test_service_mutant_cases.inc','Tools/legacy0621_band_validation.inc','Tools/test_keyboard_runtime_cases.inc','Tools/native_context.py','Tools/service_test_oracles.py']:
    self.assertIn(name,names)
-  self.assertEqual((report['old_scenarios_prepared'],report['old_mutants_prepared']),(57,30))
+  self.assertEqual((report['old_scenarios_prepared'],report['old_mutants_prepared']),(70,35))
  def test_two_real_dedup_source_mutants_rejected(self):
   sources,_=core.snapshot();core.dedup_source_contract(sources[core.INC].decode())
   for change in core.native_mutations():

@@ -8,7 +8,7 @@ static NSDictionary *keyboardRecord(NSString *phase){
     NSDictionary *identity=STBandKeyboardIdentity(keyboardPath);
     T(identity!=nil,"keyboard-fixture-identity");
     return STBandRecord(@{@"pid":@35,@"birthSec":@126,@"birthUSec":@6,@"executable":keyboardPath,
-        @"bundleIdentifier":keyboardID,@"boot":@"123:4",@"keyboardIdentity":identity},STBandPhase(phase),0);
+        @"bundleIdentifier":keyboardID,@"boot":[@"session:" stringByAppendingString:bootNow],@"keyboardIdentity":identity},STBandPhase(phase),0);
 }
 static void testKeyboardDefault(void){
     keyboardInputs(NO);T(STRuntimeApply(NO,NO)==EX_OK,"keyboard-default-apply");

@@ -7,6 +7,7 @@ S=Path(__file__).resolve().parents[1]
 FIXTURE=S/'Tools/test_runtime_contracts.m'
 MARKER='#include "RuntimeContract.inc"'
 SPECS=[
+ ('STBootIdentity.h','static BOOL STBootUUIDObject(', '// End shared boot identity definitions.'),
  ('STPaths.h','BOOL STPathsStrictBoolean(id _Nullable value) {','static NSData * _Nullable STPathsReadAt('),
  ('STPaths.h','id _Nullable STPathsReadObjectSnapshot(NSString *leaf, NSData * _Nullable * _Nullable snapshot, NSError * _Nullable * _Nullable error) {','static BOOL STPathsWriteAt('),
  ('STPolicy.m','static _Thread_local BOOL gScope,','static NSString *STIdentity('),
@@ -33,7 +34,7 @@ def production():
     return joined
 MUTANTS=[('stale-plan','![settings isEqual:object?:@{}]','(NO && ![settings isEqual:object?:@{}])','plan-mismatch'),
  ('restore-change','if(gRollback||!same)','if(gRollback||(!same&&!gRestoring))','restore-withdrawn'),
- ('journal-identity','!STRunWhole(boot[@"seconds"])','NO','bad-boot'),
+ ('journal-identity','!STBootWhole(boot[@"seconds"])','NO','bad-boot'),
  ('journal-downgrade','if(ok&&[leaf isEqual:ST_BACKUP_LEAF]&&[previous[@"schema"] intValue]==5)','if(NO&&ok&&[leaf isEqual:ST_BACKUP_LEAF]&&[previous[@"schema"] intValue]==5)','retain-schema5'),
  ('capacity-journal-bypass','if(!STCapacityDecodeRecord(journal[@"capacity"],&capacityRecord))return NO;','if(NO&&!STCapacityDecodeRecord(journal[@"capacity"],&capacityRecord))return NO;','capacity-malformed-journal'),
  ('capacity-boolean','CFGetTypeID((__bridge CFTypeRef)value)!=CFNumberGetTypeID()||','NO||','capacity-malformed-decode')]

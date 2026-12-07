@@ -17,6 +17,13 @@
 #import "STLocate.h"
 #import "STKernel.h"
 #import "STDiagnostics.h"
+#import "STBootSessionCore.h"
+static NSString *const bootNow=@"01D8EAC7-C513-424D-84AB-5ECD2E769D91";
+static NSString *const bootOld=@"01D8EAC7-C513-424D-84AB-5ECD2E769D92";
+static NSString *fixtureSession;
+static long fixtureBootSec=123,fixtureBootUsec=4;
+static unsigned fixtureUUIDReads,fixtureFlipAt;
+static BOOL fixtureUUIDFailure;
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/sysctl.h>
@@ -158,7 +165,12 @@ static void observeSubmission(BOOL protection,NSString *name) {
 static int fixtureSysctl(const char *name,void *old,size_t *size,void *next,size_t n) {
     [diagServiceTrace addObject:[NSString stringWithFormat:@"sysctl:%s:%@",name,next?@"write":@"read"]];
     if(diagBootFailure&&!strcmp(name,"kern.boottime")&&!next){errno=EIO;return -1;}
-    if(!strcmp(name,"kern.boottime")&&!next){struct timeval boot={123,4};if(!old||!size||*size<sizeof(boot))return -1;memcpy(old,&boot,sizeof(boot));*size=sizeof(boot);return 0;}
+    if(!strcmp(name,"kern.bootsessionuuid")&&!next) {
+        fixtureUUIDReads++;if(fixtureUUIDFailure||!old||!size||*size<37){errno=EIO;return -1;}
+        NSString *uuid=fixtureFlipAt&&fixtureUUIDReads>=fixtureFlipAt?bootOld:(fixtureSession?:bootNow);
+        memcpy(old,uuid.UTF8String,37);*size=37;return 0;
+    }
+    if(!strcmp(name,"kern.boottime")&&!next){struct timeval boot={fixtureBootSec,fixtureBootUsec};if(!old||!size||*size<sizeof(boot))return -1;memcpy(old,&boot,sizeof(boot));*size=sizeof(boot);return 0;}
     if(next&&n==sizeof(int32_t)&&STSmoothKnownKnob(name)) {
         observeSubmission(NO,@(name));knobWrites++;
         if(failNative){errno=EIO;return -1;}
@@ -256,13 +268,13 @@ STCapDispatch STKernelIncreaseSwapConfig(const STSIObservation *old,uint32_t fil
 
 static NSDictionary *record(NSString *phase,BOOL prior) {
     return @{@"schema":@1,@"origin":@"stband-v1",@"pid":@34,@"birthSec":@125,@"birthUSec":@5,
-        @"lastErrno":@0,@"executable":executable,@"bundleIdentifier":bundle,@"boot":prior?@"122:4":@"123:4",
+        @"lastErrno":@0,@"executable":executable,@"bundleIdentifier":bundle,@"boot":[@"session:" stringByAppendingString:prior?bootOld:bootNow],
         @"phase":phase,@"ownershipNotExclusive":@YES};
 }
 static NSMutableDictionary *journal(BOOL withKnob,NSString *phase,BOOL prior,BOOL quiesced) {
     NSMutableDictionary *j=[@{@"schema":@5,@"kind":@"smooth_runtime",
         @"device":@{@"hw.machine":@"iPhone13,2",@"kern.osversion":@"19F77"},
-        @"boot":@{@"seconds":prior?@122:@123,@"microseconds":@4},
+        @"boot":@{@"seconds":prior?@122:@123,@"microseconds":@4,@"sessionUUID":prior?bootOld:bootNow},
         @"knobs":withKnob?@{knob:@{@"before":@6,@"after":@2,@"state":@"readback_verified"}}:@{},
         @"protectionRecords":phase?@[record(phase,prior)]:@[]} mutableCopy];
     if(quiesced)j[@"quiesced"]=@YES;return j;
@@ -270,6 +282,7 @@ static NSMutableDictionary *journal(BOOL withKnob,NSString *phase,BOOL prior,BOO
 static void reset(void) {
     T(!daemonHeld&&!mutationHeld,"previous-case-released-locks");STPolicyEndMutation();
     diagIOReset();
+    fixtureSession=bootNow;fixtureBootSec=123;fixtureBootUsec=4;fixtureUUIDReads=fixtureFlipAt=0;fixtureUUIDFailure=NO;
     disk=[NSMutableDictionary dictionary];knobs=[@{knob:@2,@"kern.memorystatus_freeze_pages_min":@100,
         @"kern.memorystatus_freeze_private_shared_pages_ratio":@50,@"kern.memorystatus_swap_all_apps":@1} mutableCopy];
     keyboardFixture=keyboardBadInfo=keyboardNoApplication=keyboardCancelPending=keyboardVersionChange=NO;
@@ -360,7 +373,7 @@ static void testPriorBoot(void) {
     reset();NSDictionary *old=journal(YES,@"active",YES,NO);put(ST_BACKUP_LEAF,old);
     int rc=STRuntimeRestore(NO);T(!knobWrites&&!ordinaryWrites&&!clearCalls&&!enableCalls&&!procReads,"prior-boot-no-submit");
     T(rc==EX_OK,"prior-boot-ok");NSDictionary *j=object(ST_BACKUP_LEAF);
-    T(([j[@"priorSnapshot"] isEqual:old]&&[j[@"boot"] isEqual:@{@"seconds":@123,@"microseconds":@4}]),"prior-boot-evidence-archived");
+    T(([j[@"priorSnapshot"] isEqual:old]&&[j[@"boot"] isEqual:@{@"seconds":@123,@"microseconds":@4,@"sessionUUID":bootNow}]),"prior-boot-evidence-archived");
     T(![j[@"knobs"] count]&&![j[@"protectionRecords"] count]&&[j[@"quiesced"] boolValue],"prior-boot-clean-current");released();
 }
 static void testResidual(void) {
@@ -471,6 +484,7 @@ static void testReceipt(void) {
 #include "test_service_mutant_cases.inc"
 #include "legacy0621_band_validation.inc"
 #include "test_keyboard_runtime_cases.inc"
+#include "test_boot_runtime_cases.inc"
 struct Case {const char *name;void (*run)(void);};
 static const struct Case scenarios[]={
     { "missing", testMissing }, { "master-on", testMaster },
@@ -504,7 +518,14 @@ static const struct Case scenarios[]={
     { "keyboard-cancel", testKeyboardCancel }, { "keyboard-save-failed", testKeyboardSaveFailure },
     { "keyboard-mixed-restore", testKeyboardMixedRestore }, { "keyboard-unknown", testKeyboardUnknown },
     { "keyboard-off", testKeyboardNormalOff }, { "keyboard-selection-off", testKeyboardSelectionOff },
-    { "keyboard-time", testKeyboardTimes }, { "keyboard-settings", testKeyboardSettings }
+    { "keyboard-time", testKeyboardTimes }, { "keyboard-settings", testKeyboardSettings },
+    { "boot-clock", testBootClock }, { "boot-pending", testBootPending },
+    { "boot-other", testBootOther }, { "boot-read-error", testBootReadError },
+    { "boot-read-race", testBootReadRace }, { "boot-module-race", testBootModuleRace },
+    { "boot-legacy-hold", testBootLegacyHold }, { "boot-legacy-save", testBootLegacySave },
+    { "boot-legacy-cancel", testBootLegacyCancel }, { "boot-legacy-resume", testBootLegacyResume },
+    { "boot-legacy-rollover", testBootLegacyRollover }, { "boot-archive-failure", testBootArchiveFailure },
+    { "boot-invalid", testBootInvalid }
 };
 #include "test_diagnostic_runtime_cases.inc"
 int main(int argc,const char **argv) {@autoreleasepool {

@@ -17,8 +17,8 @@ import unittest
 TOOLS = Path(__file__).resolve().parent
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s+[<"]([^>"\n]+)[>"]\s*(?://[^\n]*)?\n?$')
 DIRECTIVE = re.compile(r'^\s*#\s*(?:include|import)\b')
-OLD = 'T([j[@"priorSnapshot"] isEqual:old]&&[j[@"boot"] isEqual:@{@"seconds":@123,@"microseconds":@4}],"prior-boot-evidence-archived");'
-FIXED = 'T(([j[@"priorSnapshot"] isEqual:old]&&[j[@"boot"] isEqual:@{@"seconds":@123,@"microseconds":@4}]),"prior-boot-evidence-archived");'
+OLD = 'T([j[@"priorSnapshot"] isEqual:old]&&[j[@"boot"] isEqual:@{@"seconds":@123,@"microseconds":@4,@"sessionUUID":bootNow}],"prior-boot-evidence-archived");'
+FIXED = 'T(([j[@"priorSnapshot"] isEqual:old]&&[j[@"boot"] isEqual:@{@"seconds":@123,@"microseconds":@4,@"sessionUUID":bootNow}]),"prior-boot-evidence-archived");'
 
 
 def prepare(path, seen=(), overrides=None):

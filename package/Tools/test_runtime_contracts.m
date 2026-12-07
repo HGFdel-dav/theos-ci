@@ -8,6 +8,9 @@
 #import "STBandPathCore.h"
 #import "STSmoothCore.h"
 #import "STCapacity.h"
+#import "STBootSessionCore.h"
+#include <sys/sysctl.h>
+#include <sys/time.h>
 #include <string.h>
 #include <fcntl.h>
 #include <unistd.h>

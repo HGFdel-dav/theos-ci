@@ -9,6 +9,7 @@
 #import "STCapacity.h"
 #import "STKeyboard.h"
 #import "STDiagnostics.h"
+#import "STBootIdentity.h"
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/stat.h>
@@ -36,9 +37,7 @@ static BOOL STRunReceiptFresh(double time) {
     return YES;
 }
 static NSDictionary *STRunBoot(void) {
-    struct timeval value={0};size_t size=sizeof(value);
-    if(sysctlbyname("kern.boottime",&value,&size,NULL,0)||size!=sizeof(value)||value.tv_sec<=0)return nil;
-    return @{ @"seconds":@((long long)value.tv_sec),@"microseconds":@((long long)value.tv_usec) };
+    return STBootRead();
 }
 static NSDictionary *STRunDevice(void) {
     return @{ @"hw.machine":STProbeNamed(@"hw.machine").textValue?:@"",@"kern.osversion":STProbeNamed(@"kern.osversion").textValue?:@"" };
@@ -117,12 +116,13 @@ NSDictionary *STRuntimeStatus(void) {
        (recovery[@"journalSnapshot"]&&![recovery[@"journalSnapshot"] isEqual:journal?:@{}])))
         return @{ @"state":@"not_applied",@"reason":@"恢复记录已变化，不能沿用旧的剩余项或成功状态" };
     if([journal isKindOfClass:NSDictionary.class]&&[journal[@"quiesced"] boolValue]&&
+       !STBootLegacyReceiptBound(value,journal,boot)&&
        !([value isKindOfClass:NSDictionary.class]&&[value[@"lifecycle"] isKindOfClass:NSDictionary.class]&&
          [value[@"lifecycle"][@"operation"] isEqual:@"restore-only"]&&[value[@"lifecycle"][@"journalSnapshot"] isEqual:journal]))
         return @{ @"state":@"not_applied",@"reason":@"已进入停用恢复，但尚未收到当前恢复回执；不能沿用旧应用成功" };
     if([value isKindOfClass:NSDictionary.class]&&[value[@"schema"] isEqual:@5]&&
        [value[@"parameterPolicy"] isEqual:@"explicit-core-v2"]&&boot&&
-       [value[@"boot"] isEqual:boot]&&[value[@"device"] isEqual:STRunDevice()]) {
+       STBootSame(value[@"boot"],boot)&&[value[@"device"] isEqual:STRunDevice()]) {
         NSDictionary *settings=STCurrentSettings();NSArray *selected=STBandProtectedIdentifiers();
         id taken=value[@"takenAt"];double time=[taken isKindOfClass:NSNumber.class]?[taken doubleValue]:NAN;
         BOOL enabled=STPathsStrictBoolean(settings[@"tuning_enabled"])&&[settings[@"tuning_enabled"] boolValue];
@@ -168,17 +168,44 @@ static BOOL STRunValidJournal(id journal) {
     if(!STCapacityDecodeRecord(journal[@"capacity"],&capacityRecord))return NO;
     id device=journal[@"device"],boot=journal[@"boot"],knobs=journal[@"knobs"],records=journal[@"protectionRecords"];
     if(![device isKindOfClass:NSDictionary.class]||[device count]!=2||
-       ![boot isKindOfClass:NSDictionary.class]||[boot count]!=2||
+       !STBootValid(boot)||
        ![knobs isKindOfClass:NSDictionary.class]||!STRunValidKnobs(knobs)||!STBandValidateRecords(records))return NO;
     for(NSString *key in @[@"hw.machine",@"kern.osversion"])
         if(![device[key] isKindOfClass:NSString.class]||![device[key] length]||[device[key] length]>128)return NO;
-    if(!STRunWhole(boot[@"seconds"])||[boot[@"seconds"] longLongValue]<=0||
-       !STRunWhole(boot[@"microseconds"])||[boot[@"microseconds"] longLongValue]<0||[boot[@"microseconds"] longLongValue]>=1000000)return NO;
-    NSString *stamp=[NSString stringWithFormat:@"%lld:%d",[boot[@"seconds"] longLongValue],[boot[@"microseconds"] intValue]];
+    if(journal[@"legacyObservedSession"]&&
+       (STBootModern(boot)||!STBootUUIDObject(journal[@"legacyObservedSession"])))return NO;
+    NSString *stamp=STBootStamp(boot);
     for(NSDictionary *row in records)if(![row[@"boot"] isEqual:stamp])return NO;
     return YES;
 }
 // syscall/write/readback is not atomic against Apple's freezer or other tweaks.
+// Legacy observations are not ownership proofs. Freeze this legacy tree until a
+// later, different kernel session is observed; never replay or delete its writes.
+static int STRunHoldLegacy(NSDictionary *previous,NSDictionary *boot,NSDictionary *device,
+                           NSDictionary *settings,BOOL dry) {
+    if(dry||STPolicyCanceled())return EX_TEMPFAIL;
+    NSMutableDictionary *held=[previous mutableCopy];
+    if(!held[@"legacyObservedSession"]) {
+        held[@"legacyObservedSession"]=boot[@"sessionUUID"];
+        if(STPolicyCanceled()||!STBootSame(boot,STRunBoot()))return EX_TEMPFAIL;
+        if(!STRunStore(ST_BACKUP_LEAF,held))return EX_IOERR;
+    }
+    NSDictionary *recovery=STRunRecovery(held,NO);
+    if(!recovery[@"journalSnapshot"])return EX_IOERR;
+    NSMutableDictionary *unknown=[recovery mutableCopy];unknown[@"legacyUnbound"]=@YES;
+    NSString *why=@"旧执行记录没有启动编号，原件和未决操作均保留；本次启动不认领、不重放，也不自动撤销。等待后续真实新启动确认归档；不会自动重启";
+    unknown[@"reason"]=why;
+    NSDictionary *deferred=STRunFeature(@"deferred",why);
+    NSDictionary *status=@{@"schema":@5,@"device":device,@"boot":boot,@"takenAt":@(NSDate.date.timeIntervalSince1970),
+        @"tuningEnabled":@(STPathsStrictBoolean(settings[@"tuning_enabled"])&&[settings[@"tuning_enabled"] boolValue]),
+        @"state":@"conflict",@"reason":why,@"features":@{@"freezer":deferred,@"capacity":deferred,@"protection":deferred,@"customTargets":deferred},
+        @"parameterPolicy":@"explicit-core-v2",@"capacityPolicy":@"increase-only-19F77-v1",@"capacityRecord":held[@"capacity"]?:@{},
+        @"settingsSnapshot":settings,@"protectionSnapshot":STBandProtectedIdentifiers(),@"recovery":unknown,
+        @"lifecycle":@{@"operation":@"legacy-hold",@"journalSnapshot":held},@"performanceValidated":@NO,@"budgetResetAttempted":@NO};
+    if(STPolicyCanceled()||!STBootSame(boot,STRunBoot()))return EX_TEMPFAIL;
+    if(![STRunComparableStatus(status) isEqual:STRunComparableStatus(STRuntimeStatus())]&&!STRunStore(ST_STATUS_LEAF,status))return EX_IOERR;
+    return EX_TEMPFAIL;
+}
 // On an unexpected value, stop that capability; do not fight another writer.
 static NSDictionary *STRunKnob(NSString *key,int32_t target,BOOL restoring,BOOL dry,
                               NSMutableDictionary *journal,NSMutableDictionary *records) {
@@ -318,14 +345,21 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         if((!previous&&error.code!=ENOENT)||(error&&error.code!=ENOENT)||(previous&&![previous isKindOfClass:NSDictionary.class]))return EX_DATAERR;
         if([previous[@"schema"] isEqual:@3])return EX_TEMPFAIL; // retain the old explicit transaction
         if(previous&&(!STRunValidJournal(previous)||![previous[@"device"] isEqual:device]))return EX_DATAERR;
+        if(STBootLegacyNeedsHold(previous,boot))return STRunHoldLegacy(previous,boot,device,settings,dry);
         if(!restoreOnly&&[previous[@"quiesced"] boolValue]) {
             fputs("runtime is quiesced; explicit clean resume required, no new tuning\n",stderr);return EX_TEMPFAIL;
         }
         NSMutableDictionary *journal;
-        if([previous[@"schema"] isEqual:@5]&&[previous[@"kind"] isEqual:@"smooth_runtime"]&&[previous[@"boot"] isEqual:boot]&&[previous[@"device"] isEqual:device])journal=[previous mutableCopy];
+        if([previous[@"schema"] isEqual:@5]&&[previous[@"kind"] isEqual:@"smooth_runtime"]&&STBootSame(previous[@"boot"],boot)&&[previous[@"device"] isEqual:device])journal=[previous mutableCopy];
         else {
             journal=[@{ @"schema":@5,@"kind":@"smooth_runtime",@"device":device,@"boot":boot,@"knobs":@{},@"protectionRecords":@[] } mutableCopy];
-            if(previous) { NSMutableDictionary *prior=[previous mutableCopy];[prior removeObjectForKey:@"priorSnapshot"];journal[@"priorSnapshot"]=prior; }
+            if(previous) {
+                journal[@"priorSnapshot"]=[previous copy];
+                if(!dry) {
+                    if(STPolicyCanceled()||!STBootSame(boot,STRunBoot()))return EX_TEMPFAIL;
+                    if(!STRunStore(ST_BACKUP_LEAF,journal))return EX_IOERR;
+                }
+            }
         }
         if(![journal[@"knobs"] isKindOfClass:NSDictionary.class]||![journal[@"protectionRecords"] isKindOfClass:NSArray.class]||
            !STRunValidKnobs(journal[@"knobs"]))return EX_DATAERR;
@@ -375,8 +409,14 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         STDiagnosticsStep(diagnostic,@"protection");
         NSArray *selected=STBandProtectedIdentifiers();
         NSDictionary *protection=STBandReconcile(selected,journal[@"protectionRecords"],enabled,dry,^BOOL(NSArray *pending){
-            journal[@"protectionRecords"]=pending;return dry||STRunStore(ST_BACKUP_LEAF,journal);
+            NSMutableDictionary *next=[journal mutableCopy];next[@"protectionRecords"]=pending;
+            if(!STRunValidJournal(next)||(!dry&&!STRunStore(ST_BACKUP_LEAF,next)))return NO;
+            journal[@"protectionRecords"]=pending;return YES;
         });
+        // A failed intent may be durable but unconfirmed. Never let a later
+        // capacity save overwrite it or a rejected mixed-identity candidate.
+        if([protection[@"state"] isEqual:@"journal-failed"])return EX_IOERR;
+        if(!STBootSame(boot,STRunBoot()))return EX_TEMPFAIL;
         if(!protection)protection=STRunFeature(@"failed",@"保护模块没有有效回执");
         NSMutableDictionary *protectionView=[protection mutableCopy];
         NSString *rawState=protection[@"state"]?:@"missing";protectionView[@"nativeState"]=rawState;
@@ -542,8 +582,9 @@ int STRuntimeResume(void) {
         if(!journal&&error.code==ENOENT)return EX_OK;
         NSDictionary *boot=STRunBoot();
         if(error||!boot||!STRunValidJournal(journal)||![journal[@"device"] isEqual:STRunDevice()])return EX_DATAERR;
+        if(STBootLegacyNeedsHold(journal,boot))return EX_TEMPFAIL;
         if(![journal[@"quiesced"] boolValue])return EX_OK;
-        if([journal[@"boot"] isEqual:boot]&&([journal[@"knobs"] count]||[journal[@"protectionRecords"] count]||journal[@"capacity"]))return EX_TEMPFAIL;
+        if(STBootSame(journal[@"boot"],boot)&&([journal[@"knobs"] count]||[journal[@"protectionRecords"] count]||journal[@"capacity"]))return EX_TEMPFAIL;
         // Retain prior-boot evidence; the next apply archives it, never replays it.
         if(STPolicyCanceled())return EX_TEMPFAIL;
         NSMutableDictionary *next=[journal mutableCopy];[next removeObjectForKey:@"quiesced"];
@@ -610,7 +651,7 @@ int STRuntimeWatch(unsigned interval,BOOL dry) {
         // switch/list is empty. STBand never repeats an unknown native request.
         id saved=STPathsReadObject(ST_BACKUP_LEAF,NULL);
         BOOL pending=[saved isKindOfClass:NSDictionary.class]&&[saved[@"schema"] isEqual:@5]&&
-            [saved[@"kind"] isEqual:@"smooth_runtime"]&&[saved[@"boot"] isEqual:STRunBoot()]&&
+            [saved[@"kind"] isEqual:@"smooth_runtime"]&&STBootSame(saved[@"boot"],STRunBoot())&&
             [saved[@"device"] isEqual:STRunDevice()]&&[saved[@"protectionRecords"] isKindOfClass:NSArray.class]&&[saved[@"protectionRecords"] count]>0;
         if(pending||(STPolicyTuningEnabled()&&STBandProtectedIdentifiers().count))STRuntimeApply(NO,YES);
         }

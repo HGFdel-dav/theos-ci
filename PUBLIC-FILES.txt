@@ -22,6 +22,8 @@ package/Sources/STBand.h
 package/Sources/STBand.m
 package/Sources/STBandCore.h
 package/Sources/STBandPathCore.h
+package/Sources/STBootIdentity.h
+package/Sources/STBootSessionCore.h
 package/Sources/STCapacity.h
 package/Sources/STCapacity.m
 package/Sources/STCapacityCore.h
@@ -78,6 +80,9 @@ package/Tools/st_package.py
 package/Tools/st_source_archive.py
 package/Tools/test_band.py
 package/Tools/test_band_core.c
+package/Tools/test_boot_runtime_cases.inc
+package/Tools/test_boot_session.c
+package/Tools/test_boot_session.py
 package/Tools/test_budget.py
 package/Tools/test_budget_flow.c
 package/Tools/test_budget_native.m
@@ -105,6 +110,7 @@ package/Tools/test_fixture_macros.py
 package/Tools/test_keyboard_contracts.py
 package/Tools/test_keyboard_core.c
 package/Tools/test_keyboard_core.py
+package/Tools/test_keyboard_entry.py
 package/Tools/test_keyboard_runtime_cases.inc
 package/Tools/test_local.py
 package/Tools/test_local_repair_core.c

@@ -30,6 +30,7 @@ def section(text, start, end):
 
 def specs():
     return [
+        ('STBootIdentity.h', 'static BOOL STBootUUIDObject(', '// End shared boot identity definitions.'),
         ('STProbe.m', 'typedef NS_ENUM(NSInteger, STReadMode) {', 'NSString *STKnobCanonicalName('),
         ('STProbe.m', 'BOOL STKnobRange(', 'BOOL STKnobIntegerValue('),
         ('STPaths.h', 'BOOL STPathsStrictBoolean(id _Nullable value) {', 'static NSData * _Nullable STPathsReadAt('),
@@ -64,10 +65,10 @@ MUTANTS = [
     ('quiesce-first', 'journal[@"quiesced"]=@YES;', 'journal[@"quiesced"]=@NO;', 'master-on', 'master-on-quiesced-before-submit'),
     ('unknown-replay', 'if(old&&STSmoothAttemptUnresolved([old[@"state"] UTF8String])&&!(restoring&&current==target))', 'if(NO&&old&&STSmoothAttemptUnresolved([old[@"state"] UTF8String])&&!(restoring&&current==target))', 'unknown', 'unknown-no-replay'),
     ('journal-validation', 'if(previous&&(!STRunValidJournal(previous)||![previous[@"device"] isEqual:device]))return EX_DATAERR;', 'if(previous&&![previous[@"device"] isEqual:device])return EX_DATAERR;', 'malformed', 'malformed-exit'),
-    ('boot-rollover', '&&[previous[@"boot"] isEqual:boot]&&', '&&', 'prior-boot', 'prior-boot-no-submit'),
+    ('boot-rollover', '&&STBootSame(previous[@"boot"],boot)&&', '&&', 'prior-boot', 'prior-boot-no-submit'),
     ('false-success', 'exitCode=(failed||!sameInput||STPolicyCanceled())?EX_UNAVAILABLE:EX_OK;', 'exitCode=EX_OK;', 'residual', 'residual-not-success'),
     ('quiesced-apply', 'if(!restoreOnly&&[previous[@"quiesced"] boolValue])', 'if(NO&&!restoreOnly&&[previous[@"quiesced"] boolValue])', 'quiesced', 'quiesced-apply-refused'),
-    ('resume-pending', 'if([journal[@"boot"] isEqual:boot]&&([journal[@"knobs"] count]||[journal[@"protectionRecords"] count]||journal[@"capacity"]))return EX_TEMPFAIL;', 'if(NO)return EX_TEMPFAIL;', 'resume-pending', 'resume-pending-refused'),
+    ('resume-pending', 'if(STBootSame(journal[@"boot"],boot)&&([journal[@"knobs"] count]||[journal[@"protectionRecords"] count]||journal[@"capacity"]))return EX_TEMPFAIL;', 'if(NO)return EX_TEMPFAIL;', 'resume-pending', 'resume-pending-refused'),
     ('resume-lock', 'if(mutationLease<0)return EX_TEMPFAIL;', 'if(NO&&mutationLease<0)return EX_TEMPFAIL;', 'resume-lock', 'resume-mutation-lock'),
     ('restore-enable', 'if(enable&&STPolicyRuntimeRestoreOnly())return EPERM;', 'if(NO&&enable&&STPolicyRuntimeRestoreOnly())return EPERM;', 'gate', 'restore-gate-enable'),
     ('core-defaults', '[work addObjectsFromArray:targets.allKeys];', '[work addObjectsFromArray:@[]];', 'core-original', 'core-original-ten-items'),
@@ -86,6 +87,11 @@ MUTANTS = [
     ('keyboard-selection', 'return STKEnabled(settings)&&STKSelected(settings,key[@"parentIdentifier"],key[@"extensionIdentifier"]);', 'return NO;', 'keyboard-apply', 'keyboard-only-apply'),
     ('keyboard-recovery-binding', '[recovery[@"journalSnapshot"] isEqual:journal?:@{}]', 'YES', 'keyboard-off', 'keyboard-recovery-stale-rejected'),
     ('keyboard-stable-save', 'NSDictionary *comparable=STRunComparableStatus(status),*oldComparable=STRunComparableStatus(prior);', 'NSDictionary *comparable=status,*oldComparable=prior;', 'keyboard-time', 'keyboard-stable-no-periodic-save'),
+    ('boot-clock-equality', '[a[@"sessionUUID"] isEqual:b[@"sessionUUID"]]', '[a isEqual:b]', 'boot-clock', 'boot-microseconds-same-session'),
+    ('boot-session-bypass', '[a[@"sessionUUID"] isEqual:b[@"sessionUUID"]]', 'YES', 'boot-other', 'boot-different-uuid-same-time'),
+    ('boot-legacy-adopt', 'if(STBootLegacyNeedsHold(previous,boot))', 'if(NO)', 'boot-legacy-hold', 'boot-legacy-hold-no-submit'),
+    ('boot-read-recheck', '!STBSSameUUID(uuid,sizeof(uuid),again,n)', 'NO', 'boot-read-race', 'boot-read-race-refused'),
+    ('boot-trim-history', 'journal[@"priorSnapshot"]=[previous copy];', 'NSMutableDictionary *trim=[previous mutableCopy];[trim removeObjectForKey:@"priorSnapshot"];journal[@"priorSnapshot"]=trim;', 'boot-legacy-rollover', 'boot-legacy-nested-history-retained'),
 ]
 
 
@@ -108,7 +114,7 @@ def source_check():
         (S / 'Tools' / name).read_text() for name in
         ('test_core_runtime_cases.inc', 'test_capacity_runtime_cases.inc', 'test_service_mutant_cases.inc',
          'legacy0621_band_validation.inc', 'test_keyboard_runtime_cases.inc',
-         'diagnostic_service_io.inc', 'test_diagnostic_runtime_cases.inc'))
+         'diagnostic_service_io.inc', 'test_diagnostic_runtime_cases.inc', 'test_boot_runtime_cases.inc'))
     check_delimiters(code, 'production-extraction')
     check_delimiters(fixture, 'fixture-and-cases')
     check_delimiters('T([x isEqual:@"pending"], "label"); /* [ignored */', 'lexical-positive')
@@ -128,10 +134,10 @@ def source_check():
     if '#include "ServiceRuntime.inc"' not in fixture:
         raise AssertionError('fixture must compile verbatim extraction')
     scenarios = re.findall(r'\{ "([a-z-]+)", test\w+ \}', fixture)
-    if len(scenarios) != 57 or len(scenarios) != len(set(scenarios)):
+    if len(scenarios) != 70 or len(scenarios) != len(set(scenarios)):
         raise AssertionError(('scenario table incomplete', scenarios))
-    if len(MUTANTS) != 30 or len({row[0] for row in MUTANTS}) != 30:
-        raise AssertionError('all 27 legacy + 3 keyboard distinct mutants are required')
+    if len(MUTANTS) != 35 or len({row[0] for row in MUTANTS}) != 35:
+        raise AssertionError('all 30 legacy + 5 boot distinct mutants are required')
     for name, old, new, scenario, label in MUTANTS:
         if code.count(old) != 1 or old == new:
             raise AssertionError(('mutant anchor changed', name, code.count(old)))

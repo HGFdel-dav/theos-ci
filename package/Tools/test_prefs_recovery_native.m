@@ -42,6 +42,9 @@ static void mixed(void) {
     NSMutableDictionary *r=R(j);r[@"remainingKnobs"]=@2;r[@"remainingMainProtection"]=@1;r[@"remainingKeyboardProtection"]=@2;r[@"remainingCapacity"]=@YES;
     Has(r,@"仍有参数 2 项、主App 1 项、键盘 2 项、容量 1 项记录。","mixed-counts");
     Has(r,@"未知不重放","mixed-unknown");
+    r[@"legacyUnbound"]=@YES;Has(r,@"旧记录缺少启动编号","legacy-unbound");
+    Has(r,@"不重放、不自动撤销","legacy-no-replay");Has(r,@"尚未恢复","legacy-not-restored");
+    r[@"legacyUnbound"]=@1;Has(r,@"仍有参数 2 项","legacy-marker-strict-bool");
 }
 static void integers(void) {
     for(NSString *key in @[@"remainingKnobs",@"remainingMainProtection",@"remainingKeyboardProtection"]) {

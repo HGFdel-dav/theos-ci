@@ -13,9 +13,9 @@ ROOT=Path(__file__).resolve().parents[1]
 # Deliberately narrow: these fixtures have a direct, unconditional import preamble.
 # This is an offline regression contract, NOT a C preprocessor/compiler substitute.
 REQUIRED_FIXTURE_HEADERS={
-    'test_runtime_contracts.m':('STPaths.h','STPolicy.h','STBand.h','STBandCore.h',
+    'test_runtime_contracts.m':('STBootSessionCore.h','STPaths.h','STPolicy.h','STBand.h','STBandCore.h',
                                'STBandPathCore.h','STSmoothCore.h','STCapacity.h'),
-    'test_service_runtime_native.m':('STPaths.h','STPolicy.h','STProbe.h','STMutations.h',
+    'test_service_runtime_native.m':('STBootSessionCore.h','STPaths.h','STPolicy.h','STProbe.h','STMutations.h',
         'STRuntime.h','STBand.h','STBandCore.h','STLocalRepairCore.h','STBandPathCore.h',
         'STSmoothCore.h','STCapacity.h','STLocate.h','STKernel.h'),
     'test_compat0620_native.m':('STKernel.h','STSafetyCore.h','STBandPathCore.h'),
@@ -106,8 +106,8 @@ class RuntimeExtractionBoundaryTests(unittest.TestCase):
                             'static uid_t stpMobile;', 'static gid_t stpGroup;']:
             self.assertNotIn(declaration,code)
         report=service.source_check()
-        self.assertEqual(report['scenarios_prepared'],57)
-        self.assertEqual(report['negative_variants_prepared'],30)
+        self.assertEqual(report['scenarios_prepared'],70)
+        self.assertEqual(report['negative_variants_prepared'],35)
         self.assertEqual(report['Apple_executed'],0)
 
 
@@ -159,7 +159,7 @@ class AssemblyTests(unittest.TestCase):
             self.assertNotRegex(fixture.read_text(),r'\bSTBPMain\b')
 
     def test_header_fragments_keep_the_original_scoped_context(self):
-        for kind,expected in [('runtime',3),('service',2)]:
+        for kind,expected in [('runtime',4),('service',3)]:
             specs,fixture,marker=inputs(kind);rows=context.pieces(ROOT,specs)
             main,files=context.render(ROOT,fixture,marker,specs)
             self.assertEqual(len(files),expected+1)
@@ -168,9 +168,14 @@ class AssemblyTests(unittest.TestCase):
             for index,row in enumerate(rows):
                 if row['source'].endswith('.h'):
                     name='SourceContext-'+str(index)+'.inc';text=files[name]
-                    self.assertTrue(row['assume_nonnull'])
-                    self.assertTrue(text.startswith('NS_ASSUME_NONNULL_BEGIN\n'))
-                    self.assertTrue(text.endswith('NS_ASSUME_NONNULL_END\n'))
+                    if row['source']=='STBootIdentity.h':
+                        self.assertFalse(row['assume_nonnull'])
+                        self.assertNotIn('NS_ASSUME_NONNULL_',text)
+                    else:
+                        self.assertEqual(row['source'],'STPaths.h')
+                        self.assertTrue(row['assume_nonnull'])
+                        self.assertTrue(text.startswith('NS_ASSUME_NONNULL_BEGIN\n'))
+                        self.assertTrue(text.endswith('NS_ASSUME_NONNULL_END\n'))
                     self.assertEqual(text.count(row['body']),1)
                     self.assertEqual(files[main].count('#include "'+name+'"'),1)
 
@@ -366,12 +371,13 @@ class DriverTests(unittest.TestCase):
 
     def test_existing_source_checks_prepare_all_original_scenarios(self):
         report=runtime.source_check();self.assertFalse(report['Apple_executed']);self.assertEqual(report['negative_variants_prepared'],6)
-        report=service.source_check();self.assertEqual(report['scenarios_prepared'],57);self.assertEqual(report['negative_variants_prepared'],30);self.assertEqual(report['Apple_executed'],0)
+        report=service.source_check();self.assertEqual(report['scenarios_prepared'],70);self.assertEqual(report['negative_variants_prepared'],35);self.assertEqual(report['Apple_executed'],0)
         # Fixed 0.6.21 table, then the twelve additions; count alone cannot hide removal.
         legacy='missing master-on restore-lock settings-change unknown malformed prior-boot residual quiesced resume-pending resume-lock resume-clean gate dry refusals save-failure already-restored ordinary receipt core-original core-override core-unknown core-external core-invalid core-missing core-cancel core-refusal core-swap core-tick core-policy core-retarget-cancel core-retarget-unknown core-target-name core-typed-input core-probe-failures core-retarget-save capacity-grow capacity-decrease capacity-unknown capacity-cancel capacity-persistence capacity-malformed capacity-fresh capacity-permission restore-dispatch'.split()
         added='keyboard-default keyboard-apply keyboard-bad-identity keyboard-identity-race keyboard-cancel keyboard-save-failed keyboard-mixed-restore keyboard-unknown keyboard-off keyboard-selection-off keyboard-time keyboard-settings'.split()
-        self.assertEqual(report['scenario_names'],legacy+added)
+        boot_cases='boot-clock boot-pending boot-other boot-read-error boot-read-race boot-module-race boot-legacy-hold boot-legacy-save boot-legacy-cancel boot-legacy-resume boot-legacy-rollover boot-archive-failure boot-invalid'.split()
+        self.assertEqual(report['scenario_names'],legacy+added+boot_cases)
         legacy_mutants='stale-receipt restore-delegation restore-master restore-lock settings-binding quiesce-first unknown-replay journal-validation boot-rollover false-success quiesced-apply resume-pending resume-lock restore-enable core-defaults core-override core-range core-retarget core-old-receipt core-cancel-record core-target-collision core-prior-evidence capacity-stale-time capacity-restore-false-success capacity-record-binding capacity-restore-permission restore-clear'.split()
-        self.assertEqual([r[0] for r in service.MUTANTS],legacy_mutants+['keyboard-selection','keyboard-recovery-binding','keyboard-stable-save'])
+        self.assertEqual([r[0] for r in service.MUTANTS],legacy_mutants+['keyboard-selection','keyboard-recovery-binding','keyboard-stable-save']+['boot-clock-equality','boot-session-bypass','boot-legacy-adopt','boot-read-recheck','boot-trim-history'])
 
 if __name__=='__main__':unittest.main(verbosity=2)

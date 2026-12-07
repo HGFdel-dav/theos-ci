@@ -16,6 +16,7 @@
 #import "STPaths.h"
 #import "STKeyboard.h"
 #import "STDiagnostics.h"
+#import "STBootIdentity.h"
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <notify.h>
@@ -670,21 +671,19 @@ static NSDictionary *STPrefsStatusNow(NSDictionary *settings,NSArray *protected)
     if(recovery&&(![recovery isKindOfClass:NSDictionary.class]||
        (recovery[@"journalSnapshot"]&&![recovery[@"journalSnapshot"] isEqual:journal?:@{}])))return nil;
     if([journal isKindOfClass:NSDictionary.class]&&[journal[@"quiesced"] boolValue]&&
+       !STBootLegacyReceiptBound(status,journal,STBootRead())&&
        !([status[@"lifecycle"] isKindOfClass:NSDictionary.class]&&[status[@"lifecycle"][@"operation"] isEqual:@"restore-only"]&&
          [status[@"lifecycle"][@"journalSnapshot"] isEqual:journal]))return nil;
     if(![status[@"settingsSnapshot"] isEqual:settings]||![status[@"protectionSnapshot"] isEqual:protected])return nil;
-    struct timeval boot={0};size_t size=sizeof(boot);
-    if(sysctlbyname("kern.boottime",&boot,&size,NULL,0)||size!=sizeof(boot))return nil;
+    NSDictionary *boot=STBootRead();if(!boot)return nil;
     id stamp=status[@"boot"],device=status[@"device"],taken=status[@"takenAt"];
-    if(![stamp isKindOfClass:NSDictionary.class]||
-       ![stamp[@"seconds"] isKindOfClass:NSNumber.class]||![stamp[@"microseconds"] isKindOfClass:NSNumber.class]||
-       [stamp[@"seconds"] longLongValue]!=boot.tv_sec||[stamp[@"microseconds"] longLongValue]!=boot.tv_usec)return nil;
+    if(!STBootSame(stamp,boot))return nil;
     if(![device isKindOfClass:NSDictionary.class]||
        ![device[@"hw.machine"] isEqual:STPrefsDeviceValue("hw.machine")]||
        ![device[@"kern.osversion"] isEqual:STPrefsDeviceValue("kern.osversion")])return nil;
     NSTimeInterval time=[taken isKindOfClass:NSDate.class]?[taken timeIntervalSince1970]:
         ([taken isKindOfClass:NSNumber.class]?[taken doubleValue]:0);
-    if(!isfinite(time)||time<boot.tv_sec||time>NSDate.date.timeIntervalSince1970+5||time<STPrefsReceiptFloor)return nil;
+    if(!isfinite(time)||time<[boot[@"seconds"] doubleValue]||time>NSDate.date.timeIntervalSince1970+5||time<STPrefsReceiptFloor)return nil;
     // Also reject a receipt older than disk configuration after Settings restarts.
     NSString *directory=STPathsPreferencesDirectory();if(!directory.length)return nil;
     for(NSString *leaf in @[ST_SETTINGS_LEAF,ST_PROTECT_LEAF]) {
@@ -724,6 +723,8 @@ static NSString *STPrefsRecoveryText(NSDictionary *status) {
     id journal=recovery[@"journalSnapshot"];
     if(![journal isKindOfClass:NSDictionary.class])
         return @"尚无当前执行记录的可信读回；剩余事项未知，关闭不等于全部恢复。";
+    if(STPathsStrictBoolean(recovery[@"legacyUnbound"])&&[recovery[@"legacyUnbound"] boolValue])
+        return @"旧记录缺少启动编号：原件及未决操作保留，当前不重放、不自动撤销；等待后续真实新启动确认归档，尚未恢复。";
     for(NSString *key in @[@"remainingKnobs",@"remainingMainProtection",@"remainingKeyboardProtection"]) {
         id number=recovery[key];
         if(![number isKindOfClass:NSNumber.class]||STPathsStrictBoolean(number)||!strchr("cCsSiIlLqQ",[number objCType][0])||[number longLongValue]<0)
@@ -1002,7 +1003,7 @@ static NSDictionary *STPrefsDiagnosticsSnapshot(void) {
     (void)specifier;NSDictionary *settings=_stSnapshot[@"settings"];
     return !_stSnapshot?@"正在后台读取…":[NSString stringWithFormat:@"%@ · %lu 个独立选择；实际结果见保护回执",STKEnabled(settings)?@"已选择启用":@"未启用（默认关闭）",(unsigned long)STKTargets(settings).count];
 }
-- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.25 · 键盘保护与诊断候选 · 真机未验收";}
+- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.26 · 键盘保护与诊断候选 · 真机未验收";}
 - (id)swapFilesText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"swapFilesText"]?:@"正在后台读取…";}
 
 @end

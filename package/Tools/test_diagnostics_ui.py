@@ -49,7 +49,11 @@ def audit_source(s, items):
     for role in ('view', 'copy'):
         need(rows[role]['cell'] == 'PSButtonCell' and rows[role]['action'] == role + 'Diagnostics', 'button wiring: ' + role)
     need(all('icon' not in r and 'defaults' not in r and 'key' not in r for r in rows.values()), 'no icons or ordinary preference domain')
-    old_items = [x for x in items if 'stDiagnosticsRole' not in x]
+    old_items = copy.deepcopy([x for x in items if 'stDiagnosticsRole' not in x])
+    keyboard = [x for x in old_items if x.get('detail') == 'STKeyboardListController']
+    need(len(keyboard) == 1 and 'bundle' not in keyboard[0], 'internal keyboard entry must not reload bundle')
+    # Reverse exactly the approved internal-link removal, retain the old digest.
+    keyboard[0]['bundle'] = 'SwapTunePrefs'
     need(digest(json.dumps(old_items, sort_keys=True, ensure_ascii=False)) == '019f65324c211e5ab261593dae18f08f8ed162d09e8f6a709e241d27006b010c', 'all old plist inputs unchanged')
     need(': PSListController' in s and '@interface STPrefsRootListController : STPrefsBaseController' in s, 'real controller inheritance')
     need(not re.search(r'(?:NSArray|NSMutableArray)\s*\*\s*_specifiers\s*;', s), 'inherited cache')

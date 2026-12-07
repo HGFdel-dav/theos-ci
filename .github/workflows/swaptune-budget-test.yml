@@ -1,12 +1,12 @@
-name: SwapTune 0.6.25 complete smoothness candidate
+name: SwapTune 0.6.26 complete smoothness candidate
 on:
   push:
     branches:
-      - test/swaptune-0625-runtime-extraction-20261208
+      - test/swaptune-0626-boot-keyboard-20261208
 permissions:
   contents: read
 concurrency:
-  group: swaptune-0625-runtime-extraction-candidate
+  group: swaptune-0626-boot-keyboard-candidate
   cancel-in-progress: false
 jobs:
   build-and-verify:
@@ -29,13 +29,13 @@ jobs:
           set -euo pipefail
           shasum -a 256 -c SOURCE-INPUTS.sha256
           git ls-files | diff - PUBLIC-FILES.txt
-          test "$(git ls-files | wc -l | tr -d ' ')" = 149
+          test "$(git ls-files | wc -l | tr -d ' ')" = 155
           test "$(git ls-files '.github/workflows/*' | wc -l | tr -d ' ')" = 1
           ! git ls-files | grep -E '(^|/)(\.git|\.theos|packages|ci-out|__pycache__)(/|$)|\.(deb|ipa|pyc|p12|mobileprovision)$'
           sw_vers
           uname -sm
           xcodebuild -version
-          printf '%s\n' 'Complete 0.6.25 incomplete smoothness candidate; no phone access, activation or runtime writes.'
+          printf '%s\n' 'Complete 0.6.26 incomplete smoothness candidate; no phone access, activation or runtime writes.'
       - name: Prepare pinned Theos and original SDK15.5
         run: bash ci/setup-target.sh
       - name: Build once and verify the actual package
@@ -45,7 +45,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: SwapTune-0.6.25-build-evidence
+          name: SwapTune-0.6.26-build-evidence
           path: |
             package/ci-out/*.log
             package/ci-out/*.json
@@ -63,10 +63,10 @@ jobs:
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: SwapTune-0.6.25-arm64e-smoothness-test
+          name: SwapTune-0.6.26-arm64e-smoothness-test
           path: |
-            package/ci-out/dev.pear.swaptune_0.6.25_iphoneos-arm64e.deb
-            package/ci-out/SwapTune-0.6.25-Source.zip
+            package/ci-out/dev.pear.swaptune_0.6.26_iphoneos-arm64e.deb
+            package/ci-out/SwapTune-0.6.26-Source.zip
             package/ci-out/SHA256SUMS
             package/ci-out/VERIFY.json
             package/ci-out/SOURCE-ARCHIVE.json
