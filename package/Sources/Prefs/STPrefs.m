@@ -1,6 +1,7 @@
 // SwapTune preferences pane: shared hidden-root plist storage.
 #import <Preferences/PSListController.h>
 
+#include <errno.h>
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
@@ -13,6 +14,9 @@
 // user save migrates, merges, commits, reads back, then posts notification.
 #define ST_PATHS_IMPLEMENTATION 1
 #import "STPaths.h"
+#import "STKeyboard.h"
+#import "STDiagnostics.h"
+#import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <notify.h>
 extern int proc_listallpids(void *buffer,int bytes);
@@ -114,10 +118,18 @@ static NSDictionary *STPrefsLoadSnapshot(void);
     _stSaving=YES;_specifiers=nil;[self reloadSpecifiers];
     __weak STPrefsBaseController *weakSelf=self;
     dispatch_async(STPrefsIOQueue(),^{
+        // Accepted by the original save queue; diagnostic failure never controls ok.
+        STDiagnosticsUIEvent(@"settings_begin",0);
         BOOL changed=NO;NSError *error=nil;
         NSTimeInterval started=NSDate.date.timeIntervalSince1970;
         BOOL ok=STPathsUpdateObject(leaf,transform,&changed,&error);
         if(changed)STPrefsReceiptFloor=started;
+        // STPathsUpdateObject returns after its readback and changed notification.
+        // A no-op has no notification, so it must not claim saved_notified.
+        if(ok&&changed)STDiagnosticsUIEvent(@"settings_saved_notified",0);
+        else if(ok)STDiagnosticsUIEvent(@"settings_unchanged",0);
+        else if(!ok)STDiagnosticsUIEvent(@"settings_failed",
+            error&&error.code>=INT_MIN&&error.code<=INT_MAX?(int)error.code:EIO);
         dispatch_async(dispatch_get_main_queue(),^{
             STPrefsBaseController *live=weakSelf;if(!live)return;
             live->_stSaving=NO;live->_stSaveFailed=!ok;
@@ -148,11 +160,13 @@ static NSDictionary *STPrefsLoadSnapshot(void);
 @interface STPrefsApp : NSObject
 @property (nonatomic, copy) NSString *identifier;
 @property (nonatomic, copy) NSString *name;
+@property (nonatomic, copy) NSString *bundlePath;
 @end
 
 @implementation STPrefsApp
 - (BOOL)isEqual:(id)object {
-    return [object isKindOfClass:STPrefsApp.class]&&[self.identifier isEqual:[object identifier]]&&[self.name isEqual:[object name]];
+    return [object isKindOfClass:STPrefsApp.class]&&[self.identifier isEqual:[object identifier]]&&[self.name isEqual:[object name]]&&
+        (self.bundlePath==[object bundlePath]||[self.bundlePath isEqual:[object bundlePath]]);
 }
 - (NSUInteger)hash {return self.identifier.hash^self.name.hash;}
 @end
@@ -170,6 +184,9 @@ static NSArray<STPrefsApp *> *STPrefsScanInstalledApps(void) {
         id name=[proxy respondsToSelector:nameSel]?((id(*)(id,SEL))objc_msgSend)(proxy,nameSel):nil;
         if(![identifier isKindOfClass:NSString.class]||![identifier length])continue;
         STPrefsApp *app=[STPrefsApp new];app.identifier=identifier;
+        SEL urlSel=NSSelectorFromString(@"bundleURL");
+        id url=[proxy respondsToSelector:urlSel]?((id(*)(id,SEL))objc_msgSend)(proxy,urlSel):nil;
+        if([url isKindOfClass:NSURL.class]&&[url isFileURL])app.bundlePath=[url path];
         app.name=[name isKindOfClass:NSString.class]&&[name length]?name:identifier;byIdentifier[identifier]=app;
     }
     if(byIdentifier.count)return [byIdentifier.allValues sortedArrayUsingComparator:^NSComparisonResult(STPrefsApp *x,STPrefsApp *y){return [x.name localizedCaseInsensitiveCompare:y.name];}];
@@ -210,6 +227,7 @@ static NSArray<STPrefsApp *> *STPrefsScanInstalledApps(void) {
         STPrefsApp *app = [STPrefsApp new];
         app.identifier = identifier;
         app.name = name;
+        app.bundlePath = path;
         byIdentifier[identifier] = app;
     }
 
@@ -233,6 +251,57 @@ static NSArray<STPrefsApp *> *STPrefsInstalledApps(void) {
     cached = STPrefsScanInstalledApps();
     cachedAt = now;
     return cached;
+}
+
+#pragma mark - keyboard bundle inventory (shared serial I/O queue only)
+
+static BOOL STPrefsBundleEntry(NSString *path,BOOL directory) {
+    struct stat entry;
+    if(!path.length||lstat(path.fileSystemRepresentation,&entry))return NO;
+    return directory?S_ISDIR(entry.st_mode):S_ISREG(entry.st_mode);
+}
+static NSDictionary *STPrefsBundleInfo(NSString *directory) {
+    NSString *path=[directory stringByAppendingPathComponent:@"Info.plist"];
+    if(!STPrefsBundleEntry(path,NO))return nil;
+    return [NSDictionary dictionaryWithContentsOfFile:path];
+}
+static NSArray<NSDictionary *> *STPrefsKeyboardBundles(void) {
+    NSMutableArray *rows=[NSMutableArray array];NSMutableSet *seen=[NSMutableSet set];
+    // Reuse exactly the existing app inventory; never enumerate extension processes.
+    for(STPrefsApp *app in STPrefsInstalledApps()) {
+        NSString *parent=app.bundlePath;
+        if(!STKIdentifierValid(app.identifier)||![parent hasSuffix:@".app"]||!STPrefsBundleEntry(parent,YES))continue;
+        NSDictionary *parentInfo=STPrefsBundleInfo(parent);
+        if(![parentInfo[@"CFBundleIdentifier"] isEqual:app.identifier])continue;
+        NSString *plugins=[parent stringByAppendingPathComponent:@"PlugIns"];
+        if(!STPrefsBundleEntry(plugins,YES))continue;
+        for(NSString *entry in [NSFileManager.defaultManager contentsOfDirectoryAtPath:plugins error:NULL]) {
+            if(![entry hasSuffix:@".appex"])continue;
+            NSString *extension=[plugins stringByAppendingPathComponent:entry];
+            if(!STPrefsBundleEntry(extension,YES))continue;
+            NSDictionary *info=STPrefsBundleInfo(extension);id point=info[@"NSExtension"];
+            if(![point isKindOfClass:NSDictionary.class]||![point[@"NSExtensionPointIdentifier"] isEqual:@"com.apple.keyboard-service"])continue;
+            NSString *exe=info[@"CFBundleExecutable"];
+            if(!STKText(exe,255,YES))continue;
+            NSString *path=[extension stringByAppendingPathComponent:exe];
+            NSDictionary *parts=STKPathParts(path),*identity=STKIdentity(path,parentInfo,info);
+            if(!identity||![parts[@"parentDirectory"] isEqual:parent]||![parts[@"extensionDirectory"] isEqual:extension]||
+               !STPrefsBundleEntry(path,NO)||!STPrefsBundleEntry([parent stringByAppendingPathComponent:identity[@"parentExecutable"]],NO))continue;
+            NSDictionary *pair=@{@"parent":identity[@"parentIdentifier"],@"extension":identity[@"extensionIdentifier"]};
+            if(!STKSettingsValid(@{@"keyboard_targets":@[pair]})||[seen containsObject:pair])continue;
+            [seen addObject:pair];
+            NSString *name=info[@"CFBundleDisplayName"];
+            if(![name isKindOfClass:NSString.class]||!name.length)name=info[@"CFBundleName"];
+            if(![name isKindOfClass:NSString.class]||!name.length)name=pair[@"extension"];
+            [rows addObject:@{@"target":pair,@"name":name,@"parentName":app.name,@"identity":identity}];
+        }
+    }
+    return [rows sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){
+        NSComparisonResult order=[a[@"parentName"] localizedCaseInsensitiveCompare:b[@"parentName"]];
+        if(order==NSOrderedSame)order=[a[@"name"] localizedCaseInsensitiveCompare:b[@"name"]];
+        if(order==NSOrderedSame)order=[a[@"target"][@"parent"] compare:b[@"target"][@"parent"]];
+        return order==NSOrderedSame?[a[@"target"][@"extension"] compare:b[@"target"][@"extension"]]:order;
+    }];
 }
 
 #pragma mark - the picker
@@ -296,6 +365,98 @@ static NSArray<STPrefsApp *> *STPrefsInstalledApps(void) {
     }];
 }
 
+@end
+
+#pragma mark - independent keyboard protection
+
+@interface STKeyboardListController : STPrefsBaseController
+@end
+@implementation STKeyboardListController
+- (NSDictionary *)loadSnapshot {
+    NSMutableDictionary *snapshot=[[super loadSnapshot] mutableCopy];
+    snapshot[@"keyboardBundles"]=STPrefsKeyboardBundles();
+    return [snapshot copy];
+}
+- (PSSpecifier *)keyboardRow:(NSString *)name target:(NSDictionary *)pair available:(BOOL)available {
+    PSSpecifier *row=[PSSpecifier preferenceSpecifierNamed:name target:self
+        set:@selector(setKeyboardSelected:specifier:) get:@selector(keyboardSelected:) detail:nil cell:PSSwitchCell edit:nil];
+    [row setProperty:pair forKey:@"keyboardTarget"];
+    BOOL selected=STKSelected(_stSnapshot[@"settings"],pair[@"parent"],pair[@"extension"]);
+    [row setProperty:@(selected||(available&&[STKTargets(_stSnapshot[@"settings"]) count]<128)) forKey:@"stOriginalEnabled"];
+    return row;
+}
+- (NSArray *)specifiers {
+    if(!_specifiers) {
+        NSMutableArray *list=[NSMutableArray array];NSDictionary *settings=_stSnapshot[@"settings"];
+        NSArray *bundles=_stSnapshot[@"keyboardBundles"]?:@[],*targets=STKTargets(settings)?:@[];
+        PSSpecifier *intro=[PSSpecifier groupSpecifierWithName:@"独立键盘保护"];
+        [intro setProperty:@"默认关闭，仍受后台总开关控制，独立选择、不借用主App保护名单。只匹配所选第三方键盘的父App与扩展完整标识，不读取输入内容。关闭或取消选择仅请求撤销；不表示已全部恢复。" forKey:@"footerText"];
+        [list addObject:intro];
+        [list addObject:[PSSpecifier preferenceSpecifierNamed:@"启用键盘保护（独立）" target:self
+            set:@selector(setKeyboardEnabled:specifier:) get:@selector(keyboardEnabled:) detail:nil cell:PSSwitchCell edit:nil]];
+        PSSpecifier *summary=[PSSpecifier groupSpecifierWithName:[NSString stringWithFormat:@"第三方键盘（%lu 个可选）",(unsigned long)bundles.count]];
+        [summary setProperty:!_stSnapshot?@"正在后台读取键盘扩展…":[NSString stringWithFormat:
+            @"已保存 %lu 个选择（最多 128 个）；保存不等于已生效。%@",(unsigned long)targets.count,
+            bundles.count?@"仅列出父App的 PlugIns 内、身份校验通过的键盘扩展。":@"本次未识别到符合条件的键盘，请返回后重试；原选择不自动清空。"] forKey:@"footerText"];
+        [list addObject:summary];NSMutableSet *available=[NSMutableSet set];
+        for(NSDictionary *bundle in bundles) {
+            NSDictionary *pair=bundle[@"target"];[available addObject:pair];
+            PSSpecifier *group=[PSSpecifier groupSpecifierWithName:bundle[@"parentName"]];
+            [group setProperty:[NSString stringWithFormat:@"父App：%@\n键盘扩展：%@",pair[@"parent"],pair[@"extension"]] forKey:@"footerText"];
+            [list addObject:group];[list addObject:[self keyboardRow:bundle[@"name"] target:pair available:YES]];
+        }
+        for(NSDictionary *pair in targets) {
+            if([available containsObject:pair])continue;
+            PSSpecifier *group=[PSSpecifier groupSpecifierWithName:@"未识别的已保存选择"];
+            [group setProperty:[NSString stringWithFormat:@"父App：%@\n扩展：%@\n当前未通过键盘枚举，只允许取消，不把它作为可新增的键盘。",pair[@"parent"],pair[@"extension"]] forKey:@"footerText"];
+            [list addObject:group];[list addObject:[self keyboardRow:@"保留此已保存选择" target:pair available:NO]];
+        }
+        PSSpecifier *recovery=[PSSpecifier groupSpecifierWithName:@"撤销与剩余记录"];
+        [recovery setProperty:_stSnapshot[@"recoveryText"]?:@"正在读取；剩余数未知。" forKey:@"footerText"];
+        [list addObject:recovery];_specifiers=list;
+    }
+    [self prepareRows:_specifiers];return _specifiers;
+}
+- (id)keyboardEnabled:(PSSpecifier *)specifier {
+    (void)specifier;return @(STKEnabled(_stSnapshot[@"settings"]));
+}
+- (void)setKeyboardEnabled:(id)value specifier:(PSSpecifier *)specifier {
+    (void)specifier;NSNumber *enabled=[value boolValue]?@YES:@NO;
+    [self saveLeaf:ST_SETTINGS_LEAF transform:^id(id old){
+        if(!STKSettingsValid(old?:@{}))return nil;
+        NSMutableDictionary *settings=old?[old mutableCopy]:[NSMutableDictionary dictionary];
+        settings[@"keyboard_protection_enabled"]=enabled;
+        return STKSettingsValid(settings)?settings:nil;
+    }];
+}
+- (id)keyboardSelected:(PSSpecifier *)specifier {
+    NSDictionary *pair=[specifier propertyForKey:@"keyboardTarget"];
+    return @(STKSelected(_stSnapshot[@"settings"],pair[@"parent"],pair[@"extension"]));
+}
+- (void)setKeyboardSelected:(id)value specifier:(PSSpecifier *)specifier {
+    NSDictionary *pair=[specifier propertyForKey:@"keyboardTarget"];
+    if(!pair||!STKSettingsValid(@{@"keyboard_targets":@[pair]}))return;
+    BOOL enabled=[value boolValue],available=NO;
+    for(NSDictionary *bundle in _stSnapshot[@"keyboardBundles"])
+        if([bundle[@"target"] isEqual:pair]){available=YES;break;}
+    if(enabled&&!available){[self reloadSpecifier:specifier];return;}
+    [self saveLeaf:ST_SETTINGS_LEAF transform:^id(id old){
+        if(!STKSettingsValid(old?:@{}))return nil;
+        NSMutableDictionary *settings=old?[old mutableCopy]:[NSMutableDictionary dictionary];
+        NSMutableArray *targets=[STKTargets(settings) mutableCopy];
+        if(enabled) {
+            if(!STKSelected(settings,pair[@"parent"],pair[@"extension"])) {
+                if(targets.count>=128)return nil;
+                [targets addObject:pair];
+            }
+        } else [targets removeObject:pair];
+        settings[@"keyboard_targets"]=[targets sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){
+            NSComparisonResult order=[a[@"parent"] compare:b[@"parent"]];
+            return order==NSOrderedSame?[a[@"extension"] compare:b[@"extension"]]:order;
+        }];
+        return STKSettingsValid(settings)?settings:nil;
+    }];
+}
 @end
 
 #pragma mark - the capacity picker
@@ -474,7 +635,20 @@ static STPrefsSwapState STPrefsSwapStateNow(void) {
 
 #pragma mark - the root pane
 
-@interface STPrefsRootListController : STPrefsBaseController
+@interface STPrefsRootListController : STPrefsBaseController {
+    int _stDiagnosticsToken;
+    BOOL _stDiagnosticsWatching, _stDiagnosticsReading, _stDiagnosticsReadAgain;
+    BOOL _stDiagnosticsSaving, _stDiagnosticsSaveFailed, _stDiagnosticsActionPending;
+    NSDictionary *_stDiagnosticsSnapshot;
+}
+- (void)refreshDiagnostics;
+- (void)showDiagnosticsSaveErrorIfNeeded;
+- (BOOL)showDiagnosticsMessage:(NSString *)title message:(NSString *)message;
+- (void)readDiagnosticsForCopy:(BOOL)copyRequested;
+- (id)detailedDiagnostics:(PSSpecifier *)specifier;
+- (void)setDetailedDiagnostics:(id)value specifier:(PSSpecifier *)specifier;
+- (void)viewDiagnostics;
+- (void)copyDiagnostics;
 - (id)freezerSelectionText:(PSSpecifier *)specifier;
 - (id)coreTuningSelected:(PSSpecifier *)specifier;
 - (void)setCoreTuningSelected:(id)value specifier:(PSSpecifier *)specifier;
@@ -492,6 +666,9 @@ static NSDictionary *STPrefsStatusNow(NSDictionary *settings,NSArray *protected)
     if((journalError&&journalError.code!=ENOENT)||(journal&&![journal isKindOfClass:NSDictionary.class])||
        ![status[@"capacityPolicy"] isEqual:@"increase-only-19F77-v1"]||
        ![status[@"capacityRecord"] isEqual:journal[@"capacity"]?:@{}])return nil;
+    id recovery=status[@"recovery"];
+    if(recovery&&(![recovery isKindOfClass:NSDictionary.class]||
+       (recovery[@"journalSnapshot"]&&![recovery[@"journalSnapshot"] isEqual:journal?:@{}])))return nil;
     if([journal isKindOfClass:NSDictionary.class]&&[journal[@"quiesced"] boolValue]&&
        !([status[@"lifecycle"] isKindOfClass:NSDictionary.class]&&[status[@"lifecycle"][@"operation"] isEqual:@"restore-only"]&&
          [status[@"lifecycle"][@"journalSnapshot"] isEqual:journal]))return nil;
@@ -533,7 +710,43 @@ static NSString *STPrefsFeatureText(NSDictionary *status,NSString *key) {
     NSMutableArray *parts=[NSMutableArray array];
     if([reason isKindOfClass:NSString.class]&&[reason length])[parts addObject:reason];
     if([details isKindOfClass:NSString.class]&&[details length])[parts addObject:details];
+    id observed=feature[@"observedAt"];double checked=[observed isKindOfClass:NSNumber.class]?[observed doubleValue]:NAN;
+    id taken=status[@"takenAt"];double receipt=[taken isKindOfClass:NSNumber.class]?[taken doubleValue]:NAN;
+    double boot=[status[@"boot"][@"seconds"] doubleValue];
+    if(STPathsStrictBoolean(observed)||!isfinite(checked)||!isfinite(receipt)||checked<boot||checked>receipt+5)
+        [parts addObject:@"本项检查时间未记录；不能用总回执时间代替"];
+    else [parts addObject:[NSString stringWithFormat:@"本项最近记录检查 %@（不代表实时在线）",[NSDate dateWithTimeIntervalSince1970:checked]]];
     return parts.count?[NSString stringWithFormat:@"%@ · %@",name,[parts componentsJoinedByString:@"；"]]:name;
+}
+static NSString *STPrefsRecoveryText(NSDictionary *status) {
+    id recovery=status[@"recovery"];
+    if(![recovery isKindOfClass:NSDictionary.class])return @"尚无可信恢复回执；剩余事项未知，关闭不等于全部恢复。";
+    id journal=recovery[@"journalSnapshot"];
+    if(![journal isKindOfClass:NSDictionary.class])
+        return @"尚无当前执行记录的可信读回；剩余事项未知，关闭不等于全部恢复。";
+    for(NSString *key in @[@"remainingKnobs",@"remainingMainProtection",@"remainingKeyboardProtection"]) {
+        id number=recovery[key];
+        if(![number isKindOfClass:NSNumber.class]||STPathsStrictBoolean(number)||!strchr("cCsSiIlLqQ",[number objCType][0])||[number longLongValue]<0)
+            return @"恢复计数无效；剩余事项未知，不能称已恢复。";
+    }
+    if(!STPathsStrictBoolean(recovery[@"remainingCapacity"]))return @"容量恢复记录未知，不能称已恢复。";
+    if(journal.count) {
+        if(![journal[@"knobs"] isKindOfClass:NSDictionary.class]||![journal[@"protectionRecords"] isKindOfClass:NSArray.class])return @"恢复记录结构无效；剩余事项未知。";
+        NSUInteger main=0,keyboard=0;
+        for(id record in journal[@"protectionRecords"]) {
+            if(![record isKindOfClass:NSDictionary.class])return @"保护记录无效；剩余事项未知。";
+            if([record[@"origin"] isEqual:@"stband-v1"])main++;
+            else if([record[@"origin"] isEqual:@"stkeyboard-v1"])keyboard++;
+            else return @"存在未知保护记录；不能称已恢复。";
+        }
+        if([recovery[@"remainingKnobs"] unsignedIntegerValue]!=[journal[@"knobs"] count]||
+           [recovery[@"remainingMainProtection"] unsignedIntegerValue]!=main||[recovery[@"remainingKeyboardProtection"] unsignedIntegerValue]!=keyboard||
+           [recovery[@"remainingCapacity"] boolValue]!=(journal[@"capacity"]!=nil))return @"恢复计数与执行记录不符；剩余事项未知。";
+    } else if([recovery[@"remainingKnobs"] unsignedIntegerValue]||[recovery[@"remainingMainProtection"] unsignedIntegerValue]||
+              [recovery[@"remainingKeyboardProtection"] unsignedIntegerValue]||[recovery[@"remainingCapacity"] boolValue])return @"空记录与恢复计数不符；剩余事项未知。";
+    return [NSString stringWithFormat:@"仍有参数 %@ 项、主App %@ 项、键盘 %@ 项、容量 %@ 项记录。记录不等于仍在生效；未知不重放。容量即时缩回尚未实现，关闭不等于全部恢复。",
+        recovery[@"remainingKnobs"],recovery[@"remainingMainProtection"],recovery[@"remainingKeyboardProtection"],
+        [recovery[@"remainingCapacity"] boolValue]?@1:@0];
 }
 // This entire snapshot (including filesystem observations) is built off-main.
 static NSDictionary *STPrefsLoadSnapshot(void) {
@@ -564,10 +777,90 @@ static NSDictionary *STPrefsLoadSnapshot(void) {
         @"daemonText":receipt,@"applyStatusText":overall,
         @"freezerText":STPrefsFeatureText(status,@"freezer"),@"capacityResultText":STPrefsFeatureText(status,@"capacity"),
         @"freezerDetails":[status[@"features"][@"freezer"][@"details"] isKindOfClass:NSDictionary.class]?status[@"features"][@"freezer"][@"details"]:@{},
-        @"protectionText":STPrefsFeatureText(status,@"protection")};
+        @"protectionText":STPrefsFeatureText(status,@"protection"),
+        @"customTargetsText":STPrefsFeatureText(status,@"customTargets"),@"recoveryText":STPrefsRecoveryText(status)};
+}
+
+// Only the shared snapshot queue calls this; no ordinary settings/runtime scan.
+static NSDictionary *STPrefsDiagnosticsSnapshot(void) {
+    id summary=STDiagnosticsReadSummary();
+    if(![summary isKindOfClass:NSDictionary.class]||[summary count]!=3)return nil;
+    id text=summary[@"text"],detailed=summary[@"detailed"],valid=summary[@"controlValid"];
+    if(![text isKindOfClass:NSString.class]||![text length]||[text length]>20*1024||
+       [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>20*1024||
+       !STPathsStrictBoolean(detailed)||!STPathsStrictBoolean(valid))return nil;
+    return @{@"text":[text copy],@"detailed":detailed,@"controlValid":valid};
 }
 
 @implementation STPrefsRootListController
+
+- (void)viewWillAppear:(BOOL)animated {
+    _stDiagnosticsSnapshot=nil;
+    [super viewWillAppear:animated];
+    if(!_stDiagnosticsWatching) {
+        NSUInteger generation=_stGeneration;__weak STPrefsRootListController *weakSelf=self;
+        _stDiagnosticsWatching=notify_register_dispatch(STPathsDiagnosticsChangedNotification.UTF8String,
+            &_stDiagnosticsToken,dispatch_get_main_queue(),^(int token){
+                (void)token;STPrefsRootListController *live=weakSelf;
+                if(!live||!live->_stVisible||generation!=live->_stGeneration)return;
+                [live refreshDiagnostics];
+            })==NOTIFY_STATUS_OK;
+    }
+    [self refreshDiagnostics];
+}
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];[self showDiagnosticsSaveErrorIfNeeded];
+}
+- (void)viewWillDisappear:(BOOL)animated {
+    _stDiagnosticsReadAgain=NO;_stDiagnosticsSaveFailed=NO;
+    if(_stDiagnosticsWatching){notify_cancel(_stDiagnosticsToken);_stDiagnosticsWatching=NO;}
+    [super viewWillDisappear:animated];
+}
+- (void)dealloc {if(_stDiagnosticsWatching)notify_cancel(_stDiagnosticsToken);}
+
+- (void)prepareRows:(NSArray *)rows {
+    [super prepareRows:rows];
+    for(PSSpecifier *row in rows) {
+        NSString *role=[row propertyForKey:@"stDiagnosticsRole"];
+        if([role isEqual:@"group"]) {
+            NSString *state=_stDiagnosticsSaveFailed?@"详细记录没有确认保存；未请求调优，请重试。":
+                _stDiagnosticsSaving?@"正在保存并读回独立开关；尚未确认。":
+                !_stDiagnosticsSnapshot?@"摘要尚未读到；详细开关暂不可用。":
+                ![_stDiagnosticsSnapshot[@"controlValid"] boolValue]?@"诊断控制无效；开关暂不可用，不代表已关闭。":
+                [_stDiagnosticsSnapshot[@"detailed"] boolValue]?@"详细记录已读回：开启。":@"详细记录已读回：关闭（默认）。";
+            [row setProperty:[state stringByAppendingString:@" 仅查看或复制本地脱敏摘要，不执行旧报告扫描、不自动上传。独立开关不会更改后台总开关或触发调优。"] forKey:@"footerText"];
+        } else if([@[@"detailed",@"view",@"copy"] containsObject:role?:@""]) {
+            BOOL enabled=_stVisible&&!_stDiagnosticsSaving&&!_stDiagnosticsActionPending;
+            if([role isEqual:@"detailed"])enabled=enabled&&[_stDiagnosticsSnapshot[@"controlValid"] boolValue];
+            [row setProperty:@(enabled) forKey:@"enabled"];
+        }
+    }
+}
+
+- (void)refreshDiagnostics {
+    if(!_stVisible)return;
+    if(_stDiagnosticsReading){_stDiagnosticsReadAgain=YES;return;}
+    _stDiagnosticsReading=YES;
+    NSUInteger generation=_stGeneration;__weak STPrefsRootListController *weakSelf=self;
+    dispatch_async(STPrefsIOQueue(),^{
+        NSDictionary *summary=STPrefsDiagnosticsSnapshot();
+        dispatch_async(dispatch_get_main_queue(),^{
+            STPrefsRootListController *live=weakSelf;if(!live)return;
+            live->_stDiagnosticsReading=NO;
+            if(!live->_stVisible||generation!=live->_stGeneration){
+                live->_stDiagnosticsReadAgain=NO;
+                if(live->_stVisible)[live refreshDiagnostics];return;
+            }
+            BOOL changed=![summary isEqual:live->_stDiagnosticsSnapshot];
+            live->_stDiagnosticsSnapshot=summary;
+            if(changed)[live reloadSpecifiers];
+            [live showDiagnosticsSaveErrorIfNeeded];
+            if(live->_stDiagnosticsReadAgain){live->_stDiagnosticsReadAgain=NO;[live refreshDiagnostics];}
+            // Intentionally no panel_received/unavailable event on automatic reads:
+            // writing one here could notify this observer again indefinitely.
+        });
+    });
+}
 
 - (NSArray *)specifiers {
     if (_specifiers == nil) {
@@ -575,6 +868,94 @@ static NSDictionary *STPrefsLoadSnapshot(void) {
     }
     [self prepareRows:_specifiers];
     return _specifiers;
+}
+
+// All diagnostic actions below are entered on main; only their I/O blocks touch files.
+- (id)detailedDiagnostics:(PSSpecifier *)specifier {
+    // Missing/invalid control is unknown, not a confirmed default-off value.
+    (void)specifier;
+    return [_stDiagnosticsSnapshot[@"controlValid"] boolValue]?_stDiagnosticsSnapshot[@"detailed"]:nil;
+}
+- (void)setDetailedDiagnostics:(id)value specifier:(PSSpecifier *)specifier {
+    (void)specifier;
+    if(!_stVisible||_stDiagnosticsSaving||_stDiagnosticsActionPending){[self reloadSpecifiers];return;}
+    if(!STPathsStrictBoolean(value)||![_stDiagnosticsSnapshot[@"controlValid"] boolValue]) {
+        _stDiagnosticsSaveFailed=YES;[self reloadSpecifiers];[self showDiagnosticsSaveErrorIfNeeded];return;
+    }
+    BOOL enabled=[value boolValue];
+    _stDiagnosticsSaving=YES;_stDiagnosticsSaveFailed=NO;[self reloadSpecifiers];
+    NSUInteger generation=_stGeneration;__weak STPrefsRootListController *weakSelf=self;
+    dispatch_async(STPrefsIOQueue(),^{
+        NSError *error=nil;
+        BOOL saved=STDiagnosticsSetDetailed(enabled,&error);
+        NSDictionary *summary=STPrefsDiagnosticsSnapshot();
+        BOOL confirmed=saved&&[summary[@"controlValid"] boolValue]&&[summary[@"detailed"] boolValue]==enabled;
+        dispatch_async(dispatch_get_main_queue(),^{
+            STPrefsRootListController *live=weakSelf;if(!live)return;
+            live->_stDiagnosticsSaving=NO;
+            if(!live->_stVisible||generation!=live->_stGeneration){
+                live->_stDiagnosticsSnapshot=nil;
+                if(live->_stVisible)[live refreshDiagnostics];return;
+            }
+            // A departed generation cannot defer an old error into a later visit.
+            live->_stDiagnosticsSaveFailed=!confirmed;
+            // Never display the requested value optimistically, even on failure.
+            live->_stDiagnosticsSnapshot=summary;[live reloadSpecifiers];
+            [live showDiagnosticsSaveErrorIfNeeded];
+        });
+    });
+}
+- (BOOL)showDiagnosticsMessage:(NSString *)title message:(NSString *)message {
+    if(!_stVisible||self.presentedViewController)return NO;
+    // Plain text only; no HTML/WebView, attachments or private alert view injection.
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    NSUInteger generation=_stGeneration;__weak STPrefsRootListController *weakSelf=self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){
+        (void)action;
+        dispatch_async(dispatch_get_main_queue(),^{
+            STPrefsRootListController *live=weakSelf;
+            if(!live||!live->_stVisible||generation!=live->_stGeneration)return;
+            [live showDiagnosticsSaveErrorIfNeeded];
+        });
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];return YES;
+}
+- (void)showDiagnosticsSaveErrorIfNeeded {
+    if(!_stDiagnosticsSaveFailed||_stDiagnosticsSaving)return;
+    if([self showDiagnosticsMessage:@"详细记录未确认保存" message:@"独立诊断控制未通过安全保存或读回；开关以实际读回为准，未请求调优。请稍后重试。"])
+        _stDiagnosticsSaveFailed=NO;
+}
+- (void)viewDiagnostics {[self readDiagnosticsForCopy:NO];}
+- (void)copyDiagnostics {[self readDiagnosticsForCopy:YES];}
+- (void)readDiagnosticsForCopy:(BOOL)copyRequested {
+    if(!_stVisible||_stDiagnosticsSaving||_stDiagnosticsActionPending||self.presentedViewController)return;
+    _stDiagnosticsActionPending=YES;[self reloadSpecifiers];
+    NSUInteger generation=_stGeneration;__weak STPrefsRootListController *weakSelf=self;
+    dispatch_async(STPrefsIOQueue(),^{
+        NSDictionary *summary=STPrefsDiagnosticsSnapshot();
+        dispatch_async(dispatch_get_main_queue(),^{
+            STPrefsRootListController *live=weakSelf;if(!live)return;
+            live->_stDiagnosticsActionPending=NO;
+            if(!live->_stVisible||generation!=live->_stGeneration){
+                if(live->_stVisible)[live reloadSpecifiers];return;
+            }
+            live->_stDiagnosticsSnapshot=summary;[live reloadSpecifiers];
+            if(live.presentedViewController)return;
+            if(!summary) {
+                if([live showDiagnosticsMessage:@"诊断暂不可用" message:@"未读到符合约定的脱敏摘要；没有执行旧报告扫描或改动设置。请稍后重试。"])
+                    dispatch_async(STPrefsIOQueue(),^{STDiagnosticsUIEvent(@"panel_unavailable",EIO);});
+                return;
+            }
+            BOOL shown=NO;
+            if(copyRequested) {
+                // The only clipboard write; only copyDiagnostics requests YES.
+                [UIPasteboard generalPasteboard].string=summary[@"text"];
+                shown=[live showDiagnosticsMessage:@"已复制诊断摘要" message:@"已复制当前本地脱敏摘要，没有自动上传。"];
+            } else shown=[live showDiagnosticsMessage:@"本地诊断摘要" message:summary[@"text"]];
+            // Explicit click + live presentation only; automatic refresh never logs.
+            if(shown)dispatch_async(STPrefsIOQueue(),^{STDiagnosticsUIEvent(@"panel_received",0);});
+        });
+    });
 }
 
 // Getters use the main-thread immutable snapshot; no disk/scan/migration here.
@@ -615,7 +996,13 @@ static NSDictionary *STPrefsLoadSnapshot(void) {
 - (id)applyStatusText:(PSSpecifier *)specifier {(void)specifier;return _stSaving?@"正在保存 · 尚未确认生效":(_stSnapshot[@"applyStatusText"]?:@"未收到当前配置回执");}
 - (id)freezerText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"freezerText"]?:@"未收到当前功能回执";}
 - (id)capacityResultText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"capacityResultText"]?:@"未收到当前功能回执";}
-- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.21 · 常量与路径兼容候选 · 真机未验收";}
+- (id)customTargetsText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"customTargetsText"]?:@"未收到当前功能回执";}
+- (id)recoveryText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"recoveryText"]?:@"剩余恢复事项未知";}
+- (id)keyboardSummaryText:(PSSpecifier *)specifier {
+    (void)specifier;NSDictionary *settings=_stSnapshot[@"settings"];
+    return !_stSnapshot?@"正在后台读取…":[NSString stringWithFormat:@"%@ · %lu 个独立选择；实际结果见保护回执",STKEnabled(settings)?@"已选择启用":@"未启用（默认关闭）",(unsigned long)STKTargets(settings).count];
+}
+- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.23 · 键盘保护与诊断候选 · 真机未验收";}
 - (id)swapFilesText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"swapFilesText"]?:@"正在后台读取…";}
 
 @end

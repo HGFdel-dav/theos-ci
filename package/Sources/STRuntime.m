@@ -7,6 +7,8 @@
 #import "STBand.h"
 #import "STSmoothCore.h"
 #import "STCapacity.h"
+#import "STKeyboard.h"
+#import "STDiagnostics.h"
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/stat.h>
@@ -50,6 +52,42 @@ static BOOL STRunStore(NSString *leaf,NSDictionary *value) {
 static NSDictionary *STRunFeature(NSString *state,NSString *reason) {
     return @{ @"state":state,@"reason":reason };
 }
+// Observation timestamps describe a recorded check, not the latest daemon tick.
+// Reused freezer/capacity dictionaries keep their original timestamp verbatim.
+static NSDictionary *STRunObserved(NSDictionary *feature) {
+    NSMutableDictionary *row=[feature mutableCopy];
+    row[@"observedAt"]=@(NSDate.date.timeIntervalSince1970);
+    return [row copy];
+}
+static NSDictionary *STRunComparableStatus(NSDictionary *status) {
+    if(![status isKindOfClass:NSDictionary.class])return @{};
+    NSMutableDictionary *out=[status mutableCopy];[out removeObjectForKey:@"takenAt"];
+    id original=out[@"features"];
+    if([original isKindOfClass:NSDictionary.class]) {
+        NSMutableDictionary *features=[original mutableCopy];
+        for(NSString *key in @[@"freezer",@"capacity",@"protection",@"customTargets"]) {
+            if(![features[key] isKindOfClass:NSDictionary.class])continue;
+            NSMutableDictionary *feature=[features[key] mutableCopy];
+            [feature removeObjectForKey:@"observedAt"];features[key]=feature;
+        }
+        out[@"features"]=features;
+    }
+    return [out copy];
+}
+static NSDictionary *STRunRecovery(NSDictionary *journal,BOOL dry) {
+    NSError *error=nil;id stored=dry?journal:STPathsReadObject(ST_BACKUP_LEAF,&error);
+    BOOL empty=![journal[@"knobs"] count]&&![journal[@"protectionRecords"] count]&&!journal[@"capacity"];
+    BOOL bound=[stored isEqual:journal]||(!stored&&error.code==ENOENT&&empty&&!journal[@"priorSnapshot"]);
+    if((error&&error.code!=ENOENT)||!bound)
+        return @{ @"reason":@"执行记录尚未与磁盘读回一致；剩余事项未知，不能称已恢复" };
+    NSUInteger main=0,keyboard=0;
+    for(NSDictionary *record in journal[@"protectionRecords"])
+        if([record[@"origin"] isEqual:@"stband-v1"])main++;else keyboard++;
+    return @{ @"journalSnapshot":stored?:@{},@"remainingKnobs":@([journal[@"knobs"] count]),
+        @"remainingMainProtection":@(main),@"remainingKeyboardProtection":@(keyboard),
+        @"remainingCapacity":@(journal[@"capacity"]!=nil),
+        @"reason":@"本工具仍保留的执行记录，不等于当前都在生效；未知项不会重复提交。容量即时缩回仍未实现" };
+}
 static NSDictionary *STRunKnobCounts(NSDictionary *rows) {
     NSMutableDictionary *counts=[NSMutableDictionary dictionary];
     for(NSDictionary *row in rows.allValues) {
@@ -74,6 +112,10 @@ NSDictionary *STRuntimeStatus(void) {
        ![value isKindOfClass:NSDictionary.class]||![value[@"capacityPolicy"] isEqual:@"increase-only-19F77-v1"]||
        ![value[@"capacityRecord"] isEqual:journal[@"capacity"]?:@{}])
         return @{ @"state":@"not_applied",@"reason":@"容量执行记录或策略已变化，不能沿用旧回执" };
+    id recovery=value[@"recovery"];
+    if(recovery&&(![recovery isKindOfClass:NSDictionary.class]||
+       (recovery[@"journalSnapshot"]&&![recovery[@"journalSnapshot"] isEqual:journal?:@{}])))
+        return @{ @"state":@"not_applied",@"reason":@"恢复记录已变化，不能沿用旧的剩余项或成功状态" };
     if([journal isKindOfClass:NSDictionary.class]&&[journal[@"quiesced"] boolValue]&&
        !([value isKindOfClass:NSDictionary.class]&&[value[@"lifecycle"] isKindOfClass:NSDictionary.class]&&
          [value[@"lifecycle"][@"operation"] isEqual:@"restore-only"]&&[value[@"lifecycle"][@"journalSnapshot"] isEqual:journal]))
@@ -250,19 +292,28 @@ static NSMutableDictionary *STRunTargets(NSDictionary *settings,NSMutableDiction
 // Persist-before-submit is shared with the daemon's same-boot journal.
 extern NSDictionary *STBandReconcile(NSArray<NSString *> *,NSArray<NSDictionary *> *,BOOL,BOOL,BOOL (^)(NSArray *));
 static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
+    NSMutableDictionary *diagnostic=STDiagnosticsBegin(restoreOnly?@"restore":protectionOnly?@"protection_tick":@"apply",!dry,protectionOnly);
+    int diagnosticResult=(^int {
+    STDiagnosticsStep(diagnostic,@"identity");
     if(!STPolicyTargetSupported(NULL)||(!dry&&geteuid()!=0))return EX_NOPERM;
     NSDictionary *device=STRunDevice(),*boot=STRunBoot();
+    STDiagnosticsStep(diagnostic,@"boot");
     if(!boot)return EX_UNAVAILABLE;
+    STDiagnosticsStep(diagnostic,@"mutation_lock");
     NSError *error=nil;int lease=dry?-1:STPathsMutationLock(&error);
     if(!dry&&lease<0)return EX_TEMPFAIL;
     BOOL scope=NO;int exitCode=EX_SOFTWARE;
     @try {
+        STDiagnosticsStep(diagnostic,@"settings_read");
         id savedSettings=STPathsReadObject(ST_SETTINGS_LEAF,&error);
         if((!savedSettings&&error.code!=ENOENT)||(savedSettings&&![savedSettings isKindOfClass:NSDictionary.class]))return EX_DATAERR;
         NSDictionary *settings=savedSettings?:@{};
+        if(!STKSettingsValid(settings))return EX_DATAERR;
+        BOOL keyboardSelected=STKEnabled(settings)&&STKTargets(settings).count>0;
         BOOL configuredEnabled=STPathsStrictBoolean(settings[@"tuning_enabled"])&&[settings[@"tuning_enabled"] boolValue];
         BOOL coreTuningSelected=STPathsStrictBoolean(settings[@"core_tuning_selected"])&&[settings[@"core_tuning_selected"] boolValue];
         BOOL enabled=configuredEnabled&&!restoreOnly;
+        STDiagnosticsStep(diagnostic,@"journal_read");
         id previous=STPathsReadObject(ST_BACKUP_LEAF,&error);
         if((!previous&&error.code!=ENOENT)||(error&&error.code!=ENOENT)||(previous&&![previous isKindOfClass:NSDictionary.class]))return EX_DATAERR;
         if([previous[@"schema"] isEqual:@3])return EX_TEMPFAIL; // retain the old explicit transaction
@@ -279,7 +330,10 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         if(![journal[@"knobs"] isKindOfClass:NSDictionary.class]||![journal[@"protectionRecords"] isKindOfClass:NSArray.class]||
            !STRunValidKnobs(journal[@"knobs"]))return EX_DATAERR;
         NSMutableDictionary *records=[journal[@"knobs"] mutableCopy];
+        // Capture only a bound prior receipt before this invocation alters its journal.
+        NSDictionary *prior=STRuntimeStatus();
         NSString *reason=nil;
+        STDiagnosticsStep(diagnostic,@"policy");
         scope=restoreOnly?STPolicyBeginRuntimeRestore(dry,settings,&reason):STPolicyBeginRuntimeMutation(dry,!enabled,settings,&reason);
         if(!scope){fprintf(stderr,"runtime policy refused: %s\n",reason.UTF8String?:"unknown");return EX_NOPERM;}
         if(restoreOnly&&!dry) {
@@ -290,6 +344,7 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         // Only actual settings changes/startup run the freezer group, not each protection tick.
         NSMutableDictionary *rows=[NSMutableDictionary dictionary];BOOL failed=NO;
         NSMutableSet *customKeys=[NSMutableSet set];
+        STDiagnosticsStep(diagnostic,@"freezer");
         if(!protectionOnly) {
             NSMutableDictionary *errors=[NSMutableDictionary dictionary];
             NSDictionary *targets=enabled?STRunTargets(settings,errors,customKeys):@{};
@@ -317,6 +372,7 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         // switch. STBand gates NEW enables by the current master/list itself.
         STPolicyEndMutation();scope=restoreOnly?STPolicyBeginRuntimeRestore(dry,settings,&reason):STPolicyBeginRuntimeMutation(dry,YES,settings,&reason);
         if(!scope)return EX_NOPERM;
+        STDiagnosticsStep(diagnostic,@"protection");
         NSArray *selected=STBandProtectedIdentifiers();
         NSDictionary *protection=STBandReconcile(selected,journal[@"protectionRecords"],enabled,dry,^BOOL(NSArray *pending){
             journal[@"protectionRecords"]=pending;return dry||STRunStore(ST_BACKUP_LEAF,journal);
@@ -329,11 +385,12 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
             for(NSDictionary *row in protection[@"records"]) {
                 if([row[@"phase"] isEqual:@"active"])active=YES;else uncertain=YES;
             }
-            protectionView[@"state"]=uncertain?@"deferred":!enabled?@"disabled":active?@"applied":selected.count?@"deferred":@"unchanged";
+            protectionView[@"state"]=uncertain?@"deferred":!enabled?@"disabled":active?@"applied":(selected.count||keyboardSelected)?@"deferred":@"unchanged";
             NSMutableDictionary *skipCounts=[protection[@"discovery"][@"skipCounts"] isKindOfClass:NSDictionary.class]?[protection[@"discovery"][@"skipCounts"] mutableCopy]:[NSMutableDictionary dictionary];
             NSUInteger scanned=[protection[@"discovery"][@"scanned"] unsignedIntegerValue];
             NSUInteger candidates=[protection[@"discovery"][@"matchedMainCandidates"] unsignedIntegerValue];
             NSUInteger extensions=[skipCounts[@"extension-not-main-app"] unsignedIntegerValue];
+            NSUInteger keyboards=[protection[@"discovery"][@"matchedKeyboardCandidates"] unsignedIntegerValue];
             NSDictionary *skipLabels=@{@"invalid-pid":@"PID无效",@"self-process":@"自身进程",@"already-seen-pid":@"PID已检查",
                 @"path-unavailable":@"路径读取失败",@"not-application-main-path":@"非支持主App路径",
                 @"path-unsafe-text":@"路径含不安全组件",@"path-prefix-unsupported":@"非支持App容器前缀",
@@ -347,16 +404,21 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
                 [skipParts addObject:[NSString stringWithFormat:@"%@%lu",label,(unsigned long)count]];
             }
             NSString *skipText=skipParts.count?[NSString stringWithFormat:@"筛除：%@",[skipParts componentsJoinedByString:@"、"]]:@"筛除：无";
-            NSString *scanText=[NSString stringWithFormat:@"进程筛选：扫描%lu、主App候选%lu、扩展进程%lu（扩展不等于主App已受保护）。%@",
-                (unsigned long)scanned,(unsigned long)candidates,(unsigned long)extensions,skipText];
+            NSString *scanText=[NSString stringWithFormat:@"进程筛选：扫描%lu、主App候选%lu、键盘候选%lu、其他扩展跳过%lu（扩展不等于主App已受保护）。%@",
+                (unsigned long)scanned,(unsigned long)candidates,(unsigned long)keyboards,(unsigned long)extensions,skipText];
             NSString *baseReason=active?@"后台提升已接受并有同身份记录；不代表永久保活或独占保护":
-                selected.count&&enabled?@"没有活动记录；以筛选原因计数判断是否找到主App候选":@"没有新增保护；撤销由系统后续调度生效";
+                (selected.count||keyboardSelected)&&enabled?@"没有活动记录；以主App/键盘各自筛选原因判断是否找到符合资格的候选":@"没有新增保护；撤销由系统后续调度生效";
             protectionView[@"reason"]=[NSString stringWithFormat:@"%@。%@",baseReason,scanText];
         } else if([rawState isEqual:@"dry-run"])protectionView[@"state"]=@"planned";
         else if(![rawState isEqual:@"deferred"])protectionView[@"state"]=@"failed";
-        protection=protectionView;
+        NSUInteger mainRecords=0,keyboardRecords=0;
+        for(NSDictionary *record in journal[@"protectionRecords"])
+            if([record[@"origin"] isEqual:@"stband-v1"])mainRecords++;else keyboardRecords++;
+        protectionView[@"mainRecordCount"]=@(mainRecords);
+        protectionView[@"keyboardRecordCount"]=@(keyboardRecords);
+        protectionView[@"keyboardSelected"]=@(keyboardSelected);
+        protection=STRunObserved(protectionView);
         if(![@[@"applied",@"unchanged",@"disabled",@"planned"] containsObject:protection[@"state"]])failed=YES;
-        NSDictionary *prior=STRuntimeStatus();
         BOOL priorMatches=[prior[@"settingsSnapshot"] isEqual:settings]&&[prior[@"protectionSnapshot"] isEqual:selected];
         id priorFeatures=prior[@"features"];
         id priorFreezer=[priorFeatures isKindOfClass:NSDictionary.class]?priorFeatures[@"freezer"]:nil;
@@ -377,11 +439,13 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
                 !coreTuningSelected?@"未选择冻结调优：不套预设，仅处理此前已记录的恢复；容量与保护不受此开关影响":
                 @"逐项系统调用与读回如下；缺失或范围冲突不连带掩盖其它项结果";
             freezer=@{@"state":freezerState,@"reason":baseReason,@"details":rows,@"counts":counts,
-                @"detailsText":STRunKnobDetailsText(rows),@"observedAt":@(NSDate.date.timeIntervalSince1970)};
+                @"detailsText":STRunKnobDetailsText(rows)};
+            if(!protectionOnly)freezer=STRunObserved(freezer);
         }
         // Capacity is last: a failed journal persistence cannot be overwritten
         // by a later protection/knob save in this invocation. Protection ticks
         // reuse only a bound receipt and never read or write kernel capacity.
+        STDiagnosticsStep(diagnostic,@"capacity");
         NSDictionary *capacity=nil;
         if(protectionOnly) {
             id oldCapacity=[priorFeatures isKindOfClass:NSDictionary.class]?priorFeatures[@"capacity"]:nil;
@@ -409,13 +473,15 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
             else if([state isEqual:@"unsupported"])customUnsupported=YES;
         }
         NSDictionary *custom=nil;
-        if(protectionOnly&&customTargets) {
+        if(protectionOnly) {
             id oldCustom=[priorFeatures isKindOfClass:NSDictionary.class]?priorFeatures[@"customTargets"]:nil;
             custom=priorMatches&&[oldCustom isKindOfClass:NSDictionary.class]?oldCustom:STRunFeature(@"deferred",@"本轮只检查保护，没有当前自选参数回执");
         } else custom=@{ @"state":!enabled?@"disabled":!customTargets?@"unchanged":customFailed?@"failed":customDeferred?@"deferred":customUnsupported?@"unsupported":dry?@"planned":@"applied",
             @"reason":@"自选值与普通参数共用逐项验证、写前记录和读回；只认本轮证据，不表示原生效果已验收",@"details":customDetails };
+        if(!protectionOnly)custom=STRunObserved(custom);
         if(![@[@"applied",@"unchanged",@"disabled",@"planned"] containsObject:custom[@"state"]])failed=YES;
-        if(restoreOnly&&([journal[@"knobs"] count]||[journal[@"protectionRecords"] count]||journal[@"capacity"]))failed=YES;
+        BOOL remaining=[journal[@"knobs"] count]||[journal[@"protectionRecords"] count]||journal[@"capacity"];
+        if((restoreOnly||!enabled)&&remaining)failed=YES;
         NSDictionary *features=@{ @"freezer":freezer,@"capacity":capacity,@"protection":protection,@"customTargets":custom };
         BOOL sameInput=[settings isEqual:STCurrentSettings()]&&[selected isEqual:STBandProtectedIdentifiers()];
         if(!sameInput)failed=YES;
@@ -423,22 +489,31 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         status[@"parameterPolicy"]=@"explicit-core-v2";
         status[@"capacityPolicy"]=@"increase-only-19F77-v1";status[@"capacityRecord"]=journal[@"capacity"]?:@{};
         status[@"settingsSnapshot"]=settings;status[@"protectionSnapshot"]=selected;
+        status[@"recovery"]=STRunRecovery(journal,dry);
+        if(!status[@"recovery"][@"journalSnapshot"]){failed=YES;status[@"state"]=@"partial";}
         if(restoreOnly)status[@"lifecycle"]=@{ @"operation":@"restore-only",@"quiesced":@YES,@"journalSnapshot":[journal copy],
             @"remainingKnobs":@([journal[@"knobs"] count]),@"remainingProtection":@([journal[@"protectionRecords"] count]),@"remainingCapacity":@(journal[@"capacity"]!=nil),
             @"reason":@"停止新增调优；仅撤销已记载改动，不宣称恢复其它插件或系统调度历史" };
         if(!sameInput||STPolicyCanceled())status[@"state"]=@"conflict";
         if(dry){printf("runtime dry-run: %s\n",status.description.UTF8String);return failed?EX_UNAVAILABLE:EX_OK;}
         // Stable protection ticks do not cause periodic preferences writes/UI refreshes.
-        NSMutableDictionary *comparable=[status mutableCopy],*oldComparable=[prior mutableCopy];
-        [comparable removeObjectForKey:@"takenAt"];[oldComparable removeObjectForKey:@"takenAt"];
+        NSDictionary *comparable=STRunComparableStatus(status),*oldComparable=STRunComparableStatus(prior);
+        STDiagnosticsStep(diagnostic,@"status_save");
         if((!protectionOnly||![comparable isEqual:oldComparable])&&!STRunStore(ST_STATUS_LEAF,status))return EX_IOERR;
         exitCode=(failed||!sameInput||STPolicyCanceled())?EX_UNAVAILABLE:EX_OK;
     } @finally {if(scope)STPolicyEndMutation();if(lease>=0)close(lease);}
     return exitCode;
+
+    })();
+    STDiagnosticsEnd(diagnostic,diagnosticResult);
+    return diagnosticResult;
 }
 int STRuntimeApply(BOOL dry,BOOL protectionOnly) {return STRunApply(dry,protectionOnly,NO);}
 int STRuntimeRestore(BOOL dry) {
+    NSMutableDictionary *diagnostic=STDiagnosticsBegin(@"restore",!dry,NO);
+    int diagnosticResult=(^int {
     if(!STPolicyTargetSupported(NULL)||(!dry&&geteuid()!=0))return EX_NOPERM;
+    STDiagnosticsStep(diagnostic,@"daemon_lock");
     int daemonLease=dry?-1:STPathsDaemonLock(NULL);
     if(!dry&&daemonLease<0){fputs("watch still running or lease unavailable; no restore\n",stderr);return EX_TEMPFAIL;}
     int result=EX_SOFTWARE;
@@ -446,13 +521,23 @@ int STRuntimeRestore(BOOL dry) {
     @finally {if(daemonLease>=0)close(daemonLease);}
     fprintf(stderr,"restore-only exit=%d; nonzero means unresolved: retain journal, do not remove package\n",result);
     return result;
+
+    })();
+    STDiagnosticsEnd(diagnostic,diagnosticResult);
+    return diagnosticResult;
 }
 int STRuntimeResume(void) {
+    NSMutableDictionary *diagnostic=STDiagnosticsBegin(@"resume",YES,NO);
+    int diagnosticResult=(^int {
+    STDiagnosticsStep(diagnostic,@"identity");
     if(geteuid()!=0||!STPolicyTargetSupported(NULL)||STPolicyCanceled())return EX_NOPERM;
+    STDiagnosticsStep(diagnostic,@"daemon_lock");
     int daemonLease=STPathsDaemonLock(NULL);if(daemonLease<0)return EX_TEMPFAIL;
     int mutationLease=-1;int result=EX_SOFTWARE;
     @try {
+        STDiagnosticsStep(diagnostic,@"mutation_lock");
         mutationLease=STPathsMutationLock(NULL);if(mutationLease<0)return EX_TEMPFAIL;
+        STDiagnosticsStep(diagnostic,@"journal_read");
         NSError *error=nil;id journal=STPathsReadObject(ST_BACKUP_LEAF,&error);
         if(!journal&&error.code==ENOENT)return EX_OK;
         NSDictionary *boot=STRunBoot();
@@ -462,9 +547,14 @@ int STRuntimeResume(void) {
         // Retain prior-boot evidence; the next apply archives it, never replays it.
         if(STPolicyCanceled())return EX_TEMPFAIL;
         NSMutableDictionary *next=[journal mutableCopy];[next removeObjectForKey:@"quiesced"];
+        STDiagnosticsStep(diagnostic,@"status_save");
         result=STRunStore(ST_BACKUP_LEAF,next)?EX_OK:EX_IOERR;
     } @finally {if(mutationLease>=0)close(mutationLease);close(daemonLease);}
     return result;
+
+    })();
+    STDiagnosticsEnd(diagnostic,diagnosticResult);
+    return diagnosticResult;
 }
 static NSDictionary *STRunInputs(void) {
     NSMutableDictionary *snapshot=[NSMutableDictionary dictionary];
@@ -478,16 +568,21 @@ static NSDictionary *STRunInputs(void) {
     return snapshot;
 }
 int STRuntimeWatch(unsigned interval,BOOL dry) {
+    NSMutableDictionary *diagnostic=STDiagnosticsBegin(@"watch",!dry,NO);
+    int diagnosticResult=(^int {
+    STDiagnosticsStep(diagnostic,@"identity");
     if(interval<15||interval>3600)return EX_USAGE;
     if(dry)return STRuntimeApply(YES,NO);
     if(geteuid()!=0||!STPolicyTargetSupported(NULL))return EX_NOPERM;
+    STDiagnosticsStep(diagnostic,@"daemon_lock");
     int daemonLease=STPathsDaemonLock(NULL);if(daemonLease<0)return EX_TEMPFAIL;
     // Serial worker: notification coalescing, no main-thread kernel/VM scanning.
     dispatch_queue_t queue=dispatch_queue_create("dev.pear.swaptune.runtime",DISPATCH_QUEUE_SERIAL);
     int token=-1;__block BOOL scheduled=NO;__block NSDictionary *lastInputs=nil;
     void (^applyFull)(void)=^{
         @autoreleasepool {
-            NSDictionary *before=STRunInputs();if(!before){lastInputs=nil;return;}
+            NSDictionary *before=STRunInputs();if(!before){STDiagnosticsRuntimeEvent(@"inputs_invalid",0);lastInputs=nil;return;}
+            STDiagnosticsRuntimeEvent(@"inputs_read",0);
             if([before isEqual:lastInputs])return;
             int result=STRuntimeApply(NO,NO);
             NSDictionary *after=STRunInputs();
@@ -498,7 +593,8 @@ int STRuntimeWatch(unsigned interval,BOOL dry) {
         if(scheduled||STPolicyCanceled())return;scheduled=YES;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,250*NSEC_PER_MSEC),queue,^{scheduled=NO;if(!STPolicyCanceled())applyFull();});
     };
-    if(notify_register_dispatch(STPathsSettingsChangedNotification.UTF8String,&token,queue,^(int n){(void)n;schedule();})!=NOTIFY_STATUS_OK){close(daemonLease);return EX_UNAVAILABLE;}
+    STDiagnosticsStep(diagnostic,@"notify_register");
+    if(notify_register_dispatch(STPathsSettingsChangedNotification.UTF8String,&token,queue,^(int n){(void)n;STDiagnosticsRuntimeEvent(@"notify_received",0);schedule();})!=NOTIFY_STATUS_OK){close(daemonLease);return EX_UNAVAILABLE;}
     dispatch_async(queue,schedule);
     dispatch_source_t timer=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,queue);
     dispatch_source_set_timer(timer,dispatch_time(DISPATCH_TIME_NOW,(int64_t)interval*NSEC_PER_SEC),(uint64_t)interval*NSEC_PER_SEC,3*NSEC_PER_SEC);
@@ -506,7 +602,7 @@ int STRuntimeWatch(unsigned interval,BOOL dry) {
         @autoreleasepool {
         if(STPolicyCanceled())return;
         NSDictionary *currentInputs=STRunInputs();
-        if(!currentInputs){lastInputs=nil;return;}
+        if(!currentInputs){STDiagnosticsRuntimeEvent(@"inputs_invalid",0);lastInputs=nil;return;}
         // A missed notification changes these two files, not the polling cadence.
         // Stable inputs do NOT replay the ordinary parameter group.
         if(![currentInputs isEqual:lastInputs]){applyFull();return;}
@@ -522,5 +618,10 @@ int STRuntimeWatch(unsigned interval,BOOL dry) {
     dispatch_resume(timer);
     while(!STPolicyCanceled()){struct timespec pause={1,0};nanosleep(&pause,NULL);}
     notify_cancel(token);dispatch_source_cancel(timer);dispatch_sync(queue,^{});close(daemonLease);
+    STDiagnosticsStep(diagnostic,@"watch_stopped");
     return EX_OK;
+
+    })();
+    STDiagnosticsEnd(diagnostic,diagnosticResult);
+    return diagnosticResult;
 }

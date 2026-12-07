@@ -8,6 +8,9 @@ fi
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/swaptune-native.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
+python3 Tools/test_diagnostics.py --native
+python3 Tools/test_diagnostics_storage.py --native
+python3 Tools/test_diagnostics_runtime.py --native
 python3 Tools/test_paths_input.py --native
 python3 Tools/test_compat0620.py --native
 xcrun --sdk macosx clang -fobjc-arc -fblocks -Wall -Werror=nullability-completeness -Werror=nullability -Werror=nonnull -ISources Tools/test_paths_native.m -framework Foundation -o "$work/paths"

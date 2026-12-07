@@ -44,6 +44,15 @@ static inline bool STPathsCLeaf(const char * STP_NULLABLE leaf) {
     return false;
 }
 
+// Diagnostic files are NOT ordinary preference/migration leaves.
+static inline size_t STPathsCDiagnosticLimit(const char * STP_NULLABLE leaf) {
+    if (!leaf) return 0;
+    if (!strcmp(leaf,"dev.pear.swaptune.diagnostics-control.plist")) return 1024;
+    if (!strcmp(leaf,"dev.pear.swaptune.diagnostics-runtime.plist") ||
+        !strcmp(leaf,"dev.pear.swaptune.diagnostics-ui.plist")) return 65536;
+    return 0;
+}
+
 static inline size_t STPathsCHiddenRootLength(const char * STP_NULLABLE path) {
     if (!path) return 0;
     const char *bases[] = {
@@ -103,14 +112,14 @@ static inline bool STPathsCRegular(struct stat s, uid_t mobile) {
 
 // The leaf is never followed. Snapshot validation catches replacement or a
 // concurrent non-cooperating writer; all cooperating writers use the same lock.
-static inline int STPathsCReadAt(int dir, const char *leaf, uid_t mobile,
-                                void * STP_NULLABLE * STP_NONNULL bytes, size_t *length, struct stat * STP_NULLABLE stamp) {
+static inline int STPathsCReadBoundedAt(int dir, const char *leaf, uid_t mobile,
+                                void * STP_NULLABLE * STP_NONNULL bytes, size_t *length, struct stat * STP_NULLABLE stamp, size_t limit) {
     struct stat before, opened, after, named;
     int fd = -1, saved = 0;
     void *buffer = NULL;
     if (fstatat(dir, leaf, &before, AT_SYMLINK_NOFOLLOW)) return -1;
     if (!STPathsCRegular(before, mobile) || before.st_size < 0 ||
-        (uint64_t)before.st_size > ST_PATHS_MAX_BYTES) { errno = EPERM; return -1; }
+        (uint64_t)before.st_size > limit) { errno = EPERM; return -1; }
     fd = openat(dir, leaf, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return -1;
     if (fstat(fd, &opened) || !STPathsCStamp(before, opened) ||
@@ -136,8 +145,14 @@ fail:
     free(buffer); errno = saved; return -1;
 }
 
+static inline int STPathsCReadAt(int dir, const char *leaf, uid_t mobile,
+                                void * STP_NULLABLE * STP_NONNULL bytes, size_t *length, struct stat * STP_NULLABLE stamp) {
+    size_t limit=STPathsCDiagnosticLimit(leaf);
+    return STPathsCReadBoundedAt(dir,leaf,mobile,bytes,length,stamp,limit?:ST_PATHS_MAX_BYTES);
+}
+
 static inline int STPathsCLockNamedAt(int dir,uid_t mobile,gid_t group,const char *leaf) {
-    if(strcmp(leaf,".dev.pear.swaptune.paths.lock")&&strcmp(leaf,".dev.pear.swaptune.mutation.lock")&&strcmp(leaf,".dev.pear.swaptune.daemon.lock")){errno=EINVAL;return -1;}
+    if(strcmp(leaf,".dev.pear.swaptune.paths.lock")&&strcmp(leaf,".dev.pear.swaptune.mutation.lock")&&strcmp(leaf,".dev.pear.swaptune.daemon.lock")&&strcmp(leaf,".dev.pear.swaptune.diagnostics.lock")){errno=EINVAL;return -1;}
     int fd = openat(dir, leaf, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     bool created = fd >= 0;
     if (fd < 0 && errno == EEXIST)
@@ -174,7 +189,8 @@ static inline int STPathsCSyncDirectory(int dir) {
 static inline int STPathsCWriteAtomicAt(int dir, const char * STP_NULLABLE leaf,
                                        const void * STP_NULLABLE bytes, size_t length,
                                        uid_t mobile, gid_t group) {
-    if (!STPathsCLeaf(leaf) || !bytes || length > ST_PATHS_MAX_BYTES) {
+    size_t diagnosticLimit=STPathsCDiagnosticLimit(leaf);
+    if ((!STPathsCLeaf(leaf) && !diagnosticLimit) || !bytes || length > (diagnosticLimit?:ST_PATHS_MAX_BYTES)) {
         errno = EINVAL; return -1;
     }
     void *old = NULL, *readback = NULL;
@@ -277,6 +293,7 @@ fail:
 #ifndef ST_PATHS_C_TEST_ONLY
 #import <Foundation/Foundation.h>
 #import <CoreFoundation/CoreFoundation.h>
+#import "STKeyboard.h"
 #import <dispatch/dispatch.h>
 #ifdef ST_PATHS_IMPLEMENTATION
 #include <dlfcn.h>
@@ -296,6 +313,12 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const STPathsErrorDomain;
 FOUNDATION_EXPORT NSString *const STPathsSettingsChangedNotification;
 FOUNDATION_EXPORT NSString *const STPathsRuntimeChangedNotification;
+FOUNDATION_EXPORT NSString *const STPathsDiagnosticsChangedNotification;
+// Separate leaves/lock/notification: never migrate, replay or edit tuning files.
+FOUNDATION_EXPORT NSDictionary * _Nullable STPathsReadDiagnostic(NSString *leaf, NSError * _Nullable * _Nullable error);
+FOUNDATION_EXPORT BOOL STPathsUpdateDiagnostic(NSString *leaf,
+    NSDictionary * _Nullable (^transform)(NSDictionary * _Nullable current),
+    NSError * _Nullable * _Nullable error);
 // Nullable getters never create directories, migrate, or repeatedly rediscover.
 FOUNDATION_EXPORT NSString * _Nullable STPathsBootstrapRoot(void);
 FOUNDATION_EXPORT NSString * _Nullable STPathsPreferencesDirectory(void);
@@ -333,6 +356,7 @@ FOUNDATION_EXPORT BOOL STPathsUpdateObject(NSString *leaf,
 NSString *const STPathsErrorDomain = @"dev.pear.swaptune.paths";
 NSString *const STPathsSettingsChangedNotification = @"dev.pear.swaptune.settings-changed";
 NSString *const STPathsRuntimeChangedNotification = @"dev.pear.swaptune.runtime-changed";
+NSString *const STPathsDiagnosticsChangedNotification = @"dev.pear.swaptune.diagnostics-changed";
 static NSString *stpRoot, *stpDirectory, *stpAnchor;
 static NSError *stpResolutionError;
 static struct stat stpAnchorInfo;
@@ -687,7 +711,7 @@ static id _Nullable STPathsDecode(NSData *data, NSString *leaf, NSError **error)
         }
     } else if (valid && [leaf isEqual:@"dev.pear.swaptune.settings.plist"]) {
         id capacity = object[@"capacity_mb"], tuning = object[@"tuning_enabled"], swap = object[@"swap_all_apps"], targets=object[@"targets"], core=object[@"core_tuning_selected"];
-        valid = (!capacity || STPathsCapacity(capacity)) && (!tuning || STPathsStrictBoolean(tuning)) &&
+        valid = STKSettingsValid(object) && (!capacity || STPathsCapacity(capacity)) && (!tuning || STPathsStrictBoolean(tuning)) &&
             (!core || STPathsStrictBoolean(core)) &&
             (!swap || ([swap isKindOfClass:NSNumber.class] &&
                        ([swap doubleValue] == 0 || [swap doubleValue] == 1))) &&
@@ -760,6 +784,47 @@ BOOL STPathsWriteDataAtomic(NSData *data, NSString *leaf, NSError **error) {
     if(ok && [leaf isEqual:ST_STATUS_LEAF])
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
             (__bridge CFStringRef)STPathsRuntimeChangedNotification,NULL,NULL,YES);
+    return ok;
+}
+
+// Diagnostic access shares the verified root and atomic primitive, not the
+// ordinary preference lock, update/migration flow or settings notification.
+NSDictionary * _Nullable STPathsReadDiagnostic(NSString *leaf,NSError **error) {
+    if(error)*error=nil;
+    if(!STPathsCDiagnosticLimit(leaf.UTF8String)){STPathsFail(error,EINVAL,@"诊断文件名无效");return nil;}
+    int dir=STPathsOpenDirectory(NO,error);if(dir<0)return nil;
+    NSData *data=nil;
+    @try { data=STPathsReadAt(dir,leaf,NULL,error); }
+    @finally { close(dir); }
+    if(!data)return nil;
+    id object=[NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
+    if(![object isKindOfClass:NSDictionary.class]){STPathsFail(error,EINVAL,@"诊断记录损坏；原件保留");return nil;}
+    return object;
+}
+BOOL STPathsUpdateDiagnostic(NSString *leaf,NSDictionary * _Nullable (^transform)(NSDictionary * _Nullable),NSError **error) {
+    if(error)*error=nil;
+    size_t limit=STPathsCDiagnosticLimit(leaf.UTF8String);
+    if(!limit||!transform)return STPathsFail(error,EINVAL,@"诊断请求无效");
+    int dir=STPathsOpenDirectory(YES,error);if(dir<0)return NO;
+    int lock=STPathsCLockNamedAt(dir,stpMobile,stpGroup,".dev.pear.swaptune.diagnostics.lock");
+    if(lock<0){int saved=errno;close(dir);return STPathsFail(error,saved?:EIO,@"诊断保存锁不可用；没有重试");}
+    BOOL ok=NO,changed=NO;
+    @try {
+        NSError *readError=nil;NSData *old=STPathsReadAt(dir,leaf,NULL,&readError);
+        if(!old&&readError.code!=ENOENT){if(error)*error=readError;return NO;}
+        id current=old?[NSPropertyListSerialization propertyListWithData:old options:NSPropertyListImmutable format:NULL error:NULL]:nil;
+        if(old&&![current isKindOfClass:NSDictionary.class])return STPathsFail(error,EINVAL,@"诊断记录损坏；未覆盖");
+        NSDictionary *next=transform(current);
+        if(![next isKindOfClass:NSDictionary.class])return STPathsFail(error,EINVAL,@"诊断字段无效；未覆盖");
+        if([next isEqual:current])return YES;
+        NSData *data=[NSPropertyListSerialization dataWithPropertyList:next format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+        if(!data||data.length>limit)return STPathsFail(error,EFBIG,@"诊断记录超限；未覆盖");
+        ok=STPathsCWriteAtomicAt(dir,leaf.UTF8String,data.bytes,data.length,stpMobile,stpGroup)==0;
+        if(!ok)STPathsFail(error,errno?:EIO,@"诊断保存或读回失败；不重试调优");
+        changed=ok;
+    } @finally {close(lock);close(dir);}
+    if(changed)CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+        (__bridge CFStringRef)STPathsDiagnosticsChangedNotification,NULL,NULL,YES);
     return ok;
 }
 

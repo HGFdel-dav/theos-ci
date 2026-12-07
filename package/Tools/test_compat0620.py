@@ -47,7 +47,7 @@ def main():
 def adapter_specs():
  return [('STKernel.m','BOOL STKernelConstantsReadDetailed(', 'BOOL STKernelReadBufferDetailed('),
          ('STBand.m','static BOOL STBandMainPath(', 'static NSDictionary *STBandInfo('),
-         ('STBand.m','static BOOL STBandMainInfo(', 'static STMProcBSDInfo STBandBirth(')]
+         ('STBand.m','static BOOL STBandMainInfo(', 'static NSDictionary *STBandKeyboardIdentity(')]
 
 def prepare_adapters():
  from native_context import extract,render

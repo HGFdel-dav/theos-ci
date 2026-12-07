@@ -300,6 +300,12 @@ class DriverTests(unittest.TestCase):
 
     def test_existing_source_checks_prepare_all_original_scenarios(self):
         report=runtime.source_check();self.assertFalse(report['Apple_executed']);self.assertEqual(report['negative_variants_prepared'],6)
-        report=service.source_check();self.assertEqual(report['scenarios_prepared'],45);self.assertEqual(report['negative_variants_prepared'],27);self.assertEqual(report['Apple_executed'],0)
+        report=service.source_check();self.assertEqual(report['scenarios_prepared'],57);self.assertEqual(report['negative_variants_prepared'],30);self.assertEqual(report['Apple_executed'],0)
+        # Fixed 0.6.21 table, then the twelve additions; count alone cannot hide removal.
+        legacy='missing master-on restore-lock settings-change unknown malformed prior-boot residual quiesced resume-pending resume-lock resume-clean gate dry refusals save-failure already-restored ordinary receipt core-original core-override core-unknown core-external core-invalid core-missing core-cancel core-refusal core-swap core-tick core-policy core-retarget-cancel core-retarget-unknown core-target-name core-typed-input core-probe-failures core-retarget-save capacity-grow capacity-decrease capacity-unknown capacity-cancel capacity-persistence capacity-malformed capacity-fresh capacity-permission restore-dispatch'.split()
+        added='keyboard-default keyboard-apply keyboard-bad-identity keyboard-identity-race keyboard-cancel keyboard-save-failed keyboard-mixed-restore keyboard-unknown keyboard-off keyboard-selection-off keyboard-time keyboard-settings'.split()
+        self.assertEqual(report['scenario_names'],legacy+added)
+        legacy_mutants='stale-receipt restore-delegation restore-master restore-lock settings-binding quiesce-first unknown-replay journal-validation boot-rollover false-success quiesced-apply resume-pending resume-lock restore-enable core-defaults core-override core-range core-retarget core-old-receipt core-cancel-record core-target-collision core-prior-evidence capacity-stale-time capacity-restore-false-success capacity-record-binding capacity-restore-permission restore-clear'.split()
+        self.assertEqual([r[0] for r in service.MUTANTS],legacy_mutants+['keyboard-selection','keyboard-recovery-binding','keyboard-stable-save'])
 
 if __name__=='__main__':unittest.main(verbosity=2)

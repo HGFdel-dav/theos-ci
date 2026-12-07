@@ -83,6 +83,9 @@ MUTANTS = [
     ('capacity-record-binding', '![value[@"capacityRecord"] isEqual:journal[@"capacity"]?:@{}]', 'NO', 'capacity-persistence', 'capacity-stale-record-refused'),
     ('capacity-restore-permission', 'gDryRun||gRestoring||gRestoreOnly||gRollback||', 'gDryRun||gRollback||', 'capacity-permission', 'capacity-no-restore-permission'),
     ('restore-clear', '!enable&&!STPolicyRuntimeRestoreOnly()&&!STBClearStillRequested', '!enable&&!STBClearStillRequested', 'gate', 'restore-gate-clear'),
+    ('keyboard-selection', 'return STKEnabled(settings)&&STKSelected(settings,key[@"parentIdentifier"],key[@"extensionIdentifier"]);', 'return NO;', 'keyboard-apply', 'keyboard-only-apply'),
+    ('keyboard-recovery-binding', '[recovery[@"journalSnapshot"] isEqual:journal?:@{}]', 'YES', 'keyboard-off', 'keyboard-recovery-stale-rejected'),
+    ('keyboard-stable-save', 'NSDictionary *comparable=STRunComparableStatus(status),*oldComparable=STRunComparableStatus(prior);', 'NSDictionary *comparable=status,*oldComparable=prior;', 'keyboard-time', 'keyboard-stable-no-periodic-save'),
 ]
 
 
@@ -103,7 +106,9 @@ def source_check():
     code, manifest = production()
     fixture = FIXTURE.read_text() + '\n' + '\n'.join(
         (S / 'Tools' / name).read_text() for name in
-        ('test_core_runtime_cases.inc', 'test_capacity_runtime_cases.inc', 'test_service_mutant_cases.inc'))
+        ('test_core_runtime_cases.inc', 'test_capacity_runtime_cases.inc', 'test_service_mutant_cases.inc',
+         'legacy0621_band_validation.inc', 'test_keyboard_runtime_cases.inc',
+         'diagnostic_service_io.inc', 'test_diagnostic_runtime_cases.inc'))
     check_delimiters(code, 'production-extraction')
     check_delimiters(fixture, 'fixture-and-cases')
     check_delimiters('T([x isEqual:@"pending"], "label"); /* [ignored */', 'lexical-positive')
@@ -123,10 +128,10 @@ def source_check():
     if '#include "ServiceRuntime.inc"' not in fixture:
         raise AssertionError('fixture must compile verbatim extraction')
     scenarios = re.findall(r'\{ "([a-z-]+)", test\w+ \}', fixture)
-    if len(scenarios) != 45 or len(scenarios) != len(set(scenarios)):
+    if len(scenarios) != 57 or len(scenarios) != len(set(scenarios)):
         raise AssertionError(('scenario table incomplete', scenarios))
-    if len(MUTANTS) != 27 or len({row[0] for row in MUTANTS}) != 27:
-        raise AssertionError('all 27 distinct mutants are required')
+    if len(MUTANTS) != 30 or len({row[0] for row in MUTANTS}) != 30:
+        raise AssertionError('all 27 legacy + 3 keyboard distinct mutants are required')
     for name, old, new, scenario, label in MUTANTS:
         if code.count(old) != 1 or old == new:
             raise AssertionError(('mutant anchor changed', name, code.count(old)))

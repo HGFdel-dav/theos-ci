@@ -12,6 +12,7 @@ SPECS=[
  ('STPolicy.m','static _Thread_local BOOL gScope,','static NSString *STIdentity('),
  ('STPolicy.m','BOOL STPolicyTuningEnabled(void) {','#pragma mark - one-shot budget claim'),
  ('STBand.m','static BOOL STBandMainPath(','static NSDictionary *STBandInfo('),
+ ('STBand.m','static BOOL STBandIsKeyboard(','static BOOL STBandChosen('),
  ('STBand.m','static STBPhase STBandPhase(','static STBInput STBandInput('),
  ('STCapacity.m','static BOOL STCapacityInteger(','static NSDictionary *STCapacityEncode('),
  ('STRuntime.m','static BOOL STRunInt32(','// syscall/write/readback is not atomic'),

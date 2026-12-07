@@ -3,6 +3,7 @@
 from pathlib import Path
 import json,os,subprocess,sys,tempfile
 import st_package as p
+from st_check_trace import CheckTrace
 LABEL=p.LABEL
 STUB='''#!@PYTHON@
 import json,os,sys
@@ -38,6 +39,9 @@ else:
 (root/'state.json').write_text(json.dumps(s));sys.exit(rc)
 '''
 def exercise(root,project=p.PROJECT):
+ with CheckTrace('service',Path(root)/'calls.jsonl') as trace:
+  return _exercise(root,project,trace)
+def _exercise(root,project,trace):
  root=Path(root);root.mkdir(exist_ok=False);bin=root/'bin';bin.mkdir()
  stub=STUB.replace('@PYTHON@',sys.executable).replace('@LABEL@',LABEL)
  for cmd in ['launchctl','swaptune']:
@@ -50,7 +54,7 @@ def exercise(root,project=p.PROJECT):
   # ONLY this fixed PATH differs. Real service/tool paths are never executable here.
   safe=text.replace(anchor,'PATH='+str(bin),1)
   scripts[phase]=root/phase;scripts[phase].write_text(safe)
-  subprocess.run(['/bin/sh','-n',str(scripts[phase])],check=True,timeout=5)
+  trace.run('service.syntax',['/bin/sh','-n',str(scripts[phase])],check=True,timeout=5)
  cases=[]
  for phase,stages in [('postinst',['configure','abort-upgrade','abort-remove','abort-deconfigure']),('prerm',['remove','upgrade','deconfigure','failed-upgrade'])]:
   for stage in stages:cases.append((phase,stage,{},True))
@@ -61,24 +65,25 @@ def exercise(root,project=p.PROJECT):
  cases.extend([('postinst','configure',{'running':True,'legacy':True},True),('prerm','remove',{'running':True,'legacy':True},True),('prerm','remove',{'restore_fail':True},False),('prerm','upgrade',{'restore_fail':True},True)])
  results=[]
  for i,(phase,stage,cfg,ok) in enumerate(cases):
-  (root/'config.json').write_text(json.dumps(cfg));(root/'state.json').write_text(json.dumps({'system':cfg.get('running',False),'legacy':cfg.get('legacy',False)}));(root/'calls.jsonl').unlink(missing_ok=True)
-  r=subprocess.run(['/bin/sh',str(scripts[phase]),stage],env={'ST_FIXTURE':str(root),'PATH':str(bin)},capture_output=True,text=True,timeout=15)
-  calls=[json.loads(x) for x in (root/'calls.jsonl').read_text().splitlines()] if (root/'calls.jsonl').exists() else []
-  assert (r.returncode==0)==ok,(i,phase,stage,cfg,r.returncode,r.stderr)
-  actions=[x[1] for x in calls if x[0]=='launchctl'];service=[x[2] for x in calls if x[0]=='swaptune']
-  if stage in ['ignored','']:assert calls==[]
-  if phase=='prerm':
-   assert 'bootstrap' not in actions and 'enable' not in actions
-   if stage in ['upgrade','failed-upgrade']:assert service==[]
-   if ok and stage in ['remove','deconfigure']:assert service==['restore']
-  if phase=='postinst' and ok and stage not in ['ignored','']:
-   assert service==['resume'] and actions.count('bootstrap')==1
-   assert calls[-1]==['launchctl','print','system/'+LABEL]
-  if any(cfg.get(x) for x in ['domain_fail','query_fail','missing_system_domain','legacy_query_fail','bootout_fail','linger']):assert service==[] and 'bootstrap' not in actions
-  if cfg.get('resume_fail'):assert 'bootstrap' not in actions and 'enable' not in actions
-  if cfg.get('enable_fail'):assert 'bootstrap' not in actions
-  if cfg.get('restore_fail') and phase=='prerm' and stage=='remove':assert 'removal refused' in r.stderr
-  results.append({'phase':phase,'stage':stage,'case':cfg,'exit':r.returncode,'calls':calls})
+  with trace.case(i):
+   (root/'config.json').write_text(json.dumps(cfg));(root/'state.json').write_text(json.dumps({'system':cfg.get('running',False),'legacy':cfg.get('legacy',False)}));(root/'calls.jsonl').unlink(missing_ok=True)
+   r=trace.run('service.run',['/bin/sh',str(scripts[phase]),stage],env={'ST_FIXTURE':str(root),'PATH':str(bin)},timeout=15)
+   calls=[json.loads(x) for x in (root/'calls.jsonl').read_text().splitlines()] if (root/'calls.jsonl').exists() else []
+   assert (r.returncode==0)==ok,(i,phase,stage,cfg,r.returncode,r.stderr)
+   actions=[x[1] for x in calls if x[0]=='launchctl'];service=[x[2] for x in calls if x[0]=='swaptune']
+   if stage in ['ignored','']:assert calls==[]
+   if phase=='prerm':
+    assert 'bootstrap' not in actions and 'enable' not in actions
+    if stage in ['upgrade','failed-upgrade']:assert service==[]
+    if ok and stage in ['remove','deconfigure']:assert service==['restore']
+   if phase=='postinst' and ok and stage not in ['ignored','']:
+    assert service==['resume'] and actions.count('bootstrap')==1
+    assert calls[-1]==['launchctl','print','system/'+LABEL]
+   if any(cfg.get(x) for x in ['domain_fail','query_fail','missing_system_domain','legacy_query_fail','bootout_fail','linger']):assert service==[] and 'bootstrap' not in actions
+   if cfg.get('resume_fail'):assert 'bootstrap' not in actions and 'enable' not in actions
+   if cfg.get('enable_fail'):assert 'bootstrap' not in actions
+   if cfg.get('restore_fail') and phase=='prerm' and stage=='remove':assert 'removal refused' in r.stderr
+   results.append({'phase':phase,'stage':stage,'case':cfg,'exit':r.returncode,'calls':calls})
  return {'mode':'SANITIZED_SCRIPT_FAKE_COMMANDS_ONLY','cases':len(results),'device_actions':0,'results':results}
 if __name__=='__main__':
  with tempfile.TemporaryDirectory(prefix='swaptune-service-scripts-') as d:print(json.dumps(exercise(Path(d)/'fixture'),indent=2))

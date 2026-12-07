@@ -16,6 +16,7 @@
 #import "STCapacity.h"
 #import "STLocate.h"
 #import "STKernel.h"
+#import "STDiagnostics.h"
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/sysctl.h>
@@ -45,6 +46,12 @@ static int fixtureLstat(const char *path,struct stat *info) {
     info->st_mtimespec.tv_sec=(time_t)inputMtime;info->st_mtimespec.tv_nsec=(long)((inputMtime-floor(inputMtime))*1e9);
     info->st_dev=1;info->st_ino=inputGeneration;return 0;
 }
+static BOOL keyboardFixture,keyboardBadInfo,keyboardNoApplication,keyboardCancelPending,keyboardVersionChange;
+static BOOL keyboardPIDChange,keyboardFailedSubmit;static int keyboardPriority;
+static unsigned keyboardPathReads;
+static NSString *const keyboardPath=@"/var/containers/Bundle/Application/22222222-2222-2222-2222-222222222222/Keyboard.app/PlugIns/Input.appex/Input";
+static NSString *const keyboardParent=@"net.example.keyboard";
+static NSString *const keyboardID=@"net.example.keyboard.input";
 static NSString *const knob=@"kern.memorystatus_freeze_min_processes";
 static NSString *const bundle=@"net.example.demo";
 static NSString *const executable=@"/var/containers/Bundle/Application/11111111-1111-1111-1111-111111111111/Demo.app/Demo";
@@ -61,18 +68,26 @@ static void put(NSString *leaf,id value) {if(value)disk[leaf]=encode(value);else
 static BOOL STPathsFail(NSError **error,NSInteger code,NSString *why) {
     if(error)*error=[NSError errorWithDomain:STPathsErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey:why}];return NO;
 }
+#include "diagnostic_service_io.inc"
 NSData *STPathsReadData(NSString *leaf,NSError **error) {
+    [diagServiceTrace addObject:[@"read:" stringByAppendingString:leaf]];
+    if([leaf isEqual:diagReadFailureLeaf]){STPathsFail(error,EIO,@"injected leaf read error");return nil;}
     if(error)*error=nil;
     if(failRead){STPathsFail(error,EIO,@"injected read error");return nil;}
     NSData *b=disk[leaf];if(!b)STPathsFail(error,ENOENT,@"absent");return b;
 }
 BOOL STPathsWriteDataAtomic(NSData *data,NSString *leaf,NSError **error) {
+    [diagServiceTrace addObject:[@"write:" stringByAppendingString:leaf]];
+    if(diagFailStatusSave&&[leaf isEqual:ST_STATUS_LEAF])return STPathsFail(error,EIO,@"injected status save error");
     if(error)*error=nil;
     if(!mutationHeld||(requireDaemon&&!daemonHeld))unlockedWrites++;
     if([leaf isEqual:ST_BACKUP_LEAF]&&++backupAttempts==failBackupAt)return STPathsFail(error,EIO,@"injected save error");
     id pending=[NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
     if([leaf isEqual:ST_BACKUP_LEAF]&&[pending isKindOfClass:NSDictionary.class]&&pending[@"capacity"]&&
        ++capacitySaveCalls==capacityFailSaveAt)return STPathsFail(error,EIO,@"capacity save failure");
+    if(keyboardFixture&&[leaf isEqual:ST_BACKUP_LEAF])for(NSDictionary *row in pending[@"protectionRecords"]) {
+        if([row[@"phase"] isEqual:@"pending-enable"]&&keyboardCancelPending){keyboardCancelPending=NO;canceled=YES;}
+    }
     disk[leaf]=[data copy];writes++;
     if([leaf isEqual:ST_SETTINGS_LEAF]||[leaf isEqual:ST_PROTECT_LEAF])settingsWrites++;
     NSDictionary *j=object(ST_BACKUP_LEAF);
@@ -92,14 +107,17 @@ BOOL STPathsWriteDataAtomic(NSData *data,NSString *leaf,NSError **error) {
     return YES;
 }
 int STPathsDaemonLock(NSError **error) {
+    [diagServiceTrace addObject:@"daemon-lock"];
     daemonCalls++;if(daemonBusy||daemonHeld){STPathsFail(error,EWOULDBLOCK,@"busy");return -1;}
     daemonHeld=YES;return 41001;
 }
 int STPathsMutationLock(NSError **error) {
+    [diagServiceTrace addObject:@"mutation-lock"];
     mutationCalls++;if(mutationBusy||mutationHeld){STPathsFail(error,EWOULDBLOCK,@"busy");return -1;}
     mutationHeld=YES;return 41002;
 }
 static int fixtureClose(int fd) {
+    [diagServiceTrace addObject:[NSString stringWithFormat:@"close:%d",fd]];
     if(fd==41001){T(daemonHeld,"double-close-daemon");daemonHeld=NO;}
     else if(fd==41002){T(mutationHeld,"double-close-mutation");mutationHeld=NO;}
     else T(NO,"unexpected-close");closes++;return 0;
@@ -138,6 +156,8 @@ static void observeSubmission(BOOL protection,NSString *name) {
     } else if(![j[@"knobs"][name][@"state"] isEqual:@"pending"])badIntent=YES;
 }
 static int fixtureSysctl(const char *name,void *old,size_t *size,void *next,size_t n) {
+    [diagServiceTrace addObject:[NSString stringWithFormat:@"sysctl:%s:%@",name,next?@"write":@"read"]];
+    if(diagBootFailure&&!strcmp(name,"kern.boottime")&&!next){errno=EIO;return -1;}
     if(!strcmp(name,"kern.boottime")&&!next){struct timeval boot={123,4};if(!old||!size||*size<sizeof(boot))return -1;memcpy(old,&boot,sizeof(boot));*size=sizeof(boot);return 0;}
     if(next&&n==sizeof(int32_t)&&STSmoothKnownKnob(name)) {
         observeSubmission(NO,@(name));knobWrites++;
@@ -154,26 +174,54 @@ int STWriteKnob(NSString *name,long long value,NSString **error) {
 }
 static int fixtureProcInfo(int pid,int flavor,uint64_t arg,void *buffer,int length) {
     (void)arg;procReads++;
+    if(keyboardFixture&&pid==35&&flavor==STM_PID_BSD_INFO&&length==(int)sizeof(STMProcBSDInfo)) {
+        STMProcBSDInfo info={0};info.pid=35;info.startSeconds=keyboardPIDChange&&keyboardPathReads>=2?127:126;info.startMicros=6;
+        info.uid=info.ruid=501;info.flags=keyboardNoApplication?0:STB_APPLICATION;memcpy(buffer,&info,sizeof(info));return sizeof(info);
+    }
     if(pid!=34||flavor!=STM_PID_BSD_INFO||length!=(int)sizeof(STMProcBSDInfo)){errno=ESRCH;return -1;}
     STMProcBSDInfo info={0};info.pid=34;info.startSeconds=125;info.startMicros=5;
     info.uid=info.ruid=501;info.flags=STB_APPLICATION;memcpy(buffer,&info,sizeof(info));return sizeof(info);
 }
 static int fixtureProcPath(int pid,void *buffer,uint32_t length) {
-    procReads++;if(pid!=34||length<=strlen(executable.UTF8String)){errno=ESRCH;return -1;}
+    procReads++;
+    if(keyboardFixture&&pid==35) {
+        keyboardPathReads++;if(length<=strlen(keyboardPath.UTF8String)){errno=EOVERFLOW;return -1;}
+        strcpy(buffer,keyboardPath.UTF8String);return (int)strlen(keyboardPath.UTF8String);
+    }
+    if(pid!=34||length<=strlen(executable.UTF8String)){errno=ESRCH;return -1;}
     strcpy(buffer,executable.UTF8String);return (int)strlen(executable.UTF8String);
 }
 static int fixtureProcList(void *buffer,int bytes) {
-    lists++;if(bytes<(int)sizeof(pid_t))return -1;*(pid_t *)buffer=34;return 1;
+    lists++;
+    if(keyboardFixture){if(bytes<2*(int)sizeof(pid_t))return -1;((pid_t *)buffer)[0]=34;((pid_t *)buffer)[1]=35;return 2;}
+    if(bytes<(int)sizeof(pid_t))return -1;*(pid_t *)buffer=34;return 1;
 }
 static int fixtureMemorystatus(uint32_t command,int32_t pid,uint32_t flags,void *buffer,size_t length) {
-    T(pid==34,"fixture-pid");
-    if(command==1){T(buffer&&length==sizeof(STPriorityEntry),"fixture-query-shape");STPriorityEntry e={0};e.pid=pid;e.priority=5;e.state=0;memcpy(buffer,&e,sizeof(e));return sizeof(e);}
+    T(pid==34||(keyboardFixture&&pid==35),"fixture-pid");
+    if(command==1){T(buffer&&length==sizeof(STPriorityEntry),"fixture-query-shape");STPriorityEntry e={0};e.pid=pid;e.priority=keyboardFixture&&pid==35?keyboardPriority:5;e.state=0;memcpy(buffer,&e,sizeof(e));return sizeof(e);}
     T((command==14&&flags==1)||(command==15&&flags==0),"fixture-native-command");
     T(buffer==NULL&&length==0,"fixture-native-null-payload");
     if(command==14)enableCalls++;else clearCalls++;
+    if(keyboardFixture) {
+        T(mutationHeld&&(!requireDaemon||daemonHeld),"keyboard-leases-before-submit");
+        BOOL intent=NO;for(NSDictionary *row in object(ST_BACKUP_LEAF)[@"protectionRecords"])
+            if([row[@"pid"] intValue]==pid&&[row[@"phase"] isEqual:command==14?@"pending-enable":@"pending-disable"])intent=YES;
+        T(intent,"keyboard-intent-before-submit");
+        if(keyboardFailedSubmit){errno=EIO;return -1;}
+        if(pid==35)keyboardPriority=command==14?4:0;
+        return 0;
+    }
     observeSubmission(YES,nil);if(failNative){errno=EIO;return -1;}return 0;
 }
 static NSDictionary *STBandInfo(NSString *path) {
+    if(keyboardFixture) {
+        NSDictionary *parts=STKPathParts(keyboardPath);
+        if([path isEqual:[parts[@"parentDirectory"] stringByAppendingPathComponent:@".st-info-child"]])
+            return @{@"CFBundleIdentifier":keyboardParent,@"CFBundlePackageType":@"APPL",@"CFBundleExecutable":@"Keyboard",@"CFBundleVersion":@"1"};
+        if([path isEqual:keyboardPath])return @{@"CFBundleIdentifier":keyboardID,@"CFBundlePackageType":@"XPC!",@"CFBundleExecutable":@"Input",
+            @"CFBundleVersion":keyboardVersionChange&&keyboardPathReads>=2?@"2":@"1",
+            @"NSExtension":@{@"NSExtensionPointIdentifier":keyboardBadInfo?@"com.apple.share-services":@"com.apple.keyboard-service"}};
+    }
     return [path isEqual:executable]?@{@"CFBundleIdentifier":bundle,@"CFBundlePackageType":@"APPL",@"CFBundleExecutable":@"Demo"}:nil;
 }
 STSIState STLocateSwapObserve(STSIObservation *value) {
@@ -203,6 +251,8 @@ STCapDispatch STKernelIncreaseSwapConfig(const STSIObservation *old,uint32_t fil
 #define proc_listallpids fixtureProcList
 #define memorystatus_control fixtureMemorystatus
 #include "ServiceRuntime.inc"
+// Shared strict-bool body is already in the verbatim extraction above.
+#include "STDiagnostics.inc"
 
 static NSDictionary *record(NSString *phase,BOOL prior) {
     return @{@"schema":@1,@"origin":@"stband-v1",@"pid":@34,@"birthSec":@125,@"birthUSec":@5,
@@ -219,8 +269,11 @@ static NSMutableDictionary *journal(BOOL withKnob,NSString *phase,BOOL prior,BOO
 }
 static void reset(void) {
     T(!daemonHeld&&!mutationHeld,"previous-case-released-locks");STPolicyEndMutation();
+    diagIOReset();
     disk=[NSMutableDictionary dictionary];knobs=[@{knob:@2,@"kern.memorystatus_freeze_pages_min":@100,
         @"kern.memorystatus_freeze_private_shared_pages_ratio":@50,@"kern.memorystatus_swap_all_apps":@1} mutableCopy];
+    keyboardFixture=keyboardBadInfo=keyboardNoApplication=keyboardCancelPending=keyboardVersionChange=NO;
+    keyboardPIDChange=keyboardFailedSubmit=NO;keyboardPriority=0;keyboardPathReads=0;
     root=supported=requireDaemon=YES;probeDenied=probeWide=NO;
     cancelAfterPending=denyAfterPending=wideAfterPending=readAfterPending=denyAfterSubmit=NO;
     canceled=daemonBusy=mutationBusy=badQuiesce=badIntent=changeAfterPending=failRead=failNative=NO;
@@ -407,12 +460,17 @@ static void testReceipt(void) {
     T([STRuntimeStatus()[@"state"] isEqual:@"not_applied"],"receipt-stale-apply-rejected");
     requireDaemon=YES;T(STRuntimeRestore(NO)==EX_OK,"receipt-restore-setup");
     T([STRuntimeStatus()[@"state"] isEqual:@"quiesced"],"receipt-restored-current");
+    // Keep the original lifecycle gate independently covered for legacy receipts
+    // that predate the new recovery binding; no original assertion is removed.
+    NSMutableDictionary *legacyReceipt=[object(ST_STATUS_LEAF) mutableCopy];[legacyReceipt removeObjectForKey:@"recovery"];put(ST_STATUS_LEAF,legacyReceipt);
     put(ST_BACKUP_LEAF,journal(YES,nil,NO,YES));
     T([STRuntimeStatus()[@"state"] isEqual:@"not_applied"],"receipt-stale-restore-rejected");released();
 }
 #include "test_core_runtime_cases.inc"
 #include "test_capacity_runtime_cases.inc"
 #include "test_service_mutant_cases.inc"
+#include "legacy0621_band_validation.inc"
+#include "test_keyboard_runtime_cases.inc"
 struct Case {const char *name;void (*run)(void);};
 static const struct Case scenarios[]={
     { "missing", testMissing }, { "master-on", testMaster },
@@ -440,9 +498,17 @@ static const struct Case scenarios[]={
     { "capacity-unknown", testCapacityUnknown }, { "capacity-cancel", testCapacityCancel },
     { "capacity-persistence", testCapacityPersistence }, { "capacity-malformed", testCapacityMalformed },
     { "capacity-fresh", testCapacityFreshReceipt }, { "capacity-permission", testCapacityPermission },
-    { "restore-dispatch", testRestoreDispatch }
+    { "restore-dispatch", testRestoreDispatch },
+    { "keyboard-default", testKeyboardDefault }, { "keyboard-apply", testKeyboardApply },
+    { "keyboard-bad-identity", testKeyboardBadIdentity }, { "keyboard-identity-race", testKeyboardIdentityRace },
+    { "keyboard-cancel", testKeyboardCancel }, { "keyboard-save-failed", testKeyboardSaveFailure },
+    { "keyboard-mixed-restore", testKeyboardMixedRestore }, { "keyboard-unknown", testKeyboardUnknown },
+    { "keyboard-off", testKeyboardNormalOff }, { "keyboard-selection-off", testKeyboardSelectionOff },
+    { "keyboard-time", testKeyboardTimes }, { "keyboard-settings", testKeyboardSettings }
 };
+#include "test_diagnostic_runtime_cases.inc"
 int main(int argc,const char **argv) {@autoreleasepool {
+    if(argc==2&&!strncmp(argv[1],"diag-",5))return diagnosticCommand(argv[1]);
     for(size_t i=0;i<sizeof(scenarios)/sizeof(scenarios[0]);i++) {
         if(argc==2&&strcmp(argv[1],scenarios[i].name))continue;
         printf("SERVICE_RUNTIME_CASE_BEGIN %s\n",scenarios[i].name);fflush(stdout);

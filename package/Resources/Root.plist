@@ -10,7 +10,7 @@
 			<key>label</key>
 			<string>原版核心适配</string>
 			<key>footerText</key>
-			<string>默认不套冻结预设。总开关用于容量和主App保护；冻结组需另行明确选择。关闭冻结组只撤销本插件已有记录，不改其它设置。部分原参数会增加耗电或卡顿，收益未验；选中不等于已生效，各项结果单独显示。</string>
+			<string>默认不套冻结预设。总开关用于容量、主App及独立键盘保护；冻结组需另行明确选择。关闭冻结组只撤销本插件已有记录，不改其它设置。部分原参数会增加耗电或卡顿，收益未验；选中不等于已生效，各项结果单独显示。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -105,6 +105,23 @@
 			<true/>
 		</dict>
 		<dict>
+			<key>cell</key><string>PSGroupCell</string>
+			<key>label</key><string>独立键盘保护</string>
+			<key>footerText</key><string>默认关闭；仍受总开关控制，单独选择键盘扩展，不借用主App名单。共享现有名额和低频检查，系统接受不等于永久保活。</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSLinkCell</string>
+			<key>label</key><string>选择受保护键盘</string>
+			<key>bundle</key><string>SwapTunePrefs</string>
+			<key>detail</key><string>STKeyboardListController</string>
+			<key>isController</key><true/>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSTitleValueCell</string>
+			<key>label</key><string>键盘保护选择</string>
+			<key>get</key><string>keyboardSummaryText:</string>
+		</dict>
+		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
@@ -143,6 +160,16 @@
 			<key>cell</key><string>PSTitleValueCell</string>
 			<key>label</key><string>容量应用回执</string>
 			<key>get</key><string>capacityResultText:</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSTitleValueCell</string>
+			<key>label</key><string>自选参数回执</string>
+			<key>get</key><string>customTargetsText:</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSTitleValueCell</string>
+			<key>label</key><string>待恢复事项</string>
+			<key>get</key><string>recoveryText:</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -191,6 +218,33 @@
 			<string>保护应用回执</string>
 			<key>get</key>
 			<string>protectedRunningText:</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSGroupCell</string>
+			<key>label</key><string>本地诊断</string>
+			<key>stDiagnosticsRole</key><string>group</string>
+			<key>footerText</key><string>详细记录默认关闭，独立保存，不更改后台总开关、不触发调优。仅查看或复制本地脱敏摘要，不执行旧报告扫描、不自动上传。</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSSwitchCell</string>
+			<key>label</key><string>详细诊断记录</string>
+			<key>stDiagnosticsRole</key><string>detailed</string>
+			<key>default</key><false/>
+			<key>enabled</key><false/>
+			<key>get</key><string>detailedDiagnostics:</string>
+			<key>set</key><string>setDetailedDiagnostics:specifier:</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSButtonCell</string>
+			<key>label</key><string>查看诊断摘要</string>
+			<key>stDiagnosticsRole</key><string>view</string>
+			<key>action</key><string>viewDiagnostics</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSButtonCell</string>
+			<key>label</key><string>复制诊断摘要</string>
+			<key>stDiagnosticsRole</key><string>copy</string>
+			<key>action</key><string>copyDiagnostics</string>
 		</dict>
 	</array>
 	<key>title</key>

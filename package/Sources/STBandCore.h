@@ -6,7 +6,14 @@
 #include <errno.h>
 
 enum { STB_MAX_PIDS=4096, STB_MAX_RECORDS=32, STB_MAX_PROTECTED=8,
-       STB_MAX_MUTATIONS=8, STB_MAX_SELECTED=128 };
+       STB_MAX_MUTATIONS=8, STB_MAX_SELECTED=128, STB_MAX_PLIST_READS=128 };
+// Main remains the zero/default kind for existing callers. Keyboard eligibility
+// is a separate proof supplied only after validating both Info dictionaries.
+typedef enum { STBKindMain=0, STBKindKeyboard=1, STBKindIneligible=2 } STBKind;
+static inline bool STBTakePlistReads(unsigned *used,unsigned needed) {
+    if(!used||*used>STB_MAX_PLIST_READS||needed>STB_MAX_PLIST_READS-*used)return false;
+    *used+=needed;return true;
+}
 enum { STB_FROZEN=0x02, STB_TRACKED=0x08, STB_PUBLIC_STATES=0x7f,
        STB_APPLICATION=0x1000000, STB_APPLEDAEMON=0x20000, STB_INEXIT=4 };
 typedef enum { STBNew, STBActive, STBPendingEnable, STBUncertainEnable,
@@ -16,14 +23,21 @@ typedef enum { STBSkip, STBApply, STBClear, STBForget, STBDefer } STBAction;
 typedef enum { STBReady, STBUnselected, STBExited, STBIdentityConflict,
     STBQueryFailed, STBSystem, STBExtension, STBForeground, STBAlreadyHigh,
     STBFrozen, STBTracked, STBUnknownState, STBRecorded, STBUncertain,
-    STBCanceled, STBNotRoot, STBUnsupported, STBMasterOff, STBCapacity } STBReason;
+    STBCanceled, STBNotRoot, STBUnsupported, STBMasterOff, STBCapacity,
+    STBKeyboardIdentity, STBKeyboardFlags } STBReason;
 typedef struct {
     bool exists, sameIdentity, thirdParty, mainApp, target, root, canceled;
     bool enabled, selected, master, capacity;
     int queryError, priority;
     uint32_t state;
     STBPhase phase;
+    STBKind kind;
+    bool keyboardIdentity, application;
 } STBInput;
+static inline bool STBEligible(STBInput v) {
+    if(v.kind==STBKindMain)return v.mainApp;
+    return v.kind==STBKindKeyboard&&!v.mainApp&&v.keyboardIdentity&&v.application;
+}
 typedef struct { STBAction action; STBReason reason; } STBDecision;
 static inline STBDecision STBDecide(STBInput v) {
 #define STB_DECIDE(a,r) return (STBDecision){a,r}
@@ -35,8 +49,13 @@ static inline STBDecision STBDecide(STBInput v) {
     if(v.queryError)STB_DECIDE(STBDefer,STBQueryFailed);
     if(!v.exists)STB_DECIDE(STBDefer,STBQueryFailed);
     if(v.state&~STB_PUBLIC_STATES)STB_DECIDE(STBDefer,STBUnknownState);
+    if(v.kind==STBKindKeyboard) {
+        if(!v.keyboardIdentity||v.mainApp)STB_DECIDE(STBDefer,STBKeyboardIdentity);
+        if(!v.application)STB_DECIDE(STBDefer,STBKeyboardFlags);
+    }
     if(!v.thirdParty)STB_DECIDE(STBSkip,STBSystem);
-    if(!v.mainApp)STB_DECIDE(STBSkip,STBExtension);
+    if(v.kind==STBKindMain) { if(!v.mainApp)STB_DECIDE(STBSkip,STBExtension); }
+    else if(!STBEligible(v))STB_DECIDE(STBSkip,STBExtension);
     if(v.state&STB_FROZEN)STB_DECIDE(STBDefer,STBFrozen);
     if(v.state&STB_TRACKED)STB_DECIDE(STBDefer,STBTracked);
     if(v.phase==STBPendingDisable||v.phase==STBUncertainDisable||v.phase==STBDisableFailed)
@@ -61,7 +80,8 @@ static inline const char *STBReasonName(STBReason reason) {
     static const char *const names[]={"ready","unselected","exited","identity-conflict",
         "query-failed","system","extension","foreground","already-high","frozen",
         "tracked","unknown-state","recorded-no-refresh","uncertain-no-replay",
-        "canceled","root-required","target-unsupported","master-off","capacity"};
+        "canceled","root-required","target-unsupported","master-off","capacity",
+        "keyboard-identity-unsupported","keyboard-application-flag-unsupported"};
     return (unsigned)reason<sizeof(names)/sizeof(*names)?names[reason]:"invalid";
 }
 static inline const char *STBErrorName(int error) {

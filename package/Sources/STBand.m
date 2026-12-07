@@ -25,6 +25,8 @@ extern int memorystatus_control(uint32_t command, int32_t pid, uint32_t flags,
 #import "STBandCore.h"
 #import "STLocalRepairCore.h"
 #import "STBandPathCore.h"
+#import "STKeyboard.h"
+#import "STMutations.h"
 #include <sys/sysctl.h>
 extern int proc_pidinfo(int pid,int flavor,uint64_t arg,void *buffer,int buffersize);
 
@@ -171,12 +173,29 @@ static BOOL STBandMainInfo(NSString *path,NSDictionary *info) {
         ![bundle hasPrefix:@"com.apple."]&&[info[@"CFBundlePackageType"] isEqual:@"APPL"]&&
         [info[@"CFBundleExecutable"] isEqual:path.lastPathComponent]&&!info[@"NSExtension"];
 }
+static NSDictionary *STBandKeyboardIdentity(NSString *path) {
+    NSDictionary *parts=STKPathParts(path);if(!parts)return nil;
+    // STBandInfo removes the last component. A synthetic child selects the
+    // parent Info only; it is never used as a PID/executable identity.
+    NSDictionary *parent=STBandInfo([parts[@"parentDirectory"] stringByAppendingPathComponent:@".st-info-child"]);
+    return STKIdentity(path,parent,STBandInfo(path));
+}
+static BOOL STBandIsKeyboard(NSDictionary *identity) {
+    return [identity[@"origin"] isEqual:@"stkeyboard-v1"]||identity[@"keyboardIdentity"]!=nil;
+}
+static BOOL STBandChosen(NSDictionary *identity,NSSet *main,NSDictionary *settings) {
+    if(!STBandIsKeyboard(identity))return [main containsObject:identity[@"bundleIdentifier"]];
+    NSDictionary *key=identity[@"keyboardIdentity"];
+    return STKEnabled(settings)&&STKSelected(settings,key[@"parentIdentifier"],key[@"extensionIdentifier"]);
+}
 static STMProcBSDInfo STBandBirth(NSDictionary *d) {
     STMProcBSDInfo b={0};b.pid=[d[@"pid"] unsignedIntValue];b.startSeconds=[d[@"birthSec"] unsignedLongLongValue];b.startMicros=[d[@"birthUSec"] unsignedLongLongValue];return b;
 }
 static BOOL STBandSame(NSDictionary *a,NSDictionary *b) {
     return a&&b&&STMProcessIdentity(STBandBirth(a),STBandBirth(b))&&
-        [a[@"executable"] isEqual:b[@"executable"]]&&[a[@"bundleIdentifier"] isEqual:b[@"bundleIdentifier"]]&&[a[@"boot"] isEqual:b[@"boot"]];
+        [a[@"executable"] isEqual:b[@"executable"]]&&[a[@"bundleIdentifier"] isEqual:b[@"bundleIdentifier"]]&&[a[@"boot"] isEqual:b[@"boot"]]&&
+        ((!STBandIsKeyboard(a)&&!STBandIsKeyboard(b))||
+         (STBandIsKeyboard(a)&&STBandIsKeyboard(b)&&[a[@"keyboardIdentity"] isEqual:b[@"keyboardIdentity"]]));
 }
 // Only BSD identity, executable/Info.plist and one PID's priority; no task ports
 // or VM-region walk. ESRCH means BSD confirmed exit, not a missing jetsam entry.
@@ -184,19 +203,29 @@ static int STBandRead(pid_t pid,NSString *boot,NSDictionary **out) {
     *out=nil;STMProcBSDInfo a={0},b={0};int error=STBandBSD(pid,&a);if(error)return error;
     NSString *path=nil,*again=nil;error=STBandPath(pid,&path);if(error)return error==ESRCH?EAGAIN:error;
     NSDictionary *info=STBandInfo(path);NSString *bundle=info[@"CFBundleIdentifier"];
+    BOOL keyboardPath=STKPathParts(path)!=nil;
+    NSDictionary *keyboard=keyboardPath?STBandKeyboardIdentity(path):nil;
+    if(keyboardPath&&!keyboard)return EPROTO;
     if(![bundle isKindOfClass:NSString.class]||!bundle.length)return EPROTO;
     STPriorityEntry entry={0};int query=STBandQuery(pid,&entry);
     error=STBandBSD(pid,&b);if(error)return error;
     if(!STMProcessIdentity(a,b))return ESTALE;
     error=STBandPath(pid,&again);if(error)return error==ESRCH?EAGAIN:error;
     NSDictionary *infoAgain=STBandInfo(again);
-    if(![path isEqual:again]||![bundle isEqual:infoAgain[@"CFBundleIdentifier"]])return ESTALE;
-    BOOL third=STBandMainPath(path)&&![bundle hasPrefix:@"com.apple."]&&a.uid==501&&a.ruid==501&&b.uid==501&&b.ruid==501&&
+    NSDictionary *keyboardAgain=keyboardPath?STBandKeyboardIdentity(again):nil;
+    if(![path isEqual:again]||![bundle isEqual:infoAgain[@"CFBundleIdentifier"]]||
+       (keyboardPath&&(![keyboard isEqual:keyboardAgain]||![bundle isEqual:keyboard[@"extensionIdentifier"]])))return ESTALE;
+    BOOL application=(b.flags&STB_APPLICATION)!=0;
+    BOOL third=(STBandMainPath(path)||keyboardPath)&&![bundle hasPrefix:@"com.apple."]&&a.uid==501&&a.ruid==501&&b.uid==501&&b.ruid==501&&
         (b.flags&STB_APPLICATION)&&!(b.flags&(STB_APPLEDAEMON|STB_INEXIT));
-    *out=@{@"pid":@(pid),@"birthSec":@(b.startSeconds),@"birthUSec":@(b.startMicros),
+    if(keyboardPath&&(!(a.flags&STB_APPLICATION)||(a.flags&(STB_APPLEDAEMON|STB_INEXIT))))third=NO;
+    NSMutableDictionary *snapshot=[@{@"pid":@(pid),@"birthSec":@(b.startSeconds),@"birthUSec":@(b.startMicros),
         @"executable":path,@"bundleIdentifier":bundle,@"boot":boot,@"thirdParty":@(third),
         @"mainApp":@(STBandMainInfo(path,info)&&STBandMainInfo(again,infoAgain)),
-        @"priority":@(query?-1:entry.priority),@"publicState":@(query?0:entry.state)};
+        @"application":@(application),@"kind":@(keyboardPath?STBKindKeyboard:STBKindMain),
+        @"priority":@(query?-1:entry.priority),@"publicState":@(query?0:entry.state)} mutableCopy];
+    if(keyboard)snapshot[@"keyboardIdentity"]=keyboard;
+    *out=[snapshot copy];
     return query==ESRCH?EAGAIN:query;
 }
 static STBPhase STBandPhase(NSString *phase) {
@@ -207,20 +236,31 @@ static NSString *STBandPhaseName(STBPhase phase) {
     return @[@"new",@"active",@"pending-enable",@"uncertain-enable",@"enable-failed",@"not-submitted",@"pending-disable",@"uncertain-disable",@"disable-failed"][(NSUInteger)phase];
 }
 static NSDictionary *STBandRecord(NSDictionary *identity,STBPhase phase,int error) {
-    return @{@"schema":@1,@"origin":@"stband-v1",@"pid":identity[@"pid"],@"birthSec":identity[@"birthSec"],
+    BOOL keyboard=STBandIsKeyboard(identity);
+    NSMutableDictionary *record=[@{@"schema":keyboard?@2:@1,@"origin":keyboard?@"stkeyboard-v1":@"stband-v1",@"pid":identity[@"pid"],@"birthSec":identity[@"birthSec"],
         @"birthUSec":identity[@"birthUSec"],@"executable":identity[@"executable"],@"bundleIdentifier":identity[@"bundleIdentifier"],
-        @"boot":identity[@"boot"],@"phase":STBandPhaseName(phase),@"lastErrno":@(error),@"ownershipNotExclusive":@YES};
+        @"boot":identity[@"boot"],@"phase":STBandPhaseName(phase),@"lastErrno":@(error),@"ownershipNotExclusive":@YES} mutableCopy];
+    if(keyboard)record[@"keyboardIdentity"]=identity[@"keyboardIdentity"];
+    return [record copy];
 }
 static BOOL STBandInteger(id n) {
     return [n isKindOfClass:NSNumber.class]&&CFGetTypeID((__bridge CFTypeRef)n)==CFNumberGetTypeID()&&strchr("cCsSiIlLqQ",[n objCType][0]);
 }
 static NSDictionary *STBandValidRecord(id d) {
-    if(![d isKindOfClass:NSDictionary.class]||![d[@"origin"] isEqual:@"stband-v1"]||![d[@"schema"] isEqual:@1])return nil;
+    if(![d isKindOfClass:NSDictionary.class])return nil;
+    BOOL keyboard=[d[@"origin"] isEqual:@"stkeyboard-v1"];
+    if(keyboard) {
+        NSDictionary *identity=STKValidatedIdentity(d[@"keyboardIdentity"]);
+        if([d count]!=12||!STBandInteger(d[@"schema"])||![d[@"schema"] isEqual:@2]||!identity||
+           ![d[@"executable"] isEqual:identity[@"executable"]]||![d[@"bundleIdentifier"] isEqual:identity[@"extensionIdentifier"]]||
+           !STKBoolean(d[@"ownershipNotExclusive"])||![d[@"ownershipNotExclusive"] boolValue])return nil;
+    } else if(![d[@"origin"] isEqual:@"stband-v1"]||![d[@"schema"] isEqual:@1]||d[@"keyboardIdentity"])return nil;
     for(NSString *key in @[@"pid",@"birthSec",@"birthUSec",@"lastErrno"])if(!STBandInteger(d[key]))return nil;
     if([d[@"pid"] longLongValue]<=0||[d[@"pid"] unsignedLongLongValue]>INT_MAX||[d[@"birthSec"] longLongValue]<=0||
         [d[@"birthUSec"] unsignedLongLongValue]>=1000000||[d[@"lastErrno"] longLongValue]<0||[d[@"lastErrno"] longLongValue]>INT_MAX)return nil;
     for(NSString *key in @[@"executable",@"bundleIdentifier",@"boot",@"phase"])if(![d[key] isKindOfClass:NSString.class]||![d[key] length]||[d[key] length]>4095)return nil;
-    if(!STBandMainPath(d[@"executable"])||[d[@"bundleIdentifier"] hasPrefix:@"com.apple."]||STBandPhase(d[@"phase"])==STBNew)return nil;
+    if((keyboard?!STKPathParts(d[@"executable"]):!STBandMainPath(d[@"executable"]))||
+       [d[@"bundleIdentifier"] hasPrefix:@"com.apple."]||STBandPhase(d[@"phase"])==STBNew)return nil;
     return STBandRecord(d,STBandPhase(d[@"phase"]),[d[@"lastErrno"] intValue]);
 }
 BOOL STBandValidateRecords(id records) {
@@ -236,6 +276,9 @@ BOOL STBandValidateRecords(id records) {
 static STBInput STBandInput(NSDictionary *record,NSDictionary *snapshot,int error,BOOL selected,BOOL enabled,BOOL capacity) {
     STBInput v={0};v.exists=snapshot!=nil;v.sameIdentity=error!=ESTALE&&(!record||!snapshot||STBandSame(record,snapshot));
     v.thirdParty=[snapshot[@"thirdParty"] boolValue];v.mainApp=[snapshot[@"mainApp"] boolValue];
+    v.kind=STBandIsKeyboard(snapshot?:record)?STBKindKeyboard:STBKindMain;
+    v.keyboardIdentity=STKValidatedIdentity(snapshot[@"keyboardIdentity"])!=nil;
+    v.application=[snapshot[@"application"] boolValue];
     v.target=STBandSupported();v.root=geteuid()==0;v.canceled=STPolicyCanceled();v.master=STPolicyTuningEnabled();
     v.enabled=enabled;v.selected=selected;v.capacity=capacity;v.queryError=error;v.priority=[snapshot[@"priority"] intValue];
     v.state=[snapshot[@"publicState"] unsignedIntValue];v.phase=record?STBandPhase(record[@"phase"]):STBNew;return v;
@@ -272,18 +315,33 @@ static BOOL STBandSave(NSMutableArray *records,NSArray *next,STBandPersist persi
     if(!saved){result[@"state"]=@"journal-failed";result[@"reason"]=@"journal-save-failed";result[@"failed"]=@([result[@"failed"] intValue]+1);return NO;}
     [records setArray:next];return YES;
 }
-static int STBandGate(BOOL enable,NSString *bundle) {
+static int STBandBaseGate(BOOL enable) {
     if(geteuid()!=0)return EPERM;
     if(!STBandSupported())return ENOTSUP;
     if(STPolicyCanceled())return ECANCELED;
     if(enable&&STPolicyRuntimeRestoreOnly())return EPERM;
+    return 0;
+}
+static int STBandGate(BOOL enable,NSString *bundle) {
+    int base=STBandBaseGate(enable);if(base)return base;
     if(enable&&(!STPolicyTuningEnabled()||![STBandProtectedIdentifiers() containsObject:bundle]))return ECANCELED;
     if(!enable&&!STPolicyRuntimeRestoreOnly()&&!STBClearStillRequested(STPolicyTuningEnabled(),[STBandProtectedIdentifiers() containsObject:bundle]))return ECANCELED;
     return STPolicyWriteAllowed(NULL)?0:EPERM;
 }
+static int STBandIdentityGate(BOOL enable,NSDictionary *identity) {
+    if(!STBandIsKeyboard(identity))return STBandGate(enable,identity[@"bundleIdentifier"]);
+    int base=STBandBaseGate(enable);if(base)return base;
+    NSError *error=nil;id settings=STPathsReadObject(ST_SETTINGS_LEAF,&error);
+    if((error&&error.code!=ENOENT)||!STKSettingsValid(settings?:@{}))return EPROTO;
+    if(!STKValidatedIdentity(identity[@"keyboardIdentity"]))return EPROTO;
+    BOOL selected=STBandChosen(identity,[NSSet set],settings?:@{});
+    if(enable&&(!STPolicyTuningEnabled()||!selected))return ECANCELED;
+    if(!enable&&!STPolicyRuntimeRestoreOnly()&&STPolicyTuningEnabled()&&selected)return ECANCELED;
+    return STPolicyWriteAllowed(NULL)?0:EPERM;
+}
 static int STBandCheck(void *context,bool enable) {
     NSMutableDictionary *c=(__bridge NSMutableDictionary *)context;
-    NSDictionary *expected=c[@"identity"],*snapshot=nil;int e=STBandGate(enable,expected[@"bundleIdentifier"]);if(e)return e;
+    NSDictionary *expected=c[@"identity"],*snapshot=nil;int e=STBandIdentityGate(enable,expected);if(e)return e;
     e=STBandRead([expected[@"pid"] intValue],c[@"boot"],&snapshot);if(e)return e;
     if(!STBandSame(expected,snapshot))return ESTALE;
     STBInput input=STBandInput(enable?nil:expected,snapshot,0,YES,YES,YES);
@@ -292,7 +350,7 @@ static int STBandCheck(void *context,bool enable) {
     if(decision.action!=(enable?STBApply:STBClear))return EBUSY;
     // Persist may execute arbitrary journal IO; this check runs a second time
     // after it. Permission/master/list are checked again AFTER identity reads.
-    return STBandGate(enable,expected[@"bundleIdentifier"]);
+    return STBandIdentityGate(enable,expected);
 }
 static bool STBandIntent(void *context,bool enable) {
     NSMutableDictionary *c=(__bridge NSMutableDictionary *)context;NSMutableArray *records=c[@"records"];
@@ -311,7 +369,8 @@ static int STBandObserve(void *context) {
     int e=STBandRead([c[@"identity"][@"pid"] intValue],c[@"boot"],&after);if(e)return e;
     if(!STBandSame(c[@"identity"],after))return ESTALE;
     c[@"after"]=after;
-    if(![after[@"thirdParty"] boolValue]||![after[@"mainApp"] boolValue]||([after[@"publicState"] unsignedIntValue]&(STB_FROZEN|STB_TRACKED)))return EBUSY;
+    STBInput eligibility=STBandInput(nil,after,0,YES,YES,YES);
+    if(![after[@"thirdParty"] boolValue]||!STBEligible(eligibility)||([after[@"publicState"] unsignedIntValue]&(STB_FROZEN|STB_TRACKED)))return EBUSY;
     if([after[@"publicState"] unsignedIntValue]&~STB_PUBLIC_STATES)return EPROTO;
     if([c[@"nativeAccepted"] boolValue]&&[c[@"enable"] boolValue]&&[after[@"priority"] intValue]<ST_PROTECT_PRIORITY)return EAGAIN;
     return 0; // Observable consistency, NEVER evidence of exclusive ownership.
@@ -350,7 +409,7 @@ NSDictionary *STBandReconcile(NSArray<NSString *> *selected,NSArray<NSDictionary
     NSMutableDictionary *r=[@{@"state":@"ok",@"reason":@"reconciled",@"records":@[],@"events":[NSMutableArray array],
         @"attempted":@0,@"changed":@0,@"failed":@0,@"deferred":@0,@"ownershipNotExclusive":@YES,
         @"permissionVerified":@NO,@"journalUnchanged":@YES,@"maxProtected":@(STB_MAX_PROTECTED),
-        @"discovery":[@{@"pathPolicy":@"lexical-main-app-v2",@"limit":@(STB_MAX_PIDS),@"scanned":@0,@"matchedMainCandidates":@0,@"scanState":@"not-run",@"skipCounts":[NSMutableDictionary dictionary]} mutableCopy]} mutableCopy];
+        @"discovery":[@{@"pathPolicy":@"lexical-main-and-keyboard-v3",@"limit":@(STB_MAX_PIDS),@"scanned":@0,@"matchedMainCandidates":@0,@"matchedKeyboardCandidates":@0,@"scanState":@"not-run",@"skipCounts":[NSMutableDictionary dictionary]} mutableCopy]} mutableCopy];
     NSMutableArray *records=[NSMutableArray array];NSMutableSet *seen=[NSMutableSet set];
     // Malformed journals are never repaired by dropping unknown rows and then
     // enabling new targets. Parent must keep the original journal on error.
@@ -371,6 +430,12 @@ NSDictionary *STBandReconcile(NSArray<NSString *> *selected,NSArray<NSDictionary
         }
         [chosen addObject:item];
     }
+    NSError *settingsError=nil;id storedSettings=STPathsReadObject(ST_SETTINGS_LEAF,&settingsError);
+    NSDictionary *settings=storedSettings?:@{};
+    if((settingsError&&settingsError.code!=ENOENT)||!STKSettingsValid(settings)) {
+        r[@"state"]=@"invalid-input";r[@"reason"]=@"invalid-keyboard-settings";r[@"failed"]=@1;return r;
+    }
+    BOOL keyboardSelected=STKEnabled(settings)&&STKTargets(settings).count>0;
     if(!STBandSupported()||geteuid()!=0){r[@"state"]=@"unavailable";r[@"reason"]=STBandSupported()?@"root-required":@"target-unsupported";r[@"failed"]=@1;return r;}
     if(!dryRun&&!persist){r[@"state"]=@"unavailable";r[@"reason"]=@"persist-required";r[@"failed"]=@1;return r;}
     NSString *boot=STBandBoot();if(!boot){r[@"state"]=@"unavailable";r[@"reason"]=@"boot-identity-unreadable";r[@"failed"]=@1;return r;}
@@ -382,7 +447,7 @@ NSDictionary *STBandReconcile(NSArray<NSString *> *selected,NSArray<NSDictionary
         NSUInteger index=[records indexOfObject:record];pid_t pid=[record[@"pid"] intValue];
         if(![record[@"boot"] isEqual:boot]){STBandNote(r,pid,@"boot-identity-conflict",ESTALE,NO,YES);continue;}
         NSDictionary *snapshot=nil;int error=STBandRead(pid,boot,&snapshot);
-        STBInput input=STBandInput(record,snapshot,error,[chosen containsObject:record[@"bundleIdentifier"]],enabled,YES);
+        STBInput input=STBandInput(record,snapshot,error,STBandChosen(record,chosen,settings),enabled,YES);
         STBDecision d=STBDecide(input);
         if(d.action==STBForget) {
             STBandNote(r,pid,dryRun?@"would-forget-exited":@"exited",0,NO,NO);
@@ -398,14 +463,14 @@ NSDictionary *STBandReconcile(NSArray<NSString *> *selected,NSArray<NSDictionary
     }
     // Reuse the original fixed-size proc_listallpids/path/Info.plist approach,
     // but never repeatedly write a band or inspect tasks/VM regions.
-    if(running&&enabled&&chosen.count&&STPolicyTuningEnabled()&&!STPolicyCanceled()) {
+    if(running&&enabled&&(chosen.count||keyboardSelected)&&STPolicyTuningEnabled()&&!STPolicyCanceled()) {
         r[@"discovery"][@"scanState"]=@"entered";
         pid_t *pids=calloc(STB_MAX_PIDS,sizeof(*pids));errno=0;
         int count=pids?proc_listallpids(pids,STB_MAX_PIDS*(int)sizeof(*pids)):-1;
         if(count<=0||count>=STB_MAX_PIDS)STBandNote(r,0,@"process-list-failed-or-truncated",pids?(errno?:EOVERFLOW):ENOMEM,YES,NO);
         else {
             qsort(pids,(size_t)count,sizeof(*pids),STMComparePID);
-            NSUInteger plistReads=0,inspected=0;
+            unsigned plistReads=0;NSUInteger inspected=0;
             for(int i=0;i<count;i++) {
                 if(STPolicyCanceled()){STBandNote(r,0,@"canceled",ECANCELED,NO,YES);break;}
                 pid_t pid=pids[i];
@@ -414,19 +479,33 @@ NSDictionary *STBandReconcile(NSArray<NSString *> *selected,NSArray<NSDictionary
                 if([seen containsObject:@(pid)]){STBandDiscoverySkip(r,@"already-seen-pid");continue;}
                 [seen addObject:@(pid)];STBandDiscoveryScanned(r);NSString *path=nil;int e=STBandPath(pid,&path);
                 if(e){STBandDiscoverySkip(r,STBandDiscoveryReason(NO,NO,NO,NO,NO,NO,NO));continue;}
-                if(STBandExtensionPath(path)){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,NO,NO,NO,NO,NO,YES));continue;}
-                if(!STBandMainPath(path)){STBandDiscoverySkip(r,@(STBPReason(STBPClassify(path.UTF8String))));continue;}
-                if(++plistReads>128){STBandNote(r,0,@"plist-read-budget",0,NO,YES);break;}
-                NSDictionary *info=STBandInfo(path);if(!info){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,YES,NO,NO,NO,NO,NO));continue;}
-                NSString *bundle=info[@"CFBundleIdentifier"];
-                if(![bundle isKindOfClass:NSString.class]||!bundle.length){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,YES,YES,NO,NO,NO,NO));continue;}
-                if(![chosen containsObject:bundle]){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,YES,YES,YES,NO,NO,NO));continue;}
-                if(!STBandMainInfo(path,info)){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,YES,YES,YES,YES,NO,NO));STBandNote(r,pid,@"not-third-party-main-app",0,NO,NO);continue;}
-                STBandDiscoveryCandidate(r);
+                BOOL keyboard=STBandExtensionPath(path);NSDictionary *keyboardIdentity=nil;NSString *bundle=nil;
+                if(keyboard) {
+                    if(!keyboardSelected){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,NO,NO,NO,NO,NO,YES));continue;}
+                    if(!STKPathParts(path)){STBandDiscoverySkip(r,@"unsupported-extension-path");continue;}
+                    if(!STBTakePlistReads(&plistReads,2)){STBandNote(r,0,@"plist-read-budget",0,NO,YES);break;}
+                    keyboardIdentity=STBandKeyboardIdentity(path);
+                    if(!keyboardIdentity){STBandDiscoverySkip(r,@"keyboard-identity-invalid");continue;}
+                    if(!STKSelected(settings,keyboardIdentity[@"parentIdentifier"],keyboardIdentity[@"extensionIdentifier"])) {
+                        STBandDiscoverySkip(r,@"keyboard-not-selected");continue;
+                    }
+                    bundle=keyboardIdentity[@"extensionIdentifier"];
+                    r[@"discovery"][@"matchedKeyboardCandidates"]=@([r[@"discovery"][@"matchedKeyboardCandidates"] unsignedIntegerValue]+1);
+                } else {
+                    if(!STBandMainPath(path)){STBandDiscoverySkip(r,@(STBPReason(STBPClassify(path.UTF8String))));continue;}
+                    if(!STBTakePlistReads(&plistReads,1)){STBandNote(r,0,@"plist-read-budget",0,NO,YES);break;}
+                    NSDictionary *info=STBandInfo(path);if(!info){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,YES,NO,NO,NO,NO,NO));continue;}
+                    bundle=info[@"CFBundleIdentifier"];
+                    if(![bundle isKindOfClass:NSString.class]||!bundle.length){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,YES,YES,NO,NO,NO,NO));continue;}
+                    if(![chosen containsObject:bundle]){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,YES,YES,YES,NO,NO,NO));continue;}
+                    if(!STBandMainInfo(path,info)){STBandDiscoverySkip(r,STBandDiscoveryReason(YES,YES,YES,YES,YES,NO,NO));STBandNote(r,pid,@"not-third-party-main-app",0,NO,NO);continue;}
+                    STBandDiscoveryCandidate(r);
+                }
                 if(++inspected>STB_MAX_RECORDS){STBandNote(r,0,@"identity-read-budget",0,NO,YES);break;}
                 NSDictionary *snapshot=nil;e=STBandRead(pid,boot,&snapshot);
                 // Bind selection discovery to the independently re-read bundle.
-                if(snapshot&&(![snapshot[@"executable"] isEqual:path]||![snapshot[@"bundleIdentifier"] isEqual:bundle]))e=ESTALE;
+                if(snapshot&&(![snapshot[@"executable"] isEqual:path]||![snapshot[@"bundleIdentifier"] isEqual:bundle]||
+                   (keyboard&&![snapshot[@"keyboardIdentity"] isEqual:keyboardIdentity])))e=ESTALE;
                 BOOL capacity=records.count<STB_MAX_PROTECTED&&[r[@"attempted"] unsignedIntValue]<STB_MAX_MUTATIONS;
                 STBDecision d=STBDecide(STBandInput(nil,snapshot,e,YES,enabled,capacity));
                 if(d.action==STBApply) {
@@ -437,7 +516,7 @@ NSDictionary *STBandReconcile(NSArray<NSString *> *selected,NSArray<NSDictionary
         }
         free(pids);
     } else {
-        STBandDiscoverySkip(r,!running?@"prior-operation-stopped":!enabled?@"master-disabled":!chosen.count?@"empty-selection":
+        STBandDiscoverySkip(r,!running?@"prior-operation-stopped":!enabled?@"master-disabled":!(chosen.count||keyboardSelected)?@"empty-selection":
             STPolicyCanceled()?@"scan-canceled":@"master-changed-before-scan");
     }
     NSMutableDictionary *discovery=r[@"discovery"];
