@@ -31,6 +31,7 @@ def main():
   stages.append({'label':label,'command':cmd,'exit':r.returncode,'sha256':sha(log)});(out/'STAGES.json').write_text(json.dumps(stages,indent=2)+'\n');print('STAGE',label,'exit',r.returncode,flush=True)
   require(r.returncode==0,label+' failed; no retry')
  run('exact-inputs-real-git',[sys.executable,'-S',str(C/'test_inputs.py')])
+ run('single-symbol-source-scope',[sys.executable,'-S',str(C/'test_hardening_source.py')])
  with tempfile.TemporaryDirectory(prefix='dyyy-four-complete-') as t:
   w=pathlib.Path(t);baseline(w/'before');shutil.copytree(ROOT/'debs',w/'candidate/debs');shutil.copytree(C/'tests',w/'tests',ignore=shutil.ignore_patterns('__pycache__'));(w/'evidence').mkdir()
   scope=json.loads((C/'SCOPE.json').read_text());b=inventory(w/'before/debs/DYYY');changed={n for n in actual if actual[n]!=b[n]};require(set(actual)==set(b) and changed==set(scope['changed']),'product path or scope differs')

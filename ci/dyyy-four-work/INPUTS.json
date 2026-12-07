@@ -1,10 +1,10 @@
 {
   "files": {
     ".github/workflows/build-dyyy-41.1.yml": {
-      "bytes": 6763,
-      "git_blob": "ec5658bc85a252e72afb9b29b3a8093cbd9d45a1",
+      "bytes": 7330,
+      "git_blob": "0d55aa854946dd828a430d3c01f38e32cc9087fe",
       "mode": 420,
-      "sha256": "ec389704af4ca7a2199927d92f4290b8bf75077f39295588f7121ba682ec9f4c"
+      "sha256": "60b8a9546789f28d8ed701b375c94b19b85a1bc2522ae5ab1b14de5e5b31f0fe"
     },
     "ci/dyyy-cpu-work/BASELINE.json": {
       "bytes": 181,
@@ -91,10 +91,10 @@
       "sha256": "445b74169c2264818172a37136b1202d3664b94b86177abd5ceeaa7fea8d54f8"
     },
     "ci/dyyy-four-work/SCOPE.json": {
-      "bytes": 2313,
-      "git_blob": "f3607c2a4f73a310df6cb97a350351bcaec996d3",
+      "bytes": 2407,
+      "git_blob": "3db088a5ad59a0bac24f18b7ec7d25e2d7bc8d6a",
       "mode": 420,
-      "sha256": "3bfa1579b3e93ab9ec1a9a7ba5638fd4fb49e5f828e41c5f274d37496bf74b0c"
+      "sha256": "0c93b9552ab6597e43b631b87c7d226ebee7bc8bd27e5f1048dba309c18c1059"
     },
     "ci/dyyy-four-work/baseline-delivered.json": {
       "bytes": 27152,
@@ -104,21 +104,39 @@
     },
     "ci/dyyy-four-work/check_inputs.py": {
       "bytes": 3537,
-      "git_blob": "e0a6207074cd2567a94377a31640f1e6534d47ea",
+      "git_blob": "cc119d18a9b99693444db6a0843b21eaefb10edb",
       "mode": 420,
-      "sha256": "ffa8b8dc2cd3d323d3cf039494870de88f806ee64e6a827862114928fdeb9c6b"
+      "sha256": "c5b049b7467997698aee9e1e5160ba3b163d32ea00e1cd48401e5739473bdfed"
+    },
+    "ci/dyyy-four-work/hardening-baseline.json": {
+      "bytes": 18630,
+      "git_blob": "e99934c91d315f58029c2760350f39dc2508c6f3",
+      "mode": 420,
+      "sha256": "8646e3ad8eedb05d0ad3bfa84f28b4539b65756aafdf47773206765d067a94d4"
     },
     "ci/dyyy-four-work/run_ci.py": {
-      "bytes": 6766,
-      "git_blob": "3c904ee436cf3da64639a18db129fc55691e472a",
+      "bytes": 6857,
+      "git_blob": "93563a3cd148dcee6a0becc24f9a3eada4a16bba",
       "mode": 420,
-      "sha256": "6f3305eff04fc607927da7821e9e9ab87d7f81cd50874fb31b5323d5dc30b378"
+      "sha256": "8200952413b4c320f1a3fe1f2385229d0607618b1303d6a01ea07e9cdf17bfc4"
+    },
+    "ci/dyyy-four-work/test_hardening_source.py": {
+      "bytes": 4112,
+      "git_blob": "57530710f0e6bc7da7f73943272667d0b2079bba",
+      "mode": 420,
+      "sha256": "f113393804677dae79eead71d541fb21bc2408c70f400e7363ef3e75f05270ae"
     },
     "ci/dyyy-four-work/test_inputs.py": {
       "bytes": 5001,
-      "git_blob": "1455c566188a211d05f2e9c94070c3010ab8562c",
+      "git_blob": "058485195fc3bbb3ea6bd672327bd43952eea871",
       "mode": 420,
-      "sha256": "5bf98fb3632a7a05ef65241352c6e9dd8feee4264f741235cd8b40c3bfe8c6ea"
+      "sha256": "4fd54e5efe0ec6157a0af0741b7dff3c5a1aa46bf447ed7ab9bd8ebecc048d69"
+    },
+    "ci/dyyy-four-work/test_symbols.py": {
+      "bytes": 5633,
+      "git_blob": "3aba3cc57c02be2e6a9920ef0e61f95fbabf9cbb",
+      "mode": 420,
+      "sha256": "01d5ba4e00bca46d0aaddec85cca2f83ecb3d9870aaa0c52a00e1df5afb420cc"
     },
     "ci/dyyy-four-work/tests/comment_native.m.in": {
       "bytes": 10756,
@@ -251,6 +269,12 @@
       "git_blob": "83dcc21efb2369d39c188061618102661c141b01",
       "mode": 420,
       "sha256": "d23d3eb2568c93fec3648c9eec1b2e1cc84b1f3d03870614999e8a71902ad029"
+    },
+    "ci/dyyy-four-work/verify_symbols.py": {
+      "bytes": 4199,
+      "git_blob": "a47421941e162483db23e31c64102d48856c2da4",
+      "mode": 420,
+      "sha256": "0704c317d16073499a684d5381afccea3c9f3ee0aa6df46ac46005563264937f"
     },
     "ci/dyyy-regex-cache/INPUTS.json": {
       "bytes": 17123,
@@ -488,9 +512,9 @@
     },
     "debs/DYYY/DYYYConstants.h": {
       "bytes": 1302,
-      "git_blob": "086ba90a593d82d5e93d9a48341cca78ffe0d5aa",
+      "git_blob": "7d8b255fea371ef690fa93a613f49916f8de3608",
       "mode": 420,
-      "sha256": "ba71a63c68169cc9319fbdb236b9100e611624195d0fedb70d55efe72c32687a"
+      "sha256": "302df1f88bf6582702597920b50a8822f6c91c0322c6f1af0ce55e9ee0bd1c42"
     },
     "debs/DYYY/DYYYCustomInputView.h": {
       "bytes": 1026,
@@ -799,10 +823,10 @@
       "sha256": "0850ac2a2aa524308a158f1cafcac48ba4bd873f6c072622dbb9f2ab316c4425"
     },
     "debs/DYYY/DYYYUtils.h": {
-      "bytes": 14368,
-      "git_blob": "8b22a5f6090d90a5716c4553f382a66bf2925369",
+      "bytes": 14406,
+      "git_blob": "36d1540fd443279ec2bd8ced343b4eeff10ed6cf",
       "mode": 420,
-      "sha256": "38283f67ed7304f0248f33c363e9f54100eb2292d2181ee2933bed206233cae2"
+      "sha256": "b1ee609b11195cad72dd08e9e7d2830dbf4dd0de1fc5089167f4d7fd59dffe71"
     },
     "debs/DYYY/DYYYUtils.m": {
       "bytes": 110041,
@@ -830,11 +854,11 @@
     },
     "debs/DYYY/control": {
       "bytes": 365,
-      "git_blob": "8828c69d154d61f406395c51254d09ab67aef087",
+      "git_blob": "ef5057d0f34d8e756d35bf3ae4f231e11c466700",
       "mode": 420,
-      "sha256": "dab5c95c89600959e41ffb9422deef09c83b15cb404b136dc474afdf7fa304c4"
+      "sha256": "a3d8cd9c6ffa2cd4d7db4de5ba7df274f809d9d65ec550b2cc0fca49bec10c26"
     }
   },
-  "parent": "1af76b69347d0dab7162f290ae74eb6325c2dfe2",
-  "version": "2.3-1+niubi41.1.4"
+  "parent": "954dfbcb0b2698fd62472c72a573147fd1d18db0",
+  "version": "2.3-1+niubi41.1.5"
 }

@@ -9,7 +9,7 @@ import check_inputs as gate
 class InputTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp=tempfile.TemporaryDirectory(prefix='dyyy4114-input-fixture-'); cls.top=pathlib.Path(cls.tmp.name); cls.root=cls.top/'repo'; cls.root.mkdir()
+        cls.tmp=tempfile.TemporaryDirectory(prefix='dyyy4115-input-fixture-'); cls.top=pathlib.Path(cls.tmp.name); cls.root=cls.top/'repo'; cls.root.mkdir()
         (cls.top/'empty.config').write_text('')
         cls.env={k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
         cls.env.update(GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL=str(cls.top/'empty.config'),GIT_TERMINAL_PROMPT='0',GIT_NO_LAZY_FETCH='1',GIT_AUTHOR_NAME='Local Input Fixture',GIT_AUTHOR_EMAIL='fixture@example.invalid',GIT_COMMITTER_NAME='Local Input Fixture',GIT_COMMITTER_EMAIL='fixture@example.invalid')
