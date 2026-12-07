@@ -32,6 +32,8 @@ def main():
   require(r.returncode==0,label+' failed; no retry')
  run('exact-inputs-real-git',[sys.executable,'-S',str(C/'test_inputs.py')])
  run('single-symbol-source-scope',[sys.executable,'-S',str(C/'test_hardening_source.py')])
+ run('hotpath-source-scope',[sys.executable,'-S',str(C/'test_hotpath_source.py')])
+ run('hotpath-source-bad-8',[sys.executable,'-S',str(C/'run_hotpath_mutations.py'),str(out/'hotpath-mutants')])
  with tempfile.TemporaryDirectory(prefix='dyyy-four-complete-') as t:
   w=pathlib.Path(t);baseline(w/'before');shutil.copytree(ROOT/'debs',w/'candidate/debs');shutil.copytree(C/'tests',w/'tests',ignore=shutil.ignore_patterns('__pycache__'));(w/'evidence').mkdir()
   scope=json.loads((C/'SCOPE.json').read_text());b=inventory(w/'before/debs/DYYY');changed={n for n in actual if actual[n]!=b[n]};require(set(actual)==set(b) and changed==set(scope['changed']),'product path or scope differs')

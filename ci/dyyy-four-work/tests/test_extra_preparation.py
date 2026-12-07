@@ -14,7 +14,8 @@ class ExtraPreparation(unittest.TestCase):
     for marker in ['/* PRODUCTION_LIVE */','/* PRODUCTION_OBSERVER */','/* RELOAD */','/* PRODUCTION_EXCERPTS */','/* PRODUCTION_UTILS */','/* PRODUCTION_COMMENT_TAIL */','/* PRODUCTION_HEADER */','/* PRODUCTION_EXTENSION */','/* PRODUCTION_COORDINATOR */','/* PRODUCTION_ENSURE */']:
      self.assertNotIn(marker,t)
  def test_native_mutants_are_changed_product_source_not_compiler_errors(self):
-  folder=R/'evidence/native-mutants-prepared';rows=json.loads((folder/'MANIFEST.json').read_text())['rows'];self.assertGreaterEqual(len(rows),7)
+  folder=R/'evidence/native-mutants-prepared';rows=json.loads((folder/'MANIFEST.json').read_text())['rows'];self.assertEqual(len(rows),15)
+  self.assertEqual({r['label'] for r in rows},{'LIVE_LATE_IDENTITY','LIVE_DISABLED_FORCE_LOAD','LIVE_DETACHED_REINSTALL','OBSERVER_STRONG_OWNER','OBSERVER_NO_INVALIDATION','CONFIG_MISSING_POSITION','SPEED_REPARSES','COMMENT_REPEATS_EFFECT','COMMENT_NO_REDISCOVERY','COORD_REENTRY_LOST','COORD_RESELECTS_RESOLVED','CACHE_IGNORES_TEXT','CACHE_RETAINS_MUTABLE_KEY','DEFAULTS_BURST_UNCOALESCED','DEFAULTS_PENDING_STUCK'})
   self.assertEqual(len({r['label'] for r in rows}),len(rows))
   for row in rows:
    good=R/'candidate/debs/DYYY'/row['original_source'];bad=folder/row['mutated_source'];fixture=folder/row['fixture']

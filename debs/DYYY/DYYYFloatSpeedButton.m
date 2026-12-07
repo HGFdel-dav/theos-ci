@@ -93,18 +93,35 @@ static BOOL DYYYSpeedOptionsCoverRequiredPlaybackSpeeds(NSArray<NSString *> *spe
            DYYYSpeedOptionsContainSpeed(speedOptions, longPressSpeed);
 }
 
-// One coherent list per public operation; no cross-notification cache.
+// Cache only the pure parse result, never defaults, indices or normalized state.
+// Main-thread ownership avoids shared cache mutation on player worker callbacks.
+static NSArray<NSString *> *DYYYCachedParsedSpeedOptionsFromString(NSString *speedConfig) {
+    if (!NSThread.isMainThread) {
+        return DYYYParsedSpeedOptionsFromString(speedConfig);
+    }
+    static NSString *cachedConfig;
+    static NSArray<NSString *> *cachedOptions;
+    if (cachedOptions && [cachedConfig isEqualToString:speedConfig]) {
+        return cachedOptions;
+    }
+    NSArray<NSString *> *options = [DYYYParsedSpeedOptionsFromString(speedConfig) copy];
+    cachedConfig = [speedConfig copy];
+    cachedOptions = options;
+    return options;
+}
+
+// Read settings and required playback speeds on every public operation.
 static NSArray<NSString *> *DYYYNormalizedSpeedOptions(BOOL *didChange) {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSString *speedConfig = DYYYSpeedSettingsStringFromValue([defaults objectForKey:@"DYYYSpeedSettings"]);
-    NSArray<NSString *> *validSpeeds = DYYYParsedSpeedOptionsFromString(speedConfig ?: @"");
+    NSArray<NSString *> *validSpeeds = DYYYCachedParsedSpeedOptionsFromString(speedConfig ?: @"");
     BOOL shouldUseDefaultSettings = speedConfig.length == 0 ||
                                     validSpeeds.count == 0 ||
                                     !DYYYSpeedOptionsCoverRequiredPlaybackSpeeds(validSpeeds);
     BOOL changed = shouldUseDefaultSettings && ![speedConfig isEqualToString:kDYYYDefaultSpeedSettingsString];
     if (changed) {
         [defaults setObject:kDYYYDefaultSpeedSettingsString forKey:@"DYYYSpeedSettings"];
-        validSpeeds = DYYYParsedSpeedOptionsFromString(kDYYYDefaultSpeedSettingsString);
+        validSpeeds = DYYYCachedParsedSpeedOptionsFromString(kDYYYDefaultSpeedSettingsString);
     }
     if (didChange) *didChange = changed;
     return validSpeeds;

@@ -32,7 +32,7 @@ class SpeedContracts(unittest.TestCase):
   self.assertEqual(body.count('DYYYNormalizedSpeedOptions(NULL)'),1);self.assertNotIn('DYYYNormalizeSpeedSettingsForRequiredSpeeds()',body)
  def test_normalization_preserves_required_speeds(self):
   body=function(self.speed,'static NSArray<NSString *> *DYYYNormalizedSpeedOptions(')
-  for t in ['speedConfig.length == 0','validSpeeds.count == 0','DYYYSpeedOptionsCoverRequiredPlaybackSpeeds(validSpeeds)','DYYYParsedSpeedOptionsFromString(kDYYYDefaultSpeedSettingsString)','if (didChange) *didChange = changed'] :self.assertIn(t,body)
+  for t in ['speedConfig.length == 0','validSpeeds.count == 0','DYYYSpeedOptionsCoverRequiredPlaybackSpeeds(validSpeeds)','DYYYCachedParsedSpeedOptionsFromString(kDYYYDefaultSpeedSettingsString)','if (didChange) *didChange = changed'] :self.assertIn(t,body)
  def test_match_stores_same_list_index(self):
   body=function(self.speed,'BOOL setCurrentSpeedValue(')
   self.assertIn('DYYYSpeedValuesMatch',body);self.assertIn('setInteger:index',body);self.assertNotIn('setCurrentSpeedIndex(index)',body)

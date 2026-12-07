@@ -15,7 +15,8 @@ class Prepared(unittest.TestCase):
    for entry in row['bodies']:
     raw=function((R/phase/'debs/DYYY'/entry['source']).read_text(),entry['signature']);self.assertEqual(hashlib.sha256(raw.encode()).hexdigest(),entry['raw_sha256'])
     if entry.get('instrumentation'):
-     i=raw.index('{');raw=raw[:i+1]+'\n    gParses++;'+raw[i+1:]
+     counter={'gParses entry counter only':'gParses','gOptionReads entry counter only':'gOptionReads'}[entry['instrumentation']]
+     i=raw.index('{');raw=raw[:i+1]+'\n    '+counter+'++;'+raw[i+1:]
     self.assertEqual(fixture.count(raw),1)
  def test_reload_exact_allowlisted_bridge(self):
   for phase in ['before','candidate']:

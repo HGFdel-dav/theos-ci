@@ -1,0 +1,420 @@
+{
+  "changed": [
+    "DYYYFloatSpeedButton.m",
+    "DYYYFloatingButtonCoordinator.m",
+    "DYYYConstants.h",
+    "control"
+  ],
+  "commit": "dab2c4cf983008508e394853cb7f261db776ff7e",
+  "coordinator_observers": 1,
+  "edits": {
+    "DYYYConstants.h": [
+      {
+        "label": "runtime-version-only",
+        "new": "#define DYYY_VERSION @\"2.3-1+niubi41.1.6\"",
+        "new_sha256": "39440231931cd07f7cb164727d4aac9069eb78b2e27da392af592f3f4f4effda",
+        "old": "#define DYYY_VERSION @\"2.3-1+niubi41.1.5\""
+      }
+    ],
+    "DYYYFloatSpeedButton.m": [
+      {
+        "label": "pure-parse-cache",
+        "new": "// Cache only the pure parse result, never defaults, indices or normalized state.\n// Main-thread ownership avoids shared cache mutation on player worker callbacks.\nstatic NSArray<NSString *> *DYYYCachedParsedSpeedOptionsFromString(NSString *speedConfig) {\n    if (!NSThread.isMainThread) {\n        return DYYYParsedSpeedOptionsFromString(speedConfig);\n    }\n    static NSString *cachedConfig;\n    static NSArray<NSString *> *cachedOptions;\n    if (cachedOptions && [cachedConfig isEqualToString:speedConfig]) {\n        return cachedOptions;\n    }\n    NSArray<NSString *> *options = [DYYYParsedSpeedOptionsFromString(speedConfig) copy];\n    cachedConfig = [speedConfig copy];\n    cachedOptions = options;\n    return options;\n}\n\n// Read settings and required playback speeds on every public operation.\n",
+        "new_sha256": "664a0648b525fb37b438a1c88fdde7536435ac2667981d518c993221b9b85019",
+        "old": "// One coherent list per public operation; no cross-notification cache.\n"
+      },
+      {
+        "label": "normal-parse-call",
+        "new": "NSArray<NSString *> *validSpeeds = DYYYCachedParsedSpeedOptionsFromString(speedConfig ?: @\"\");",
+        "new_sha256": "4102b388de7784c5b74715f63fd4fb6d3cb1dcbfb4d078457365132ae48c991a",
+        "old": "NSArray<NSString *> *validSpeeds = DYYYParsedSpeedOptionsFromString(speedConfig ?: @\"\");"
+      },
+      {
+        "label": "fallback-parse-call",
+        "new": "validSpeeds = DYYYCachedParsedSpeedOptionsFromString(kDYYYDefaultSpeedSettingsString);",
+        "new_sha256": "e5881d80faec37693510d986f9cff3d33ae3065f77555f697a8abc8080c4e409",
+        "old": "validSpeeds = DYYYParsedSpeedOptionsFromString(kDYYYDefaultSpeedSettingsString);"
+      }
+    ],
+    "DYYYFloatingButtonCoordinator.m": [
+      {
+        "label": "pending-flag",
+        "new": "@property(nonatomic, assign) BOOL configurationDirty;\n// Access only under @synchronized(self), including background notifications.\n@property(nonatomic, assign) BOOL defaultsRefreshScheduled;\n",
+        "new_sha256": "434f5ea7647cc0c1bf7a58cd4f1490e3025919912c26885a07205a779fca2ce1",
+        "old": "@property(nonatomic, assign) BOOL configurationDirty;\n"
+      },
+      {
+        "label": "coalesced-callback",
+        "new": "- (void)defaultsDidChange:(NSNotification *)notification {\n    // Coalesce before enqueueing, not after one block per notification.\n    @synchronized (self) {\n        if (self.defaultsRefreshScheduled) return;\n        self.defaultsRefreshScheduled = YES;\n    }\n    dispatch_async(dispatch_get_main_queue(), ^{\n        @synchronized (self) {\n            self.defaultsRefreshScheduled = NO;\n        }\n        self.configurationDirty = YES;\n        [DYYYFloatingButtonCoordinator setNeedsRefresh];\n    });\n}",
+        "new_sha256": "4cefc298ceeffc69155f83a806f7f989521b64287f9665de863c38aebd449db8",
+        "old": "- (void)defaultsDidChange:(NSNotification *)notification {\n    // \u500d\u901f\u7d22\u5f15\u3001\u62d6\u52a8\u4f4d\u7f6e\u7b49\u4e5f\u4f1a\u4ea7\u751f\u901a\u77e5\uff0c\u540c\u4e00\u8f6e\u4e3b\u961f\u5217\u53ea\u5408\u5e76\u5237\u65b0\u4e00\u6b21\u3002\n    dispatch_async(dispatch_get_main_queue(), ^{\n        self.configurationDirty = YES;\n        [DYYYFloatingButtonCoordinator setNeedsRefresh];\n    });\n}"
+      }
+    ],
+    "control": [
+      {
+        "label": "package-version-only",
+        "new": "Version: 2.3-1+niubi41.1.6",
+        "new_sha256": "acfbdc8923389c14365525bcaf6c09af05bb3a8beda79f74814c873faab2a5e5",
+        "old": "Version: 2.3-1+niubi41.1.5"
+      }
+    ]
+  },
+  "files": {
+    ".clang-format": {
+      "mode": 420,
+      "sha256": "11ec08288b1b883917cac359cd6b4b4644cf48ab84415bc3a3ea8a265f5512d1"
+    },
+    ".gitignore": {
+      "mode": 420,
+      "sha256": "648134422422a0c292fc656fef96931761e9b4bac2800f147954453023910324"
+    },
+    "AGENTS.md": {
+      "mode": 420,
+      "sha256": "3a6e4af5b7c4e1325a745f37c0838a9510782c84f716240014aa642ea904aad3"
+    },
+    "AWMSafeDispatchTimer.h": {
+      "mode": 420,
+      "sha256": "114a1d4777d053cfff1b192abddbf1ce038899e021c12d004126f6f044ed1a66"
+    },
+    "AWMSafeDispatchTimer.m": {
+      "mode": 420,
+      "sha256": "577c16269e321b5d8d70840ce88adb24c9833c11ad645d0a369824b5f598bd2a"
+    },
+    "AwemeHeaders.h": {
+      "mode": 420,
+      "sha256": "354df6e6c66ce15009f5fba499194ae3835a5827dc87689df680ce018b8a1c53"
+    },
+    "CityManager.h": {
+      "mode": 420,
+      "sha256": "f2b37a4b7a6544da30fbd2f951e759bf9769f520ce9ee5208613db3e7f614e63"
+    },
+    "CityManager.m": {
+      "mode": 420,
+      "sha256": "eaa7eec4c7cd79c8039d0a3392506f403e9d42ba73aa71e6717fae4f3129cd49"
+    },
+    "DYYY.plist": {
+      "mode": 420,
+      "sha256": "87307ef833b4039be90b49f9198e8d2e93b417f6a5f315a8ac8d4689cc26c2b6"
+    },
+    "DYYY.xm": {
+      "mode": 420,
+      "sha256": "a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5"
+    },
+    "DYYYABTestHook.h": {
+      "mode": 420,
+      "sha256": "9eca856e9e7182e4703c35e27f2da0005c5fe713de3e06d1638253eb7f571827"
+    },
+    "DYYYABTestHook.xm": {
+      "mode": 420,
+      "sha256": "6af4f7dfdb0a71e2ed82520c27a000a2bef42b47d1eb48d5fd6fa4222e50cdfa"
+    },
+    "DYYYAboutDialogView.h": {
+      "mode": 420,
+      "sha256": "3267d78413511fccc324ea05e72adac2817aceb1d549cff793aefafbbae99ef6"
+    },
+    "DYYYAboutDialogView.m": {
+      "mode": 420,
+      "sha256": "fd3812d923e0b8d9b6d3e7f1cc3cd09049000a93bccb43a78364cf583cf03219"
+    },
+    "DYYYBackupPickerDelegate.h": {
+      "mode": 420,
+      "sha256": "5d3ab6d9b82214beadf9a0324ae29f648242b03c9c3c9ac03734d5bb9e4a664d"
+    },
+    "DYYYBackupPickerDelegate.m": {
+      "mode": 420,
+      "sha256": "4511bc15393b0e4291cddebe37eb23dbab070def4a44b26075f45f7816fb6fbd"
+    },
+    "DYYYBottomAlertView.h": {
+      "mode": 420,
+      "sha256": "de325db85875c206e4accf1af86d62983d4698f3b87b9e68a870a6c2ed172cfa"
+    },
+    "DYYYBottomAlertView.m": {
+      "mode": 420,
+      "sha256": "a9516c7b023ae52856c774b06ddbf5727df40beb90fda05a8eed736568b5ddf4"
+    },
+    "DYYYCommentBlurCoordinator.h": {
+      "mode": 420,
+      "sha256": "555edf07447361530bbfb99a064fc05fec281b3b1c062b73bcf7717e6b02cc86"
+    },
+    "DYYYCommentBlurCoordinator.m": {
+      "mode": 420,
+      "sha256": "16355013954e86df4ae450ded3d788ff84764fc8dc2251cecafa2133a8c08ae4"
+    },
+    "DYYYCommentPlaybackCoordinator.h": {
+      "mode": 420,
+      "sha256": "59a8805cc6ce4850b036e8fe18ef058f6728eed4819a7884f18d6bac776660de"
+    },
+    "DYYYCommentPlaybackCoordinator.m": {
+      "mode": 420,
+      "sha256": "b83210c6bf24edf2cea28c1e6d98d6106d51cb6df9d4ff500d08a3f3400c860a"
+    },
+    "DYYYCommentPlaybackHooks.xm": {
+      "mode": 420,
+      "sha256": "6777f79d65e40509755c906f3d1f85aa7cde5b6ec2c192041feed34ade9058d6"
+    },
+    "DYYYConfirmCloseView.h": {
+      "mode": 420,
+      "sha256": "d2ac10e0be14c219915ffc48c349d1751b2b98d19cd0bd964bfad5f2016dbd67"
+    },
+    "DYYYConfirmCloseView.m": {
+      "mode": 420,
+      "sha256": "6e70c377c1eccbf01c6f83b0a2915d1ef7b77b31625e7b03c5cfa07e4a755dec"
+    },
+    "DYYYConstants.h": {
+      "mode": 420,
+      "sha256": "302df1f88bf6582702597920b50a8822f6c91c0322c6f1af0ce55e9ee0bd1c42"
+    },
+    "DYYYCustomInputView.h": {
+      "mode": 420,
+      "sha256": "804f605550d0529bbef654c56ab79275273f0c96f3f16cd17f00d615e5a26e24"
+    },
+    "DYYYCustomInputView.m": {
+      "mode": 420,
+      "sha256": "5c90aba0c5e21258560a742938e47ad3b782b47c047e831ec0427a2f6ed84f0b"
+    },
+    "DYYYDownloadScheduler.h": {
+      "mode": 420,
+      "sha256": "b963021f2656a7afd8171ee1799544af73dd027e84b86a21d300779c76469b61"
+    },
+    "DYYYDownloadScheduler.m": {
+      "mode": 420,
+      "sha256": "1356616fedd98b2551ff9a03198320724a7440565c80225c2a42675f79a05e3d"
+    },
+    "DYYYExactInteractionCountHooks.h": {
+      "mode": 420,
+      "sha256": "3918e55893e84158f25bfd9f314453ba61bbf85cd89b3d90ab47128984047146"
+    },
+    "DYYYExactInteractionCountHooks.m": {
+      "mode": 420,
+      "sha256": "6d50c77f87c4b5ee6129b57cf651b77aa5ced8cfc3fe521d21e260d3fcad7957"
+    },
+    "DYYYFeatureHooks.xm": {
+      "mode": 420,
+      "sha256": "5426adf5050bef7f4ebd476c438e71e309c8a120fa6dcde2dbf31f797bb51d68"
+    },
+    "DYYYFeatureUI.h": {
+      "mode": 420,
+      "sha256": "71e92c1d6cbfd70a0b4b7c811e520e35b5bc4e0e92105f41f097b9f135497cd7"
+    },
+    "DYYYFeatureUI.m": {
+      "mode": 420,
+      "sha256": "f9d43cdaf8acd41a1cda2b164a6dfc8cfe3253790625eb5cc9ce8dc1abc46e5b"
+    },
+    "DYYYFilterSettingsView.h": {
+      "mode": 420,
+      "sha256": "f1a70a0b90bf0d27a9a80247b8698f5de087e02c3fdab680bba8c857446c2e0c"
+    },
+    "DYYYFilterSettingsView.m": {
+      "mode": 420,
+      "sha256": "0906f589d5a46bdd1e6bff1e00fabe16e53af2ff161fee4ab6bb82f7c5002d01"
+    },
+    "DYYYFloatClearButton.h": {
+      "mode": 420,
+      "sha256": "e8b987a730e026d5822fa4a577402f0834c4584015f0a8dd254dd54d8ed574a1"
+    },
+    "DYYYFloatClearButton.xm": {
+      "mode": 420,
+      "sha256": "a4b74447a0072ad0b21370a3e2d1d74f6f7b8164d27ef5524468385da75c7865"
+    },
+    "DYYYFloatSpeedButton.h": {
+      "mode": 420,
+      "sha256": "b14cd428a96efd4ab2848ac451c82f2de94b4b909da343925b037e41082c6143"
+    },
+    "DYYYFloatSpeedButton.m": {
+      "mode": 420,
+      "sha256": "eaeb3aaae8e72f23a822c9b6590cbc39766db9ba118df83158e9621391e7578f"
+    },
+    "DYYYFloatingButtonCoordinator.h": {
+      "mode": 420,
+      "sha256": "1e18b3579b2c3a994bbb12e2f46a10b71d99bd437105d037c6f978219d9daec2"
+    },
+    "DYYYFloatingButtonCoordinator.m": {
+      "mode": 420,
+      "sha256": "506af0b19c6d9ef79da6ca15efff94c3e68dedf4945ac14d2d0ef1715ea1641d"
+    },
+    "DYYYFullscreenCoordinator.h": {
+      "mode": 420,
+      "sha256": "69d5ce31a558c593984a2c96114cf7a24ec739f6747dd12a7a59f67a297b3adf"
+    },
+    "DYYYFullscreenCoordinator.m": {
+      "mode": 420,
+      "sha256": "fa3ecbb3ef2f1594304fcd3eea4e06a726940261a356bd56c111dfa25b5c705c"
+    },
+    "DYYYFullscreenGeometry.h": {
+      "mode": 420,
+      "sha256": "a83f435a8c6b1099374ee788716c49587217d1d43a78b757e74b0ae417f98609"
+    },
+    "DYYYFullscreenGeometry.m": {
+      "mode": 420,
+      "sha256": "99829b3b18941d3402239a6e6547d2eb81c82b71deb6b12f934378b503c82c12"
+    },
+    "DYYYHideMessageAndMinePageHooks.h": {
+      "mode": 420,
+      "sha256": "46f273fc4a3e0caccb67cc51b35308ce76ae6cb9dbbc8abb751117e159db6472"
+    },
+    "DYYYHideMessageAndMinePageHooks.m": {
+      "mode": 420,
+      "sha256": "4fbb27a895c3173d846c3ad4a7ef73946880ededa3572d98494e8dab8bc455dd"
+    },
+    "DYYYIconOptionsDialogView.h": {
+      "mode": 420,
+      "sha256": "683519dec4b2e512c2890d7fb3cbd3cea222b6162de2c7deb68d2ef7c317497a"
+    },
+    "DYYYIconOptionsDialogView.m": {
+      "mode": 420,
+      "sha256": "952ee612ad14dd3adc74085d94c6f61ef95fdb50feb392cc21d7674b3d95cf13"
+    },
+    "DYYYImagePickerDelegate.h": {
+      "mode": 420,
+      "sha256": "c3910bef3638d1fec0d95d36cf582a5d306f8f046e7d616228b8258ec3c1b3df"
+    },
+    "DYYYImagePickerDelegate.m": {
+      "mode": 420,
+      "sha256": "6f7d93278b98ae80fd6dd6cbdecf6147bc49dcdb3829a93899a658ab36fb4a4c"
+    },
+    "DYYYKeywordListView.h": {
+      "mode": 420,
+      "sha256": "5331c7c3ce7be406d404676d68c6904030b45366b2112f4c6a11be57b3da0c0c"
+    },
+    "DYYYKeywordListView.m": {
+      "mode": 420,
+      "sha256": "3c9130c61cde4f21c3a86543a88d3cad5b1c88d911183a44542bdf3fae0989ea"
+    },
+    "DYYYLoginBypassHooks.xm": {
+      "mode": 420,
+      "sha256": "fb0e9052ee36a6c9e6cc61525a20e3e7845cf4c28f04d1c3ad8130f0ed0a0b0f"
+    },
+    "DYYYLoginBypassManager.h": {
+      "mode": 420,
+      "sha256": "e47a796ae7c4d135fce94faf7d3c26b16877077cc014affc77634fbd409cb29c"
+    },
+    "DYYYLoginBypassManager.m": {
+      "mode": 420,
+      "sha256": "d567cd2d84986ef4c437962c7655ffe918ad59ccf3eb2f6abb60047f3cdf5a05"
+    },
+    "DYYYLoginRepairHooks.h": {
+      "mode": 420,
+      "sha256": "cfd8af929eccfda7c2f63dd4e3ef7a37b7f338fc7fd0a965339a6d6a3fd05a68"
+    },
+    "DYYYLoginRepairHooks.m": {
+      "mode": 420,
+      "sha256": "66d7acc3d076e913fa066fbfa131cc4682ab81cf34e62d37e84f70c6f239e112"
+    },
+    "DYYYLongPressPanel.xm": {
+      "mode": 420,
+      "sha256": "1c108c78d5d0d0bfbe096fc16a45a405253175119641731e4fdd2f9fc9446d2b"
+    },
+    "DYYYManager.h": {
+      "mode": 420,
+      "sha256": "b36761c5cd6ccd603156992fcf8376c69a63ad0db783312276c3cbc34a69443f"
+    },
+    "DYYYManager.m": {
+      "mode": 420,
+      "sha256": "e3b62316db3473d3cd3bb8bb0e99b4404b4beac053e3705f61514c34a71cd428"
+    },
+    "DYYYOptionsSelectionView.h": {
+      "mode": 420,
+      "sha256": "1769ff505376aa48b92df364f8f9470eeb13fb5ae03eb19fcc719d7f188e91be"
+    },
+    "DYYYOptionsSelectionView.m": {
+      "mode": 420,
+      "sha256": "90ff6e1a7e2b58b669ac7ca589c6c7b180f761a7bfec0dc3516ade6cb04f53a3"
+    },
+    "DYYYPrivacyHooks.xm": {
+      "mode": 420,
+      "sha256": "17da9b466e9ba41422e69334a23c35eb5284b7bb8249e119e91438b71334a8ba"
+    },
+    "DYYYPrivacyRecordUploadGuard.h": {
+      "mode": 420,
+      "sha256": "0ee463191634896d91d2e38127bbdc1d6cf96182fc0df53191068b0b1fdec85c"
+    },
+    "DYYYPrivacyRecordUploadGuard.m": {
+      "mode": 420,
+      "sha256": "5a21d21f9696e1350fe6ea9377c26f2acded6849d08989f409c1f2f275ef8581"
+    },
+    "DYYYRuntimeHookInstaller.h": {
+      "mode": 420,
+      "sha256": "2fb1a0d564008681742d9f9f776e4635d60a8f4393ddfea4d37ae10f0dad402e"
+    },
+    "DYYYRuntimeHookInstaller.m": {
+      "mode": 420,
+      "sha256": "06a6c6ca52965610c32774ee63fb5d4225e620555d078910eafa081c31aa0db1"
+    },
+    "DYYYSettingViewController.h": {
+      "mode": 420,
+      "sha256": "1c08631816bdd252497d4eb3ab7946f20204b8b2c6812155ab3f783e170ff0eb"
+    },
+    "DYYYSettingViewController.m": {
+      "mode": 420,
+      "sha256": "afe684a349492805371f5fad2b9ec7d122d9d607347cede2be73dd683cac5133"
+    },
+    "DYYYSettings.xm": {
+      "mode": 420,
+      "sha256": "c54d9867944531e7b188de0ae1b8edcbe2b259489738061c904de4acca154f13"
+    },
+    "DYYYSettingsHelper.h": {
+      "mode": 420,
+      "sha256": "9cc6e278f3f28d4b758680b6b1c824f192c5bb4884f0336155b113b5c015efdd"
+    },
+    "DYYYSettingsHelper.m": {
+      "mode": 420,
+      "sha256": "9158bb4f038de2f571a02088d28c88bf6a38be0a900966d3f299ae0ee607a7fa"
+    },
+    "DYYYToast.h": {
+      "mode": 420,
+      "sha256": "a50a2af30fc3dd5c8ff43fb226b676d3938ec39cc0e84314796e5e41fcb8552c"
+    },
+    "DYYYToast.m": {
+      "mode": 420,
+      "sha256": "0850ac2a2aa524308a158f1cafcac48ba4bd873f6c072622dbb9f2ab316c4425"
+    },
+    "DYYYUtils.h": {
+      "mode": 420,
+      "sha256": "b1ee609b11195cad72dd08e9e7d2830dbf4dd0de1fc5089167f4d7fd59dffe71"
+    },
+    "DYYYUtils.m": {
+      "mode": 420,
+      "sha256": "bb9f4918e9a72eca112e52c791675629cdd5f4eca4381d91525f419ebc9762d4"
+    },
+    "LICENSE": {
+      "mode": 420,
+      "sha256": "04f4f92380bd3533da8f2a852b6623a27871900cc2b66af704e46bae8377b47c"
+    },
+    "Makefile": {
+      "mode": 420,
+      "sha256": "19c0f85112d22e4961763ca46660071e86654601ce2e782584c6e3d4ddd1e9c1"
+    },
+    "README.md": {
+      "mode": 420,
+      "sha256": "198bd21abfb6c9f1df26e0b69d02fdc2b652a830d53c415becc302f9735fe00d"
+    },
+    "control": {
+      "mode": 420,
+      "sha256": "a3d8cd9c6ffa2cd4d7db4de5ba7df274f809d9d65ec550b2cc0fca49bec10c26"
+    }
+  },
+  "parser": "static NSArray<NSString *> *DYYYParsedSpeedOptionsFromString(NSString *speedConfig) {\n    NSMutableArray<NSString *> *validSpeeds = [NSMutableArray array];\n    NSCharacterSet *whitespace = [NSCharacterSet whitespaceAndNewlineCharacterSet];\n\n    for (NSString *component in [speedConfig componentsSeparatedByString:@\",\"]) {\n        NSString *trimmedValue = [component stringByTrimmingCharactersInSet:whitespace];\n        if (trimmedValue.length == 0) {\n            continue;\n        }\n\n        NSScanner *scanner = [NSScanner scannerWithString:trimmedValue];\n        double speed = 0.0;\n        if ([scanner scanDouble:&speed] && scanner.isAtEnd && isfinite(speed) && speed > 0.0) {\n            [validSpeeds addObject:DYYYFormatSpeedOption(speed)];\n        }\n    }\n    return validSpeeds;\n}",
+  "preserved_coordinator": {
+    "+ (BOOL)isControllerVisible:": "a6fdac96affc76e7d4a9dd958d161ef9d32ed29b0453fd3a6c87fed2b4c8e702",
+    "+ (UIViewController *)currentInteractionController": "05a5f798909795e53a7a16c845c2d8c1022543f2c2f9b9aa495255da5c8c4411",
+    "+ (instancetype)sharedCoordinator": "de2eb3b56b975fa4084a0f7db6ead9ca8d6abb044e32e6499c924a8e9e1814a5",
+    "+ (void)commentController:": "8642c50f00ef38be6d81cbe83c1be70080fee4c1f729d8106457c802f0d08296",
+    "+ (void)pureModeController:": "e3f450f61ecf6a2cf43127f564f39894f17ad845247867721321ec91e4d7fb7c",
+    "+ (void)refreshWithInteractionController:": "b057e04f467df7a8103feb4ade68b7f8560e38e9245e2a420585e0dffcc57e5b",
+    "+ (void)registerInteractionController:": "f68512b76b7f7ec820b06bd651aa9b9470c5be0272a246c62d7dce660b8a2554",
+    "+ (void)reloadConfiguration": "a235f223effc5f297778f6a2765e1bf30dce34fbf145744e4d9a8f4da769267c",
+    "+ (void)setApplicationActive:": "ae1f5d605d5e000af797563ca66e3136493197193503b204e540deead53a79bb",
+    "+ (void)setNeedsRefresh": "af4377935284fff445c57571305e9d5eff6227fbb57b4881e0d3e4d8c4cfa18e",
+    "+ (void)unregisterInteractionController:": "759f1fbe4d284660607d0951e70d0d554b8c82b3933440d8698daa872be55247"
+  },
+  "preserved_speed": {
+    "+ (void)attachToWindow:": "3337f2f3fd7d9d9a18d7fca235d9597f1a4ff2f140c699d1d71ed5a426437c37",
+    "+ (void)reloadConfiguration": "11abf2d99281da0025ee740e90d24df43349207d8d92c0428f776baf1dcf3c3c",
+    "BOOL setCurrentSpeedValue(": "75baa8229d1de48a4152d500466f0e3918a3107338295e2b3d17df3f073e81b6",
+    "NSArray *getSpeedOptions()": "b2dff89832f5aa9e10f7fd11575df876ac62a7cfc821df4ad7d2b29904e329b6",
+    "NSInteger getCurrentSpeedIndex()": "e81445302f6391ea11a0dcb001e7d30e1cd6058600ab943bb80c8f2233009cbb",
+    "float getCurrentSpeed()": "a1d10a4571a5ff1b4616de13eb01c8e6f2c8a1b1d717e88621847b15af7db77b",
+    "void setCurrentSpeedIndex(": "3b9a838a2e6ef1fc2284d4157df712f95f6d97fe339615bb59e9c8a9e4a56da7",
+    "void updateSpeedButtonUI()": "0eacc4a6c35cc5963de9f87ba4b54f72b412d1287ef094a09c9411772904c615"
+  }
+}

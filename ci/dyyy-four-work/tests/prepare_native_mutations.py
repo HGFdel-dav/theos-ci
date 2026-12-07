@@ -17,7 +17,11 @@ def main():
  ('COMMENT_REPEATS_EFFECT','comment','DYYYUtils.m','if (![existingBlurView.effect isEqual:blurEffect])','if (YES)'),
  ('COMMENT_NO_REDISCOVERY','comment','DYYY.xm','if (inputMaterialWasApplied && middleContainerClass)','if (NO)'),
  ('COORD_REENTRY_LOST','coordinator','DYYYFloatingButtonCoordinator.m','// A nested lifecycle event must not lose the newly registered page fact.\n        [self setNeedsRefresh];','// dropped follow-up'),
- ('COORD_RESELECTS_RESOLVED','coordinator','DYYYFloatingButtonCoordinator.m','UIViewController *current = resolved ? controller : [self currentInteractionController];','UIViewController *current = [self currentInteractionController];')]
+ ('COORD_RESELECTS_RESOLVED','coordinator','DYYYFloatingButtonCoordinator.m','UIViewController *current = resolved ? controller : [self currentInteractionController];','UIViewController *current = [self currentInteractionController];'),
+ ('CACHE_IGNORES_TEXT','speed','DYYYFloatSpeedButton.m','cachedOptions && [cachedConfig isEqualToString:speedConfig]','cachedOptions'),
+ ('CACHE_RETAINS_MUTABLE_KEY','speed','DYYYFloatSpeedButton.m','cachedConfig = [speedConfig copy];','cachedConfig = speedConfig;'),
+ ('DEFAULTS_BURST_UNCOALESCED','coordinator','DYYYFloatingButtonCoordinator.m','if (self.defaultsRefreshScheduled) return;','/* missing coalescing guard */'),
+ ('DEFAULTS_PENDING_STUCK','coordinator','DYYYFloatingButtonCoordinator.m','self.defaultsRefreshScheduled = NO;','/* missing reset */')]
 
  for label,suite,name,a,b in mutations:
   source=R/'candidate/debs/DYYY'/name;raw=source.read_text()

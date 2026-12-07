@@ -13,6 +13,8 @@
 @property(nonatomic, assign) BOOL refreshScheduled;
 @property(nonatomic, assign) BOOL refreshing;
 @property(nonatomic, assign) BOOL configurationDirty;
+// Access only under @synchronized(self), including background notifications.
+@property(nonatomic, assign) BOOL defaultsRefreshScheduled;
 @property(nonatomic, weak) UIViewController *lastRegisteredInteractionController;
 + (void)refreshWithInteractionController:(UIViewController *)controller resolved:(BOOL)resolved;
 @end
@@ -162,8 +164,15 @@
 #pragma mark - 配置与渲染
 
 - (void)defaultsDidChange:(NSNotification *)notification {
-    // 倍速索引、拖动位置等也会产生通知，同一轮主队列只合并刷新一次。
+    // Coalesce before enqueueing, not after one block per notification.
+    @synchronized (self) {
+        if (self.defaultsRefreshScheduled) return;
+        self.defaultsRefreshScheduled = YES;
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
+        @synchronized (self) {
+            self.defaultsRefreshScheduled = NO;
+        }
         self.configurationDirty = YES;
         [DYYYFloatingButtonCoordinator setNeedsRefresh];
     });

@@ -9,7 +9,7 @@ PATTERNS={
  'live':r'PASS live-production-methods scenarios=12 assertions=\d+',
  'observer':r'PASS observer-production-class scenarios=7 assertions=\d+',
  'comment':r'PASS comment-production-methods scenarios=13 assertions=\d+',
- 'coordinator':r'PASS coordinator-production-methods scenarios=12 assertions=\d+'}
+ 'coordinator':r'PASS coordinator-production-methods scenarios=16 assertions=\d+'}
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def collect(root):
  rows=[]
@@ -61,7 +61,10 @@ def main():
     log=out/(label+'-'+step+'.log');code=execute(cmd,log,limit)
     stages.append({'label':label,'step':step,'command':cmd,'exit':code,'log_sha256':sha(log)});(out/'STAGES.json').write_text(json.dumps(stages,indent=2)+'\n')
     if code!=0:raise ValueError('native stage failed: '+label+' '+step+'; no retry')
-   row['observed_summary']=summary(log.read_text(),row['summary'])
+   text=log.read_text();row['observed_summary']=summary(text,row['summary'])
+   if row['suite']=='speed' and row['phase']=='candidate':
+    row['hotpath_summary']=summary(text,r'PASS hotpath-speed-cache additional_contracts=stable-text,index-fresh,required-speeds,invalid,mutable-key,worker-isolation')
+    if text.splitlines().count('METRIC hotpath_stable_reads=101 parser_calls=1')!=1:raise ValueError('hotpath parser metric missing or repeated')
   state='MACOS_FOUNDATION_EXCERPTS_PASSED_NOT_UIKIT_OR_CPU_RESULT';code=0
  except (OSError,ValueError,subprocess.SubprocessError,Cancelled,KeyboardInterrupt) as e:
   state='FAILED_OR_CANCELLED_NO_RETRY';code=1;(out/'ERROR.txt').write_text(str(e)+'\n')

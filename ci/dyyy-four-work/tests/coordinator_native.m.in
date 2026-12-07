@@ -102,6 +102,13 @@ static void reloadClearButtonConfiguration(void){gClearReloads++;if(!hideButton)
 @implementation DYYYFullscreenCoordinator
 + (BOOL)usesRecommendedLayoutForController:(UIViewController *)controller{return gRecommended;}
 @end
+// Count real enqueue calls without replacing the production queue or blocks.
+static NSUInteger gDispatchEnqueues;
+static void FixtureDispatchAsync(dispatch_queue_t queue, dispatch_block_t block) {
+ @synchronized (NSObject.class) { gDispatchEnqueues++; }
+ dispatch_async(queue,block);
+}
+#define dispatch_async(queue,block) FixtureDispatchAsync(queue,block)
 /* PRODUCTION_HEADER */
 /* PRODUCTION_EXTENSION */
 @implementation DYYYFloatingButtonCoordinator
@@ -130,6 +137,20 @@ int main(void){@autoreleasepool{
  SCENARIO();gOnAttach=^{a.viewIfLoaded.hidden=YES;b.viewIfLoaded.hidden=NO;DYYYEnsureFloatSpeedButton(b);};DYYYEnsureFloatSpeedButton(a);CHECK(coordinator.refreshScheduled);Drain();CHECK(!coordinator.refreshScheduled&&!coordinator.refreshing&&gAttached==b&&dyyyCurrentSpeedAweme==b.model);
  SCENARIO();[DYYYFloatingButtonCoordinator unregisterInteractionController:b];b.viewIfLoaded.hidden=YES;a.viewIfLoaded.hidden=NO;Drain();CHECK(gAttached==a&&!coordinator.refreshScheduled);
  SCENARIO();[DYYYFloatingButtonCoordinator setNeedsRefresh];[DYYYFloatingButtonCoordinator setNeedsRefresh];gSelections=0;Drain();CHECK(gSelections==1&&!coordinator.refreshScheduled);
+ SCENARIO();NSUInteger enqueues=gDispatchEnqueues,notificationReloads=gReloads;
+ for(NSUInteger i=0;i<1000;i++){[coordinator defaultsDidChange:nil];}
+ CHECK(gDispatchEnqueues==enqueues+1&&coordinator.defaultsRefreshScheduled);
+ Drain();Drain();CHECK(!coordinator.defaultsRefreshScheduled&&!coordinator.refreshScheduled&&gReloads==notificationReloads+1);
+ SCENARIO();notificationReloads=gReloads;[coordinator defaultsDidChange:nil];Drain();Drain();CHECK(gReloads==notificationReloads+1&&!coordinator.defaultsRefreshScheduled);
+ SCENARIO();enqueues=gDispatchEnqueues;notificationReloads=gReloads;
+ dispatch_group_t burst=dispatch_group_create();
+ for(NSUInteger i=0;i<100;i++){dispatch_group_async(burst,dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0),^{@autoreleasepool{[coordinator defaultsDidChange:nil];}});}
+ CHECK(dispatch_group_wait(burst,dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC))==0);
+ CHECK(gDispatchEnqueues==enqueues+1&&coordinator.defaultsRefreshScheduled);
+ Drain();Drain();CHECK(gReloads==notificationReloads+1&&!coordinator.defaultsRefreshScheduled);
+ SCENARIO();notificationReloads=gReloads;gOnAttach=^{[coordinator defaultsDidChange:nil];};
+ [coordinator defaultsDidChange:nil];Drain();Drain();Drain();Drain();
+ CHECK(gReloads==notificationReloads+2&&!coordinator.defaultsRefreshScheduled&&!coordinator.refreshScheduled);
  SCENARIO();coordinator.configurationDirty=YES;defaults.values[@"DYYYEnableFloatClearButton"]=@NO;isFloatSpeedButtonEnabled=NO;[DYYYFloatingButtonCoordinator refresh];CHECK(speedButton.hidden&&hideButton.hidden);
  printf("PASS coordinator-production-methods scenarios=%lu assertions=%lu\n",(unsigned long)gScenarios,(unsigned long)gChecks);
 }return 0;}

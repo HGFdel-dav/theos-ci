@@ -1,0 +1,54 @@
+
+    // Added hot-path checks; original 15 scenarios above remain byte-identical.
+    Reset();
+    TestDefaults *hotDefaults=[TestDefaults standardUserDefaults];
+    hotDefaults.values[@"DYYYSpeedSettings"]=@"1,2,1.375";
+    gParses=0; NSArray *coldOptions=getSpeedOptions();
+    CHECK(coldOptions.count==3); CHECK(gParses==1);
+    for (NSUInteger i=0;i<100;i++) { CHECK([getSpeedOptions() isEqualToArray:coldOptions]); }
+    CHECK(gParses==1);
+    printf("METRIC hotpath_stable_reads=101 parser_calls=%lu\n",(unsigned long)gParses);
+    CHECK(![coldOptions isKindOfClass:NSMutableArray.class]);
+    hotDefaults.values[@"DYYYCurrentSpeedIndex"]=@2;
+    CHECK(fabsf(getCurrentSpeed()-1.38f)<0.001f); CHECK(gParses==1);
+    hotDefaults.values[@"DYYYSpeedSettings"]=@"1,2,1.625";
+    CHECK(getSpeedOptions().count==3); CHECK(gParses==2);
+    hotDefaults.values[@"DYYYLongPressSpeed"]=@3;
+    CHECK(getSpeedOptions().count==7);
+    CHECK([hotDefaults.values[@"DYYYSpeedSettings"] isEqualToString:kDYYYDefaultSpeedSettingsString]);
+    hotDefaults.values[@"DYYYDefaultSpeed"]=@1.25;
+    CHECK(getSpeedOptions().count==7);
+    hotDefaults.values[@"DYYYSpeedSettings"]=@"0.75,1,1.25,2,3";
+    CHECK(getSpeedOptions().count==5);
+    hotDefaults.values[@"DYYYDefaultSpeed"]=@2.5;
+    CHECK(getSpeedOptions().count==7);
+    hotDefaults.values[@"DYYYDefaultSpeed"]=@1; hotDefaults.values[@"DYYYLongPressSpeed"]=@2;
+    hotDefaults.values[@"DYYYSpeedSettings"]=@"";
+    CHECK(getSpeedOptions().count==7);
+    [hotDefaults.values removeObjectForKey:@"DYYYSpeedSettings"];
+    CHECK(getSpeedOptions().count==7);
+    hotDefaults.values[@"DYYYSpeedSettings"]=@[@1,@2];
+    CHECK(getSpeedOptions().count==7);
+    hotDefaults.values[@"DYYYSpeedSettings"]=@"NaN,0,-1,junk";
+    CHECK(getSpeedOptions().count==7);
+    NSMutableString *mutableText=[@"1,2,1.75" mutableCopy];
+    NSArray *firstSnapshot=DYYYCachedParsedSpeedOptionsFromString(mutableText);
+    CHECK(firstSnapshot.count==3); [mutableText appendString:@",3"];
+    CHECK(DYYYCachedParsedSpeedOptionsFromString(mutableText).count==4);
+    CHECK(firstSnapshot.count==3);
+    gParses=0; CHECK(DYYYCachedParsedSpeedOptionsFromString(@"invalid").count==0);
+    CHECK(DYYYCachedParsedSpeedOptionsFromString([@"invalid" mutableCopy]).count==0); CHECK(gParses==1);
+    hotDefaults.values[@"DYYYSpeedSettings"]=@"1,2,1.375";
+    CHECK(getSpeedOptions().count==3);
+    NSUInteger beforeWorker=gParses;
+    hotDefaults.values[@"DYYYSpeedSettings"]=@"1,2,1.625";
+    __block NSArray *workerOptions=nil; __block BOOL wasWorker=NO;
+    dispatch_semaphore_t workerDone=dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0), ^{
+        @autoreleasepool { wasWorker=!NSThread.isMainThread; workerOptions=getSpeedOptions(); dispatch_semaphore_signal(workerDone); }
+    });
+    CHECK(dispatch_semaphore_wait(workerDone,dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC))==0);
+    CHECK(wasWorker&&workerOptions.count==3); CHECK(gParses==beforeWorker+1);
+    hotDefaults.values[@"DYYYSpeedSettings"]=@"1,2,1.375";
+    CHECK(getSpeedOptions().count==3); CHECK(gParses==beforeWorker+1);
+    printf("PASS hotpath-speed-cache additional_contracts=stable-text,index-fresh,required-speeds,invalid,mutable-key,worker-isolation\n");

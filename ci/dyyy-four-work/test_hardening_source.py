@@ -5,7 +5,7 @@ sys.dont_write_bytecode=True
 C=pathlib.Path(__file__).resolve().parent;ROOT=C.parents[1]
 OLD='void applyTopBarTransparency(UIView *_Nullable topBar);'
 NEW='__attribute__((visibility("hidden"))) '+OLD
-V4='2.3-1+niubi41.1.4';V5='2.3-1+niubi41.1.5'
+V4='2.3-1+niubi41.1.4';V5='2.3-1+niubi41.1.6'
 class Refused(ValueError):pass
 def require(ok,why):
  if not ok:raise Refused(why)
@@ -14,12 +14,20 @@ def validate(root):
  require(len(rows)==83 and {x.name for x in p.iterdir()}==set(rows),'product paths differ')
  for n,row in rows.items():
   f=p/n;require(f.is_file() and not f.is_symlink(),'unsafe product');b=f.read_bytes();require(f.stat().st_mode&511==row['mode'],'product mode differs')
+  if n in ('DYYYFloatSpeedButton.m','DYYYFloatingButtonCoordinator.m'):
+   hot=json.loads((C/'hotpath-baseline.json').read_text())
+   require(hot['commit']=='dab2c4cf983008508e394853cb7f261db776ff7e','wrong hot-path baseline')
+   for edit in reversed(hot['edits'][n]):
+    new=edit['new'].encode();old=edit['old'].encode()
+    require(b.count(new)==1 and hashlib.sha256(new).hexdigest()==edit['new_sha256'],'unapproved hot-path edit')
+    b=b.replace(new,old,1)
+   require(hashlib.sha256(b).hexdigest()==hot['files'][n]['sha256'],'hot-path inverse differs')
   if n=='DYYYUtils.h':
    require(b.count(NEW.encode())==1 and b.count(b'visibility("hidden")')==1,'exact single hidden declaration required');b=b.replace(NEW.encode(),OLD.encode(),1)
   elif n in ('control','DYYYConstants.h'):
    require(b.count(V5.encode())==1,'new version required');b=b.replace(V5.encode(),V4.encode(),1)
   require(hashlib.sha256(b).hexdigest()==row['sha256'],'unapproved product bytes: '+n)
- return {'status':'SINGLE_HEADER_CHANGE_AND_VERSION_ONLY_SOURCE_PASS','source_files':83,'behavior_body_caller_flags_logs_unchanged':True,'not_verified':['Apple compilation/linkage','actual4115nm/export/dSYM','UIKit/CPU/device']}
+ return {'status':'PRESERVED_SINGLE_HIDDEN_DECLARATION_WITH_SCOPED_HOTPATH_EDITS_PASS','source_files':83,'other_body_caller_flags_logs_unchanged':True,'not_verified':['Apple compilation/linkage','actual4116nm/export/dSYM','UIKit/CPU/device']}
 class HardeningSourceTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
