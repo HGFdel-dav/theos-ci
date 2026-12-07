@@ -93,54 +93,49 @@ static BOOL DYYYSpeedOptionsCoverRequiredPlaybackSpeeds(NSArray<NSString *> *spe
            DYYYSpeedOptionsContainSpeed(speedOptions, longPressSpeed);
 }
 
-BOOL DYYYNormalizeSpeedSettingsForRequiredSpeeds(void) {
+// One coherent list per public operation; no cross-notification cache.
+static NSArray<NSString *> *DYYYNormalizedSpeedOptions(BOOL *didChange) {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSString *speedConfig = DYYYSpeedSettingsStringFromValue([defaults objectForKey:@"DYYYSpeedSettings"]);
     NSArray<NSString *> *validSpeeds = DYYYParsedSpeedOptionsFromString(speedConfig ?: @"");
     BOOL shouldUseDefaultSettings = speedConfig.length == 0 ||
                                     validSpeeds.count == 0 ||
                                     !DYYYSpeedOptionsCoverRequiredPlaybackSpeeds(validSpeeds);
-
-    if (!shouldUseDefaultSettings) {
-        return NO;
-    }
-
-    if (![speedConfig isEqualToString:kDYYYDefaultSpeedSettingsString]) {
-        [defaults setObject:kDYYYDefaultSpeedSettingsString forKey:@"DYYYSpeedSettings"];
-        return YES;
-    }
-    return NO;
-}
-
-NSArray *getSpeedOptions() {
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    DYYYNormalizeSpeedSettingsForRequiredSpeeds();
-
-    NSString *speedConfig = DYYYSpeedSettingsStringFromValue([defaults objectForKey:@"DYYYSpeedSettings"]) ?: kDYYYDefaultSpeedSettingsString;
-    NSArray<NSString *> *validSpeeds = DYYYParsedSpeedOptionsFromString(speedConfig);
-    if (validSpeeds.count == 0) {
+    BOOL changed = shouldUseDefaultSettings && ![speedConfig isEqualToString:kDYYYDefaultSpeedSettingsString];
+    if (changed) {
         [defaults setObject:kDYYYDefaultSpeedSettingsString forKey:@"DYYYSpeedSettings"];
         validSpeeds = DYYYParsedSpeedOptionsFromString(kDYYYDefaultSpeedSettingsString);
     }
-
+    if (didChange) *didChange = changed;
     return validSpeeds;
 }
 
-NSInteger getCurrentSpeedIndex() {
-    NSInteger index = [[NSUserDefaults standardUserDefaults] integerForKey:@"DYYYCurrentSpeedIndex"];
-    NSArray *speeds = getSpeedOptions();
+BOOL DYYYNormalizeSpeedSettingsForRequiredSpeeds(void) {
+    BOOL changed = NO;
+    DYYYNormalizedSpeedOptions(&changed);
+    return changed;
+}
 
+NSArray *getSpeedOptions() {
+    return DYYYNormalizedSpeedOptions(NULL);
+}
+
+static NSInteger DYYYCurrentSpeedIndexForOptions(NSArray *speeds) {
+    NSInteger index = [[NSUserDefaults standardUserDefaults] integerForKey:@"DYYYCurrentSpeedIndex"];
     if (index >= speeds.count || index < 0) {
         index = 0;
         [[NSUserDefaults standardUserDefaults] setInteger:index forKey:@"DYYYCurrentSpeedIndex"];
     }
-
     return index;
+}
+
+NSInteger getCurrentSpeedIndex() {
+    return DYYYCurrentSpeedIndexForOptions(getSpeedOptions());
 }
 
 float getCurrentSpeed() {
     NSArray *speeds = getSpeedOptions();
-    NSInteger index = getCurrentSpeedIndex();
+    NSInteger index = DYYYCurrentSpeedIndexForOptions(speeds);
 
     if (speeds.count == 0)
         return 1.0;
@@ -169,7 +164,8 @@ BOOL setCurrentSpeedValue(float speed) {
     NSArray *speeds = getSpeedOptions();
     for (NSInteger index = 0; index < speeds.count; index++) {
         if (DYYYSpeedValuesMatch([speeds[index] floatValue], speed)) {
-            setCurrentSpeedIndex(index);
+            // The loop index already belongs to this operation's normalized list.
+            [[NSUserDefaults standardUserDefaults] setInteger:index forKey:@"DYYYCurrentSpeedIndex"];
             return YES;
         }
     }
@@ -264,6 +260,7 @@ static const CGFloat kDYYYSpeedButtonEdgeSwitchHysteresis = 12.0;
 @property(nonatomic, assign) DYYYSpeedButtonEdge dyyyActiveDragEdge;
 @property(nonatomic, assign) BOOL dyyyHasCenterBeforeEdgeHidden;
 @property(nonatomic, assign) CGPoint dyyyCenterBeforeEdgeHidden;
+@property(nonatomic, copy) NSDictionary *dyyyConfigurationSnapshot;
 @end
 
 @implementation FloatingSpeedButton
@@ -283,17 +280,30 @@ static const CGFloat kDYYYSpeedButtonEdgeSwitchHysteresis = 12.0;
     showSpeedX = showX;
     speedButtonSize = size;
     if (speedButton) {
-        if (speedButton.isEdgeHidden && !DYYYAutoHideSpeedButtonEnabled()) [speedButton dyyy_restoreFromEdgeHidden];
-        [speedButton loadSavedPosition];
-        [speedButton resetFadeTimer];
+        // Include every input consumed by position/lock/edge/fade application.
+        // Missing coordinates differ from zero; geometry changes also invalidate.
+        NSDictionary *snapshot = @{
+            @"enabled": @(enabled), @"showX": @(showX), @"size": @(size),
+            @"x": [[defaults objectForKey:@"DYYYSpeedButtonCenterXPercent"] copy] ?: NSNull.null,
+            @"y": [[defaults objectForKey:@"DYYYSpeedButtonCenterYPercent"] copy] ?: NSNull.null,
+            @"locked": @([defaults boolForKey:@"DYYYSpeedButtonLocked"]),
+            @"stickToEdge": @(DYYYSpeedButtonStickToEdgeEnabled()),
+            @"autoHide": @(DYYYAutoHideSpeedButtonEnabled()),
+            @"autoHideInterval": @(DYYYAutoHideSpeedButtonInterval()),
+            @"hostBounds": [NSValue valueWithCGRect:speedButton.superview ? speedButton.superview.bounds : CGRectZero]
+        };
+        if (![snapshot isEqualToDictionary:speedButton.dyyyConfigurationSnapshot]) {
+            if (speedButton.isEdgeHidden && !DYYYAutoHideSpeedButtonEnabled()) [speedButton dyyy_restoreFromEdgeHidden];
+            if (fabs(speedButton.bounds.size.width - size) > FLT_EPSILON) {
+                speedButton.bounds = CGRectMake(0, 0, size, size);
+                speedButton.layer.cornerRadius = size / 2.0;
+            }
+            [speedButton loadSavedPosition];
+            [speedButton resetFadeTimer];
+            speedButton.dyyyConfigurationSnapshot = snapshot;
+        }
     }
-    if (!changed) return;
-    if (speedButton && fabs(speedButton.bounds.size.width - size) > FLT_EPSILON) {
-        speedButton.bounds = CGRectMake(0, 0, size, size);
-        speedButton.layer.cornerRadius = size / 2.0;
-        [speedButton loadSavedPosition];
-    }
-    updateSpeedButtonUI();
+    if (changed) updateSpeedButtonUI();
 }
 
 + (void)attachToWindow:(UIWindow *)window interactionController:(UIViewController *)controller {

@@ -1,0 +1,135 @@
+#import <Foundation/Foundation.h>
+#import <dispatch/dispatch.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#define CGRect NSRect
+#define CGRectIsEmpty NSIsEmptyRect
+#define CGRectIntersectsRect NSIntersectsRect
+#define CGRectIntersection NSIntersectionRect
+@class UIWindow;
+@interface UIView:NSObject
+@property(nonatomic,strong) UIWindow *window;
+@property(nonatomic,weak) UIView *superview;
+@property(nonatomic,assign) NSRect bounds;
+@property(nonatomic,assign) CGFloat alpha;
+@property(nonatomic,assign) BOOL hidden;
+- (NSRect)convertRect:(NSRect)rect toView:(UIView *)view;
+- (void)bringSubviewToFront:(id)view;
+@end
+@implementation UIView
+- (instancetype)init{if((self=[super init])){_alpha=1;_bounds=NSMakeRect(0,0,390,844);}return self;}
+- (NSRect)convertRect:(NSRect)rect toView:(UIView *)view{return rect;}
+- (void)bringSubviewToFront:(id)view{}
+@end
+@interface UIWindow:UIView @end
+@implementation UIWindow @end
+@interface UIViewController:NSObject
+@property(nonatomic,strong) UIView *viewIfLoaded;
+@property(nonatomic,weak) UIViewController *parentViewController;
+@property(nonatomic,strong) UIViewController *presentedViewController;
+@property(nonatomic,assign) BOOL isBeingDismissed;
+@end
+@implementation UIViewController @end
+@interface UITabBarController:UIViewController
+@property(nonatomic,strong) UIViewController *selectedViewController;
+@end
+@implementation UITabBarController @end
+@interface UINavigationController:UIViewController
+@property(nonatomic,strong) UIViewController *topViewController;
+@end
+@implementation UINavigationController @end
+@interface AWEAwemeModel:NSObject @end
+@implementation AWEAwemeModel @end
+@interface AWEPlayInteractionViewController:UIViewController
+@property(nonatomic,strong) AWEAwemeModel *model;
+@end
+@implementation AWEPlayInteractionViewController @end
+@interface UIApplication:NSObject
+@property(nonatomic,assign) NSInteger applicationState;
++ (instancetype)sharedApplication;
+@end
+@implementation UIApplication
++ (instancetype)sharedApplication{static UIApplication *a;if(!a)a=[self new];return a;}
+@end
+static const NSInteger UIApplicationStateActive=0;
+@interface FixtureDefaults:NSObject
+@property(nonatomic,strong) NSMutableDictionary *values;
++ (instancetype)standardUserDefaults;
+- (BOOL)boolForKey:(NSString *)key;
+- (float)floatForKey:(NSString *)key;
+@end
+@implementation FixtureDefaults
++ (instancetype)standardUserDefaults{static FixtureDefaults *d;if(!d){d=[self new];d.values=[NSMutableDictionary new];}return d;}
+- (BOOL)boolForKey:(NSString *)key{return [self.values[key] boolValue];}
+- (float)floatForKey:(NSString *)key{return [self.values[key] floatValue];}
+@end
+#define NSUserDefaults FixtureDefaults
+static NSUInteger gSelections,gAttaches,gReloads,gTitles,gInitializations,gClearReloads,gChecks,gScenarios,gFades,gRestores;
+static BOOL gLastPeriodicActive,gRecommended;
+static void (^gOnAttach)(void);
+static UIViewController *gAttached;
+@interface FloatingSpeedButton:UIView
+@property(nonatomic,strong) UIView *edgeIndicatorView;
+@property(nonatomic,assign) BOOL isEdgeHidden;
++ (void)reloadConfiguration;
++ (void)attachToWindow:(UIWindow *)window interactionController:(UIViewController *)controller;
+- (void)resetFadeTimer;
+@end
+static FloatingSpeedButton *speedButton;
+static BOOL isFloatSpeedButtonEnabled=YES;
+@implementation FloatingSpeedButton
++ (void)reloadConfiguration{gReloads++;}
++ (void)attachToWindow:(UIWindow *)window interactionController:(UIViewController *)controller{gAttaches++;gAttached=controller;speedButton.window=window;speedButton.superview=window;void(^callback)(void)=gOnAttach;gOnAttach=nil;if(callback)callback();}
+- (void)resetFadeTimer{gFades++;}
+@end
+@interface ClearButton:UIView
+@property(nonatomic,assign) BOOL isElementsHidden;
+@property(nonatomic,assign) BOOL homePurificationActive;
+@property(nonatomic,strong) UIView *edgeIndicatorView;
+- (void)updatePeriodicCheckForApplicationActive:(BOOL)active;
+@end
+@implementation ClearButton
+- (void)updatePeriodicCheckForApplicationActive:(BOOL)active{gLastPeriodicActive=active;}
+@end
+static ClearButton *hideButton;
+static void initTargetClassNames(void){gInitializations++;}
+static void updateSpeedButtonUI(void){gTitles++;}
+static void reloadClearButtonConfiguration(void){gClearReloads++;if(!hideButton)hideButton=[ClearButton new];hideButton.window=speedButton.window;hideButton.superview=speedButton.window;hideButton.bounds=NSMakeRect(0,0,40,40);}
+@interface DYYYFullscreenCoordinator:NSObject
++ (BOOL)usesRecommendedLayoutForController:(UIViewController *)controller;
+@end
+@implementation DYYYFullscreenCoordinator
++ (BOOL)usesRecommendedLayoutForController:(UIViewController *)controller{return gRecommended;}
+@end
+/* PRODUCTION_HEADER */
+/* PRODUCTION_EXTENSION */
+@implementation DYYYFloatingButtonCoordinator
+/* PRODUCTION_COORDINATOR */
+@end
+static AWEAwemeModel *dyyyCurrentSpeedAweme;
+static BOOL dyyyLongPressFastSpeedActive,dyyyLongPressLockedSpeedActive;
+static BOOL DYYYAwemeModelsMatch(AWEAwemeModel *a,AWEAwemeModel *b){return a==b;}
+static void DYYYClearLongPressSpeedState(void){dyyyLongPressFastSpeedActive=dyyyLongPressLockedSpeedActive=NO;}
+static void DYYYRestoreFloatSpeedButtonForAwemeIfNeeded(AWEAwemeModel *model){gRestores++;}
+/* PRODUCTION_ENSURE */
+#define CHECK(...) do{gChecks++;if(!(__VA_ARGS__)){fprintf(stderr,"BEHAVIOR_FAILED coordinator line=%d %s\n",__LINE__,#__VA_ARGS__);return 1;}}while(0)
+#define SCENARIO() do{gScenarios++;}while(0)
+static AWEPlayInteractionViewController *Page(UIWindow *window){AWEPlayInteractionViewController *c=[AWEPlayInteractionViewController new];c.viewIfLoaded=[UIView new];c.viewIfLoaded.window=window;c.model=[AWEAwemeModel new];return c;}
+static void Drain(void){__block BOOL done=NO;dispatch_async(dispatch_get_main_queue(),^{done=YES;});NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:3];while(!done&&deadline.timeIntervalSinceNow>0){[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];}if(!done)abort();}
+int main(void){@autoreleasepool{
+ FixtureDefaults *defaults=[FixtureDefaults standardUserDefaults];defaults.values=[@{@"DYYYEnableFloatClearButton":@YES} mutableCopy];speedButton=[FloatingSpeedButton new];speedButton.hidden=YES;speedButton.edgeIndicatorView=[UIView new];UIWindow *wa=[UIWindow new],*wb=[UIWindow new];AWEPlayInteractionViewController *a=Page(wa),*b=Page(wb);b.viewIfLoaded.hidden=YES;DYYYFloatingButtonCoordinator *coordinator=[DYYYFloatingButtonCoordinator sharedCoordinator];
+ SCENARIO();[DYYYFloatingButtonCoordinator registerInteractionController:a];CHECK(!coordinator.refreshScheduled);gSelections=0;DYYYEnsureFloatSpeedButton(a);CHECK(gSelections==1&&gAttached==a&&gRestores==1&&gReloads==1&&gTitles==1);CHECK(!speedButton.hidden&&!hideButton.hidden&&gLastPeriodicActive);
+ SCENARIO();NSUInteger reloads=gReloads,titles=gTitles;gSelections=0;DYYYEnsureFloatSpeedButton(a);CHECK(gSelections==1&&gReloads==reloads&&gTitles==titles&&!coordinator.refreshScheduled);
+ SCENARIO();gSelections=0;[DYYYFloatingButtonCoordinator refresh];CHECK(gSelections==1&&gAttached==a);gSelections=0;[DYYYFloatingButtonCoordinator refreshWithCurrentInteractionController:a];CHECK(gSelections==0&&gAttached==a);
+ SCENARIO();a.viewIfLoaded.hidden=YES;b.viewIfLoaded.hidden=NO;dyyyLongPressFastSpeedActive=dyyyLongPressLockedSpeedActive=YES;gSelections=0;DYYYEnsureFloatSpeedButton(b);CHECK(gSelections==1&&gAttached==b&&dyyyCurrentSpeedAweme==b.model&&!dyyyLongPressFastSpeedActive&&!dyyyLongPressLockedSpeedActive);a.viewIfLoaded.hidden=NO;b.viewIfLoaded.hidden=YES;DYYYEnsureFloatSpeedButton(a);CHECK(gAttached==a&&dyyyCurrentSpeedAweme==a.model);
+ SCENARIO();a.viewIfLoaded.window=nil;DYYYEnsureFloatSpeedButton(a);CHECK(speedButton.hidden&&hideButton.hidden);a.viewIfLoaded.window=wa;DYYYEnsureFloatSpeedButton(a);CHECK(!speedButton.hidden&&!hideButton.hidden);
+ SCENARIO();UIViewController *comment=[UIViewController new];comment.viewIfLoaded=[UIView new];comment.viewIfLoaded.window=wa;[DYYYFloatingButtonCoordinator commentController:comment visible:YES];CHECK(speedButton.hidden&&hideButton.hidden);hideButton.isElementsHidden=YES;[DYYYFloatingButtonCoordinator refresh];CHECK(!hideButton.hidden&&!speedButton.hidden);defaults.values[@"DYYYHideSpeed"]=@YES;[DYYYFloatingButtonCoordinator refresh];CHECK(speedButton.hidden&&!hideButton.hidden);hideButton.isElementsHidden=NO;[DYYYFloatingButtonCoordinator commentController:comment visible:NO];CHECK(!speedButton.hidden&&!hideButton.hidden);
+ SCENARIO();[DYYYFloatingButtonCoordinator setApplicationActive:NO];CHECK(speedButton.hidden&&hideButton.hidden&&!gLastPeriodicActive);[DYYYFloatingButtonCoordinator setApplicationActive:YES];CHECK(!speedButton.hidden&&!hideButton.hidden&&gLastPeriodicActive);
+ SCENARIO();gRecommended=YES;defaults.values[@"DYYYEnablePure"]=@YES;[DYYYFloatingButtonCoordinator reloadConfiguration];CHECK(hideButton.hidden&&hideButton.homePurificationActive&&gReloads==reloads+1);gRecommended=NO;defaults.values[@"DYYYEnablePure"]=@NO;[DYYYFloatingButtonCoordinator reloadConfiguration];CHECK(!hideButton.hidden);
+ SCENARIO();gOnAttach=^{a.viewIfLoaded.hidden=YES;b.viewIfLoaded.hidden=NO;DYYYEnsureFloatSpeedButton(b);};DYYYEnsureFloatSpeedButton(a);CHECK(coordinator.refreshScheduled);Drain();CHECK(!coordinator.refreshScheduled&&!coordinator.refreshing&&gAttached==b&&dyyyCurrentSpeedAweme==b.model);
+ SCENARIO();[DYYYFloatingButtonCoordinator unregisterInteractionController:b];b.viewIfLoaded.hidden=YES;a.viewIfLoaded.hidden=NO;Drain();CHECK(gAttached==a&&!coordinator.refreshScheduled);
+ SCENARIO();[DYYYFloatingButtonCoordinator setNeedsRefresh];[DYYYFloatingButtonCoordinator setNeedsRefresh];gSelections=0;Drain();CHECK(gSelections==1&&!coordinator.refreshScheduled);
+ SCENARIO();coordinator.configurationDirty=YES;defaults.values[@"DYYYEnableFloatClearButton"]=@NO;isFloatSpeedButtonEnabled=NO;[DYYYFloatingButtonCoordinator refresh];CHECK(speedButton.hidden&&hideButton.hidden);
+ printf("PASS coordinator-production-methods scenarios=%lu assertions=%lu\n",(unsigned long)gScenarios,(unsigned long)gChecks);
+}return 0;}

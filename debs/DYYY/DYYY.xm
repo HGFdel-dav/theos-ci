@@ -401,7 +401,7 @@ static void DYYYEnsureFloatSpeedButton(AWEPlayInteractionViewController *interac
         dyyyCurrentSpeedAweme = currentController.model;
         DYYYRestoreFloatSpeedButtonForAwemeIfNeeded(currentController.model);
     }
-    [DYYYFloatingButtonCoordinator refresh];
+    [DYYYFloatingButtonCoordinator refreshWithCurrentInteractionController:currentController];
 }
 
 static BOOL DYYYSetPlaybackRateOnTarget(id target, double speed) {
@@ -6762,14 +6762,37 @@ static CGRect DYYYLiveDurationFrameForRoot(UIView *root, id roomModel, NSString 
     return CGRectIntegral(CGRectMake(x, y, width, height));
 }
 
+static NSHashTable<UIView *> *DYYYLiveDurationTrackedRoots(void) {
+    static NSHashTable<UIView *> *roots;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ roots = [NSHashTable weakObjectsHashTable]; });
+    return roots;
+}
+
+static BOOL dyyyLiveDurationActivityInitialized = NO;
+static BOOL dyyyLiveDurationApplicationActive = NO;
+
+static BOOL DYYYLiveDurationApplicationIsActive(void) {
+    if (!dyyyLiveDurationActivityInitialized) {
+        dyyyLiveDurationApplicationActive = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+        dyyyLiveDurationActivityInitialized = YES;
+    }
+    return dyyyLiveDurationApplicationActive;
+}
+
+static void DYYYLiveDurationStopTimer(UIView *root) {
+    NSTimer *timer = objc_getAssociatedObject(root, kDYYYLiveDurationTimerKey);
+    [timer invalidate];
+    objc_setAssociatedObject(root, kDYYYLiveDurationTimerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+}
+
 static void DYYYLiveDurationRemoveFromView(UIView *root) {
     if (!root) {
         return;
     }
 
-    NSTimer *timer = objc_getAssociatedObject(root, kDYYYLiveDurationTimerKey);
-    [timer invalidate];
-    objc_setAssociatedObject(root, kDYYYLiveDurationTimerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+    DYYYLiveDurationStopTimer(root);
+    [DYYYLiveDurationTrackedRoots() removeObject:root];
 
     UIView *durationView = objc_getAssociatedObject(root, kDYYYLiveDurationViewKey);
     [durationView removeFromSuperview];
@@ -6784,6 +6807,12 @@ static void DYYYLiveDurationUpdateView(UIView *root) {
 
     if (!DYYYGetBool(@"DYYYShowLiveDuration")) {
         DYYYLiveDurationRemoveFromView(root);
+        return;
+    }
+
+    // Cleanup on disabled must still run; inactive only defers the display work.
+    if (!DYYYLiveDurationApplicationIsActive()) {
+        DYYYLiveDurationStopTimer(root);
         return;
     }
 
@@ -6830,8 +6859,16 @@ static void DYYYLiveDurationUpdateView(UIView *root) {
         [timer invalidate];
         return;
     }
+    if (objc_getAssociatedObject(root, kDYYYLiveDurationTimerKey) != timer) {
+        [timer invalidate];
+        return;
+    }
     if (!root.window) {
         DYYYLiveDurationRemoveFromView(root);
+        return;
+    }
+    if (!DYYYLiveDurationApplicationIsActive()) {
+        DYYYLiveDurationStopTimer(root);
         return;
     }
     DYYYLiveDurationUpdateView(root);
@@ -6840,6 +6877,10 @@ static void DYYYLiveDurationUpdateView(UIView *root) {
 @end
 
 static void DYYYLiveDurationEnsureTimer(UIView *root) {
+    if (!root || !root.window || !DYYYGetBool(@"DYYYShowLiveDuration") || !DYYYLiveDurationApplicationIsActive()) {
+        if (root) DYYYLiveDurationStopTimer(root);
+        return;
+    }
     NSTimer *timer = objc_getAssociatedObject(root, kDYYYLiveDurationTimerKey);
     if (timer && timer.isValid) {
         return;
@@ -6850,6 +6891,29 @@ static void DYYYLiveDurationEnsureTimer(UIView *root) {
     timer = [NSTimer timerWithTimeInterval:1.0 target:[DYYYLiveDurationTicker sharedTicker] selector:@selector(tick:) userInfo:box repeats:YES];
     [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
     objc_setAssociatedObject(root, kDYYYLiveDurationTimerKey, timer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static void DYYYLiveDurationSetApplicationActive(BOOL active) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ DYYYLiveDurationSetApplicationActive(active); });
+        return;
+    }
+    dyyyLiveDurationActivityInitialized = YES;
+    dyyyLiveDurationApplicationActive = active;
+    for (UIView *root in DYYYLiveDurationTrackedRoots().allObjects) {
+        if (!active) {
+            // Retain the room, overlay and user position; no player/audio messages.
+            DYYYLiveDurationStopTimer(root);
+        } else if (!root.window || !DYYYGetBool(@"DYYYShowLiveDuration")) {
+            DYYYLiveDurationRemoveFromView(root);
+        } else {
+            // Elapsed time comes from the current room's wall clock, not tick counts.
+            DYYYLiveDurationUpdateView(root);
+            if (DYYYLiveDurationHasValidLiveTime(objc_getAssociatedObject(root, kDYYYLiveDurationRoomKey))) {
+                DYYYLiveDurationEnsureTimer(root);
+            }
+        }
+    }
 }
 
 static void DYYYLiveDurationInstallOnView(UIView *root, id carrier) {
@@ -6863,6 +6927,13 @@ static void DYYYLiveDurationInstallOnView(UIView *root, id carrier) {
           return;
       }
 
+      // A queued install may arrive after reuse/exit. Never recreate detached UI.
+      // Normal visible layout/appearance installs again after a real window returns.
+      if (!root.window) {
+          DYYYLiveDurationRemoveFromView(root);
+          return;
+      }
+      [DYYYLiveDurationTrackedRoots() addObject:root];
       id room = DYYYLiveDurationRoomFromCarrier(carrier);
       if (!DYYYLiveDurationHasValidLiveTime(room)) {
           UIViewController *viewController = [DYYYUtils firstAvailableViewControllerFromView:root];
@@ -6886,6 +6957,14 @@ static void DYYYLiveDurationInstallOnView(UIView *root, id carrier) {
     }
 }
 
+static UIView *DYYYLiveDurationRootForController(UIViewController *controller) {
+    // Disabled or inactive work must not force lazy view loading.
+    if (!DYYYGetBool(@"DYYYShowLiveDuration") || !DYYYLiveDurationApplicationIsActive()) {
+        return controller.viewIfLoaded;
+    }
+    return controller.view;
+}
+
 static UIViewController *DYYYLiveDurationContainerAudienceVC(id container) {
     UIViewController *viewController = DYYYLiveDurationSafeValue(container, @"audienceVC");
     if (![viewController isKindOfClass:[UIViewController class]] && [container respondsToSelector:@selector(audienceViewController)]) {
@@ -6901,21 +6980,21 @@ static UIViewController *DYYYLiveDurationContainerAudienceVC(id container) {
 static void DYYYLiveDurationInstallFromContainer(id container) {
     UIViewController *viewController = DYYYLiveDurationContainerAudienceVC(container);
     if ([viewController isKindOfClass:[UIViewController class]]) {
-        DYYYLiveDurationInstallOnView(viewController.view, DYYYLiveDurationSafeValue(container, @"roomModel") ?: container);
+        DYYYLiveDurationInstallOnView(DYYYLiveDurationRootForController(viewController), DYYYLiveDurationSafeValue(container, @"roomModel") ?: container);
     }
 }
 
 static void DYYYLiveDurationInstallFromAudienceWrapper(id wrapper) {
     UIViewController *viewController = DYYYLiveDurationSafeValue(wrapper, @"audienceViewController");
     if ([viewController isKindOfClass:[UIViewController class]]) {
-        DYYYLiveDurationInstallOnView(viewController.view, DYYYLiveDurationSafeValue(wrapper, @"roomModel") ?: wrapper);
+        DYYYLiveDurationInstallOnView(DYYYLiveDurationRootForController(viewController), DYYYLiveDurationSafeValue(wrapper, @"roomModel") ?: wrapper);
     }
 }
 
 static void DYYYLiveDurationInstallFromInnerFeedCell(id cell) {
     UIViewController *viewController = DYYYLiveDurationSafeValue(cell, @"audienceVC");
     if ([viewController isKindOfClass:[UIViewController class]]) {
-        DYYYLiveDurationInstallOnView(viewController.view, cell);
+        DYYYLiveDurationInstallOnView(DYYYLiveDurationRootForController(viewController), cell);
     }
 }
 
@@ -7002,7 +7081,7 @@ static void DYYYLiveDurationInstallFromInnerFeedCell(id cell) {
 - (void)clearAudience {
     UIViewController *viewController = DYYYLiveDurationContainerAudienceVC(self);
     if ([viewController isKindOfClass:[UIViewController class]]) {
-        DYYYLiveDurationRemoveFromView(viewController.view);
+        DYYYLiveDurationRemoveFromView(viewController.viewIfLoaded);
     }
     %orig;
 }
@@ -7010,7 +7089,7 @@ static void DYYYLiveDurationInstallFromInnerFeedCell(id cell) {
 - (void)prepareForReuse {
     UIViewController *viewController = DYYYLiveDurationContainerAudienceVC(self);
     if ([viewController isKindOfClass:[UIViewController class]]) {
-        DYYYLiveDurationRemoveFromView(viewController.view);
+        DYYYLiveDurationRemoveFromView(viewController.viewIfLoaded);
     }
     %orig;
 }
@@ -7018,7 +7097,7 @@ static void DYYYLiveDurationInstallFromInnerFeedCell(id cell) {
 - (void)dealloc {
     UIViewController *viewController = DYYYLiveDurationContainerAudienceVC(self);
     if ([viewController isKindOfClass:[UIViewController class]]) {
-        DYYYLiveDurationRemoveFromView(viewController.view);
+        DYYYLiveDurationRemoveFromView(viewController.viewIfLoaded);
     }
     %orig;
 }
@@ -7054,7 +7133,7 @@ static void DYYYLiveDurationInstallFromInnerFeedCell(id cell) {
 - (void)exitLiveRoomWithType:(unsigned long long)type {
     UIViewController *viewController = DYYYLiveDurationSafeValue(self, @"audienceViewController");
     if ([viewController isKindOfClass:[UIViewController class]]) {
-        DYYYLiveDurationRemoveFromView(viewController.view);
+        DYYYLiveDurationRemoveFromView(viewController.viewIfLoaded);
     }
     %orig;
 }
@@ -7062,7 +7141,7 @@ static void DYYYLiveDurationInstallFromInnerFeedCell(id cell) {
 - (void)dealloc {
     UIViewController *viewController = DYYYLiveDurationSafeValue(self, @"audienceViewController");
     if ([viewController isKindOfClass:[UIViewController class]]) {
-        DYYYLiveDurationRemoveFromView(viewController.view);
+        DYYYLiveDurationRemoveFromView(viewController.viewIfLoaded);
     }
     %orig;
 }
@@ -7094,7 +7173,7 @@ static void DYYYLiveDurationInstallFromInnerFeedCell(id cell) {
 - (void)prepareForReuse {
     UIViewController *viewController = DYYYLiveDurationSafeValue(self, @"audienceVC");
     if ([viewController isKindOfClass:[UIViewController class]]) {
-        DYYYLiveDurationRemoveFromView(viewController.view);
+        DYYYLiveDurationRemoveFromView(viewController.viewIfLoaded);
     }
     %orig;
 }
@@ -7119,38 +7198,37 @@ static void DYYYLiveDurationInstallFromInnerFeedCell(id cell) {
 
 - (void)viewDidLoad {
     %orig;
-    DYYYLiveDurationInstallOnView(self.view, self);
+    DYYYLiveDurationInstallOnView(DYYYLiveDurationRootForController(self), self);
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
-    DYYYLiveDurationInstallOnView(self.view, self);
+    DYYYLiveDurationInstallOnView(DYYYLiveDurationRootForController(self), self);
 }
 
 - (void)viewDidLayoutSubviews {
     %orig;
-    DYYYLiveDurationInstallOnView(self.view, self);
-    DYYYLiveDurationUpdateView(self.view);
+    DYYYLiveDurationInstallOnView(DYYYLiveDurationRootForController(self), self);
 }
 
 - (void)didEnterRoom:(id)room {
     %orig;
-    DYYYLiveDurationInstallOnView(self.view, room ?: self);
+    DYYYLiveDurationInstallOnView(DYYYLiveDurationRootForController(self), room ?: self);
 }
 
 - (void)didPreloadRoom:(id)room {
     %orig;
-    DYYYLiveDurationInstallOnView(self.view, room ?: self);
+    DYYYLiveDurationInstallOnView(DYYYLiveDurationRootForController(self), room ?: self);
 }
 
 - (void)didCloseRoom:(id)room closeType:(unsigned long long)type {
-    DYYYLiveDurationRemoveFromView(self.view);
+    DYYYLiveDurationRemoveFromView(self.viewIfLoaded);
     %orig;
 }
 
 - (void)dealloc {
     if (self.isViewLoaded) {
-        DYYYLiveDurationRemoveFromView(self.view);
+        DYYYLiveDurationRemoveFromView(self.viewIfLoaded);
     }
     %orig;
 }
@@ -11025,7 +11103,16 @@ static Class tabBarButtonClass = nil;
         return;
 
     Class containerViewClass = NSClassFromString(@"AWECommentInputViewSwiftImpl.CommentInputContainerView");
-    NSArray<UIView *> *containerViews = [DYYYUtils findAllSubviewsOfClass:containerViewClass inContainer:self.view];
+    Class middleContainerClass = NSClassFromString(@"AWECommentInputViewSwiftImpl.CommentInputViewMiddleContainer");
+    NSMutableArray<Class> *inputClasses = [NSMutableArray arrayWithCapacity:2];
+    if (containerViewClass) [inputClasses addObject:containerViewClass];
+    if (middleContainerClass) [inputClasses addObject:middleContainerClass];
+    NSArray<NSArray<UIView *> *> *inputViews = [DYYYUtils findAllSubviewsOfClasses:inputClasses inContainer:self.view];
+    NSArray<UIView *> *containerViews = containerViewClass ? inputViews[0] : @[];
+    // Stable layouts share one discovery. A material write can synchronously
+    // invoke host hooks, so rediscover the second group after that mutation.
+    NSArray<UIView *> *middleContainers = middleContainerClass ? inputViews[containerViewClass ? 1 : 0] : @[];
+    BOOL inputMaterialWasApplied = NO;
     for (UIView *containerView in containerViews) {
         for (UIView *subview in containerView.subviews) {
             if (subview.hidden == NO && subview.backgroundColor && CGColorGetAlpha(subview.backgroundColor.CGColor) == 1) {
@@ -11033,13 +11120,15 @@ static Class tabBarButtonClass = nil;
                 if (userTransparency <= 0 || userTransparency > 1) {
                     userTransparency = 0.8;
                 }
+                inputMaterialWasApplied = YES;
                 [DYYYUtils applyBlurEffectToView:subview transparency:userTransparency blurViewTag:999];
             }
         }
     }
+    if (inputMaterialWasApplied && middleContainerClass) {
+        middleContainers = [DYYYUtils findAllSubviewsOfClass:middleContainerClass inContainer:self.view];
+    }
 
-    Class middleContainerClass = NSClassFromString(@"AWECommentInputViewSwiftImpl.CommentInputViewMiddleContainer");
-    NSArray<UIView *> *middleContainers = [DYYYUtils findAllSubviewsOfClass:middleContainerClass inContainer:self.view];
     for (UIView *middleContainer in middleContainers) {
         BOOL containsDanmu = NO;
         for (UIView *innerSubviewCheck in middleContainer.subviews) {
@@ -11734,6 +11823,7 @@ static void DYYYRemoveKeyboardObserver(void) {
                                                                                  object:nil
                                                                                   queue:[NSOperationQueue mainQueue]
                                                                              usingBlock:^(NSNotification *_Nonnull notification) {
+                                                                               DYYYLiveDurationSetApplicationActive(YES);
                                                                                [DYYYFloatingButtonCoordinator setApplicationActive:YES];
                                                                                [DYYYFloatingButtonCoordinator reloadConfiguration];
                                                                              }];
@@ -11742,6 +11832,7 @@ static void DYYYRemoveKeyboardObserver(void) {
                                                                                   object:nil
                                                                                    queue:[NSOperationQueue mainQueue]
                                                                               usingBlock:^(NSNotification *_Nonnull notification) {
+                                                                                DYYYLiveDurationSetApplicationActive(NO);
                                                                                 [DYYYFloatingButtonCoordinator setApplicationActive:NO];
                                                                               }];
 

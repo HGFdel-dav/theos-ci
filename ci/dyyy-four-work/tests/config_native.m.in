@@ -1,0 +1,78 @@
+#import <Foundation/Foundation.h>
+#import <dispatch/dispatch.h>
+#include <math.h>
+#include <float.h>
+#include <stdio.h>
+#include <stdlib.h>
+#define CGRect NSRect
+#define CGRectZero NSZeroRect
+#define CGRectMake NSMakeRect
+#define DYYY_SPEED_BUTTON_STICK_TO_EDGE_KEY @"DYYYSpeedButtonStickToEdge"
+@interface Defaults : NSObject
+@property(nonatomic,strong) NSMutableDictionary *values;
++ (instancetype)standardUserDefaults;
+- (id)objectForKey:(NSString *)key;
+- (BOOL)boolForKey:(NSString *)key;
+- (float)floatForKey:(NSString *)key;
+- (double)doubleForKey:(NSString *)key;
+@end
+@implementation Defaults
++ (instancetype)standardUserDefaults { static Defaults *d; if(!d){d=[self new];d.values=[NSMutableDictionary new];}return d; }
+- (id)objectForKey:(NSString *)key{return self.values[key];}
+- (BOOL)boolForKey:(NSString *)key{return [self.values[key] boolValue];}
+- (float)floatForKey:(NSString *)key{return [self.values[key] floatValue];}
+- (double)doubleForKey:(NSString *)key{return [self.values[key] doubleValue];}
+@end
+#define NSUserDefaults Defaults
+@interface FakeHost:NSObject
+@property(nonatomic,assign) NSRect bounds;
+@end
+@implementation FakeHost @end
+@interface FakeLayer:NSObject
+@property(nonatomic,assign) CGFloat cornerRadius;
+@end
+@implementation FakeLayer @end
+static NSUInteger gLoads,gFades,gRestores,gTitles,gChecks;
+@interface FloatingSpeedButton:NSObject
+@property(nonatomic,assign) NSRect bounds;
+@property(nonatomic,strong) FakeLayer *layer;
+@property(nonatomic,strong) FakeHost *superview;
+@property(nonatomic,assign) BOOL isEdgeHidden;
+@property(nonatomic,copy) NSDictionary *dyyyConfigurationSnapshot;
++ (void)reloadConfiguration;
+- (void)loadSavedPosition;
+- (void)resetFadeTimer;
+- (void)dyyy_restoreFromEdgeHidden;
+@end
+FloatingSpeedButton *speedButton;
+BOOL isFloatSpeedButtonEnabled,showSpeedX;
+CGFloat speedButtonSize;
+void updateSpeedButtonUI(void){gTitles++;}
+/* HELPERS */
+@implementation FloatingSpeedButton
+- (void)loadSavedPosition{gLoads++;}
+- (void)resetFadeTimer{gFades++;}
+- (void)dyyy_restoreFromEdgeHidden{self.isEdgeHidden=NO;gRestores++;}
+/* RELOAD */
+@end
+#define CHECK(x) do{gChecks++;if(!(x)){fprintf(stderr,"BEHAVIOR_FAILED line=%d %s\n",__LINE__,#x);return 1;}}while(0)
+static void Zero(void){gLoads=gFades=gRestores=gTitles=0;}
+int main(void){@autoreleasepool{
+ Defaults *d=[Defaults standardUserDefaults];d.values=[@{@"DYYYEnableFloatSpeedButton":@YES} mutableCopy];
+ speedButton=[FloatingSpeedButton new];speedButton.bounds=NSMakeRect(0,0,32,32);speedButton.layer=[FakeLayer new];speedButton.superview=[FakeHost new];speedButton.superview.bounds=NSMakeRect(0,0,390,844);
+ [FloatingSpeedButton reloadConfiguration];CHECK(gLoads==1&&gFades==1);
+ Zero();[FloatingSpeedButton reloadConfiguration];CHECK(gLoads==STABLE_LOADS&&gFades==STABLE_FADES);
+ Zero();d.values[@"unrelated"]=@YES;[FloatingSpeedButton reloadConfiguration];CHECK(gLoads==STABLE_LOADS&&gFades==STABLE_FADES);
+ for(NSString *key in @[@"DYYYSpeedButtonCenterXPercent",@"DYYYSpeedButtonCenterYPercent",@"DYYYSpeedButtonLocked",@"DYYYSpeedButtonStickToEdge",@"DYYYAutoHideSpeedButton",@"DYYYAutoHideSpeedButtonTime"]){
+  Zero();d.values[key]=@0.3;if([key isEqualToString:@"DYYYAutoHideSpeedButtonTime"])d.values[key]=@15;
+  [FloatingSpeedButton reloadConfiguration];CHECK(gLoads==1&&gFades==1);
+  Zero();[FloatingSpeedButton reloadConfiguration];CHECK(gLoads==STABLE_LOADS&&gFades==STABLE_FADES);
+ }
+ Zero();d.values[@"DYYYSpeedButtonSize"]=@46;[FloatingSpeedButton reloadConfiguration];CHECK(gLoads==SIZE_LOADS&&gFades==1);CHECK(speedButton.bounds.size.width==46&&speedButton.layer.cornerRadius==23);
+ Zero();speedButton.superview.bounds=NSMakeRect(0,0,844,390);[FloatingSpeedButton reloadConfiguration];CHECK(gLoads==1&&gFades==1);
+ Zero();speedButton.isEdgeHidden=YES;d.values[@"DYYYAutoHideSpeedButton"]=@NO;[FloatingSpeedButton reloadConfiguration];CHECK(gRestores==1&&gLoads==1&&gFades==1);
+ Zero();[d.values removeObjectForKey:@"DYYYSpeedButtonCenterXPercent"];[FloatingSpeedButton reloadConfiguration];CHECK(gLoads==1&&gFades==1);
+ Zero();d.values[@"DYYYEnableFloatSpeedButton"]=@NO;[FloatingSpeedButton reloadConfiguration];CHECK(!isFloatSpeedButtonEnabled&&gLoads==1&&gFades==1);
+ Zero();d.values[@"DYYYEnableFloatSpeedButton"]=@YES;[FloatingSpeedButton reloadConfiguration];CHECK(isFloatSpeedButtonEnabled&&gLoads==1&&gFades==1);
+ printf("PASS configuration-exact-method assertions=%lu\n",(unsigned long)gChecks);
+}return 0;}

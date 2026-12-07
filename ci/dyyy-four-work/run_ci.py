@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Four scoped gates plus unchanged legacy baseline regressions; native required by default."""
+import argparse,hashlib,io,json,os,pathlib,shutil,subprocess,sys,tempfile,platform
+sys.dont_write_bytecode=True
+ROOT=pathlib.Path(__file__).resolve().parents[2];C=ROOT/'ci/dyyy-four-work';PARENT='1af76b69347d0dab7162f290ae74eb6325c2dfe2'
+def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def inventory(root):return {str(p.relative_to(root)):(sha(p),p.stat().st_mode&511) for p in sorted(root.rglob('*')) if p.is_file()}
+def require(ok,msg):
+ if not ok:raise ValueError(msg)
+def baseline(dest):
+ m=json.loads((C/'baseline-delivered.json').read_text());require(m['commit']==PARENT,'baseline commit differs');files=m['files'];require(len(files)==112,'baseline112 required')
+ entries={}
+ for line in subprocess.check_output(['git','ls-tree','-rz',PARENT],cwd=ROOT,timeout=40).split(b'\0'):
+  if line:
+   attrs,name=line.split(b'\t',1);entries[name.decode()]=tuple(x.decode() for x in attrs.split())
+ names=sorted(files);oids=[]
+ for name in names:
+  row=files[name];mode,kind,oid=entries[name];require(kind=='blob' and mode==row['mode'] and oid==row['git_blob'],'baseline Git identity differs '+name);oids.append(oid)
+ raw=subprocess.check_output(['git','cat-file','--batch'],cwd=ROOT,input=('\n'.join(oids)+'\n').encode(),timeout=60);s=io.BytesIO(raw)
+ for name,oid in zip(names,oids):
+  header=s.readline().split();require(len(header)==3 and header[0].decode()==oid and header[1]==b'blob','baseline header differs');data=s.read(int(header[2]));require(s.read(1)==b'\n','baseline truncated');r=files[name]
+  require(len(data)==r['bytes'] and hashlib.sha256(data).hexdigest()==r['sha256'],'baseline bytes differ '+name);p=dest/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data);os.chmod(p,int(r['mode'][-3:],8))
+ require(not s.read(),'extra baseline bytes')
+def main():
+ p=argparse.ArgumentParser();p.add_argument('--source-only',action='store_true');p.add_argument('--output',required=True);a=p.parse_args()
+ if not a.source_only and (platform.system()!='Darwin' or not shutil.which('xcrun')):print('REQUIRED_NATIVE_UNAVAILABLE executed=0',file=sys.stderr);return 2
+ out=pathlib.Path(a.output).resolve();out.mkdir(parents=True,exist_ok=False);stages=[];actual=inventory(ROOT/'debs/DYYY');env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1',GIT_TERMINAL_PROMPT='0',GIT_NO_LAZY_FETCH='1');env.pop('DYYY_FOUR_SOURCE',None)
+ def run(label,cmd,childenv=None,limit=240):
+  log=out/(label+'.log')
+  with log.open('wb') as f:r=subprocess.run(cmd,stdout=f,stderr=subprocess.STDOUT,env=childenv or env,timeout=limit)
+  stages.append({'label':label,'command':cmd,'exit':r.returncode,'sha256':sha(log)});(out/'STAGES.json').write_text(json.dumps(stages,indent=2)+'\n');print('STAGE',label,'exit',r.returncode,flush=True)
+  require(r.returncode==0,label+' failed; no retry')
+ run('exact-inputs-real-git',[sys.executable,'-S',str(C/'test_inputs.py')])
+ with tempfile.TemporaryDirectory(prefix='dyyy-four-complete-') as t:
+  w=pathlib.Path(t);baseline(w/'before');shutil.copytree(ROOT/'debs',w/'candidate/debs');shutil.copytree(C/'tests',w/'tests',ignore=shutil.ignore_patterns('__pycache__'));(w/'evidence').mkdir()
+  scope=json.loads((C/'SCOPE.json').read_text());b=inventory(w/'before/debs/DYYY');changed={n for n in actual if actual[n]!=b[n]};require(set(actual)==set(b) and changed==set(scope['changed']),'product path or scope differs')
+  for n,row in scope['changed'].items():require(actual[n]==(row['candidate_sha256'],row['mode']) and b[n]==(row['before_sha256'],row['mode']),'approved scope identity differs '+n)
+  for label,script in [('speed-source','test_speed_local.py'),('four-source','test_four_source.py')]:run(label,[sys.executable,'-S',str(w/'tests'/script)])
+  run('speed-source-bad-8',[sys.executable,'-S',str(w/'tests/run_speed_mutations.py'),str(out/'speed-mutants')])
+  run('four-source-bad-11',[sys.executable,'-S',str(w/'tests/run_four_mutations.py'),str(out/'four-mutants')])
+  for script in ['prepare_speed_native.py','prepare_config_native.py','prepare_lifecycle_native.py','prepare_comment_coordinator.py','prepare_native_mutations.py']:run(script,[sys.executable,'-S',str(w/'tests'/script)])
+  for script in ['test_native_preparation.py','test_lifecycle_preparation.py','test_four_native_driver.py','test_extra_preparation.py']:run(script,[sys.executable,'-S',str(w/'tests'/script)])
+  cmd=[sys.executable,'-S',str(w/'tests/run_four_native.py'),'--output',str(out/'four-native')]
+  if a.source_only:cmd+=['--prepare-only']
+  run('four-native-prepared-only' if a.source_only else 'four-required-native',cmd,limit=1000)
+  cmd=[sys.executable,'-S',str(w/'tests/run_native_mutations.py'),'--output',str(out/'native-mutants'),'--positive-result',str(out/'four-native/RESULT.json')]
+  if a.source_only:cmd+=['--prepare-only']
+  run('native-mutants-prepared-only' if a.source_only else 'native-real-mutants',cmd,limit=1000)
+  legacy=w/'legacy';shutil.copytree(w/'before',legacy)
+  gitdir=subprocess.check_output(['git','rev-parse','--absolute-git-dir'],cwd=ROOT,env=env,timeout=30).decode().strip()
+  # The legacy gate must see its own original committed HEAD, not this new candidate.
+  initenv={k:v for k,v in env.items() if not k.startswith('GIT_')}
+  context=w/'legacy-git';context.mkdir();subprocess.run(['git','init','-q',str(context)],env=initenv,check=True,timeout=30)
+  alternates=os.pathsep.join(x for x in [str(pathlib.Path(gitdir)/'objects'),env.get('GIT_ALTERNATE_OBJECT_DIRECTORIES','')] if x)
+  genv=dict(env,GIT_DIR=str(context/'.git'),GIT_WORK_TREE=str(legacy),GIT_ALTERNATE_OBJECT_DIRECTORIES=alternates)
+  subprocess.run(['git','update-ref','HEAD',PARENT],env=genv,check=True,timeout=30)
+  cmd=[sys.executable,'-S',str(legacy/'ci/dyyy-cpu-work/run_ci.py'),'--output',str(out/'legacy')]
+  if a.source_only:cmd+=['--source-only']
+  run('legacy-unchanged-full-baseline',cmd,childenv=genv,limit=900)
+  shutil.copytree(w/'evidence',out/'prepared-fixtures');require(inventory(ROOT/'debs/DYYY')==actual,'product changed during checks')
+ (out/'RESULT.json').write_text(json.dumps({'state':'SOURCE_CHECKED_NATIVE_PENDING' if a.source_only else 'SOURCE_AND_REQUIRED_MACOS_EXCERPTS_PASS','stages':stages,'product_files':83,'changed_product_files':len(changed),'native_executed':not a.source_only,'legacy_boundary':'Unchanged original41.1.3 full driver on exact real baseline112; current changed carriers separately exercised by new exact excerpts. Not whole UIKit product or CPU proof.'},indent=2)+'\n');return 0
+if __name__=='__main__':
+ try:raise SystemExit(main())
+ except (OSError,ValueError,subprocess.SubprocessError) as e:print('FOUR_COMPLETE_GATES_FAILED: '+str(e),file=sys.stderr);raise SystemExit(1)

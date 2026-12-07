@@ -84,6 +84,13 @@ typedef NS_ENUM(NSUInteger, DYYYRegularExpressionPurpose) {
 + (NSArray<__kindof UIView *> *)findAllSubviewsOfClass:(Class)targetClass inContainer:(id)container;
 
 /*
+ * 一次先序遍历（包含根、匹配子类），每个输入 Class 对应一个结果数组。
+ * targetClasses 只接受有效 Class；缺失类由调用方省略。结果仅属于本次调用，
+ * 不缓存视图；同一视图可同时出现在多个匹配类的结果中。
+ */
++ (NSArray<NSArray<UIView *> *> *)findAllSubviewsOfClasses:(NSArray<Class> *)targetClasses inContainer:(id)container;
+
+/*
  * @brief 查找指定控制器/视图层级中首个属于特定类的视图。
  * @param targetClass 要查找的视图类。
  * @param container   要开始搜索的控制器或视图。

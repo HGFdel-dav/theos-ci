@@ -1,0 +1,141 @@
+#import <Foundation/Foundation.h>
+#import <dispatch/dispatch.h>
+#include <stdio.h>
+#include <stdlib.h>
+#define CGRect NSRect
+#define UIViewAutoresizingFlexibleWidth 1
+#define UIViewAutoresizingFlexibleHeight 2
+static NSUInteger gChecks,gScenarios,gEffectCreates,gEffectWrites,gAlphaWrites,gMultiQueries,gSingleQueries;
+static BOOL gDark,gBlurEnabled=YES,gHaveContainer=YES,gHaveMiddle=YES;
+static void (^gInsertMutation)(void);
+@interface UIColor:NSObject
+@property(nonatomic,assign) CGFloat testAlpha;
+@property(nonatomic,strong,readonly) UIColor *CGColor;
++ (instancetype)clearColor;
++ (instancetype)colorWithWhite:(CGFloat)white alpha:(CGFloat)alpha;
+@end
+@implementation UIColor
++ (instancetype)colorWithWhite:(CGFloat)white alpha:(CGFloat)alpha{UIColor *c=[self new];c.testAlpha=alpha;return c;}
++ (instancetype)clearColor{return [self colorWithWhite:0 alpha:0];}
+- (UIColor *)CGColor{return self;}
+@end
+#define CGColorGetAlpha(c) [(c) testAlpha]
+@interface UIView:NSObject {
+ NSMutableArray<UIView *> *_children;
+}
+@property(nonatomic,weak) UIView *superview;
+@property(nonatomic,strong) id window;
+@property(nonatomic,assign) NSRect frame;
+@property(nonatomic,assign,readonly) NSRect bounds;
+@property(nonatomic,assign) CGFloat alpha;
+@property(nonatomic,assign) BOOL hidden;
+@property(nonatomic,assign) NSUInteger autoresizingMask;
+@property(nonatomic,assign) NSInteger tag;
+@property(nonatomic,strong) UIColor *backgroundColor;
+@property(nonatomic,copy,readonly) NSArray<UIView *> *subviews;
+- (instancetype)initWithFrame:(NSRect)frame;
+- (void)addSubview:(UIView *)view;
+- (void)insertSubview:(UIView *)view atIndex:(NSInteger)index;
+- (void)removeFromSuperview;
+@end
+@implementation UIView
+- (instancetype)init{return [self initWithFrame:NSMakeRect(0,0,100,40)];}
+- (instancetype)initWithFrame:(NSRect)frame{if((self=[super init])){_children=[NSMutableArray new];_frame=frame;_alpha=1;}return self;}
+- (NSRect)bounds{return NSMakeRect(0,0,self.frame.size.width,self.frame.size.height);}
+- (NSArray *)subviews{return [_children copy];}
+- (void)removeFromSuperview{UIView *parent=self.superview;if(parent)[parent->_children removeObjectIdenticalTo:self];self.superview=nil;}
+- (void)addSubview:(UIView *)view{[view removeFromSuperview];[_children addObject:view];view.superview=self;}
+- (void)insertSubview:(UIView *)view atIndex:(NSInteger)index{[view removeFromSuperview];[_children insertObject:view atIndex:index];view.superview=self;void(^mutation)(void)=gInsertMutation;gInsertMutation=nil;if(mutation)mutation();}
+@end
+@interface UILabel:UIView
+@property(nonatomic,copy) NSString *text;
+@end
+@implementation UILabel @end
+@interface UIViewController:NSObject
+@property(nonatomic,strong) UIView *view;
+@end
+@implementation UIViewController @end
+@interface CommentContainer:UIView @end
+@implementation CommentContainer @end
+@interface ChildContainer:CommentContainer @end
+@implementation ChildContainer @end
+@interface MiddleContainer:UIView @end
+@implementation MiddleContainer @end
+static Class TestClassFromString(NSString *name){if([name isEqualToString:@"AWECommentInputViewSwiftImpl.CommentInputContainerView"])return gHaveContainer?CommentContainer.class:Nil;if([name isEqualToString:@"AWECommentInputViewSwiftImpl.CommentInputViewMiddleContainer"])return gHaveMiddle?MiddleContainer.class:Nil;return NSClassFromString(name);}
+#define NSClassFromString TestClassFromString
+static const NSInteger UIBlurEffectStyleLight=1,UIBlurEffectStyleDark=2;
+@interface UIBlurEffect:NSObject
+@property(nonatomic,assign) NSInteger style;
++ (instancetype)effectWithStyle:(NSInteger)style;
+@end
+@implementation UIBlurEffect
++ (instancetype)effectWithStyle:(NSInteger)style{gEffectCreates++;UIBlurEffect *e=[self new];e.style=style;return e;}
+@end
+@interface UIVisualEffectView:UIView
+@property(nonatomic,strong) UIBlurEffect *effect;
+@property(nonatomic,strong) UIView *contentView;
+- (instancetype)initWithEffect:(UIBlurEffect *)effect;
+@end
+@implementation UIVisualEffectView
+@synthesize effect=_effect;
+- (instancetype)initWithEffect:(UIBlurEffect *)effect{if((self=[super init])){_effect=effect;_contentView=[UIView new];}return self;}
+- (void)setEffect:(UIBlurEffect *)effect{gEffectWrites++;_effect=effect;}
+- (void)setAlpha:(CGFloat)alpha{gAlphaWrites++;[super setAlpha:alpha];}
+@end
+@interface FixtureDefaults:NSObject
+@property(nonatomic,strong) NSMutableDictionary *values;
++ (instancetype)standardUserDefaults;
+- (id)objectForKey:(NSString *)key;
+@end
+@implementation FixtureDefaults
++ (instancetype)standardUserDefaults{static FixtureDefaults *d;if(!d){d=[self new];d.values=[NSMutableDictionary new];}return d;}
+- (id)objectForKey:(NSString *)key{return self.values[key];}
+@end
+#define NSUserDefaults FixtureDefaults
+static BOOL DYYYGetBool(NSString *key){return gBlurEnabled;}
+@interface DYYYUtils:NSObject
++ (BOOL)isDarkMode;
++ (BOOL)_traverseViewHierarchy:(UIView *)view forClass:(Class)targetClass usingBlock:(BOOL (^)(UIView *foundView))block;
++ (NSArray *)findAllSubviewsOfClass:(Class)targetClass inContainer:(id)container;
++ (NSArray<NSArray<UIView *> *> *)findAllSubviewsOfClasses:(NSArray<Class> *)targetClasses inContainer:(id)container;
++ (void)applyBlurEffectToView:(UIView *)view transparency:(float)userTransparency blurViewTag:(NSInteger)tag;
+@end
+@implementation DYYYUtils
++ (BOOL)isDarkMode{return gDark;}
+/* PRODUCTION_UTILS */
+@end
+static NSMutableArray *gDanmuTargets;
+static BOOL gLastDanmu;
+@interface DYYYCommentBlurCoordinator:NSObject
++ (void)layoutDanmuBackground:(UIView *)view controller:(UIViewController *)controller enabled:(BOOL)enabled;
+@end
+@implementation DYYYCommentBlurCoordinator
++ (void)layoutDanmuBackground:(UIView *)view controller:(UIViewController *)controller enabled:(BOOL)enabled{[gDanmuTargets addObject:view];gLastDanmu=enabled;}
+@end
+@interface UIViewController(MaterialTest)
+- (void)applyInputMaterial;
+@end
+@implementation UIViewController(MaterialTest)
+/* PRODUCTION_COMMENT_TAIL */
+@end
+#define CHECK(...) do{gChecks++;if(!(__VA_ARGS__)){fprintf(stderr,"BEHAVIOR_FAILED comment line=%d %s\n",__LINE__,#__VA_ARGS__);return 1;}}while(0)
+#define SCENARIO() do{gScenarios++;}while(0)
+static UIView *Opaque(void){UIView *v=[UIView new];v.backgroundColor=[UIColor colorWithWhite:1 alpha:1];return v;}
+static UIVisualEffectView *Blur(UIView *v){for(UIView *s in v.subviews)if([s isKindOfClass:UIVisualEffectView.class]&&s.tag==999)return (UIVisualEffectView *)s;return nil;}
+int main(void){@autoreleasepool{
+ gDanmuTargets=[NSMutableArray new];
+ SCENARIO();CommentContainer *root=[CommentContainer new];ChildContainer *child=[ChildContainer new];[root addSubview:child];NSArray *groups=[DYYYUtils findAllSubviewsOfClasses:@[UIView.class,CommentContainer.class] inContainer:root];CHECK([groups[0] isEqual:@[root,child]]&&[groups[1] isEqual:@[root,child]]);
+ SCENARIO();CHECK([[DYYYUtils findAllSubviewsOfClasses:@[] inContainer:root] count]==0);groups=[DYYYUtils findAllSubviewsOfClasses:@[MiddleContainer.class] inContainer:nil];CHECK([groups[0] count]==0);
+ SCENARIO();UIViewController *vc=[UIViewController new];vc.view=root;groups=[DYYYUtils findAllSubviewsOfClasses:@[CommentContainer.class] inContainer:vc];CHECK([groups[0] isEqual:@[root,child]]);
+ SCENARIO();[child removeFromSuperview];ChildContainer *replacement=[ChildContainer new];[root addSubview:replacement];groups=[DYYYUtils findAllSubviewsOfClasses:@[CommentContainer.class] inContainer:root];CHECK([groups[0] isEqual:@[root,replacement]]);
+ SCENARIO();UIView *surface=Opaque();[DYYYUtils applyBlurEffectToView:surface transparency:0.8f blurViewTag:999];UIVisualEffectView *blur=Blur(surface);CHECK(blur&&blur.effect.style==UIBlurEffectStyleLight&&gEffectCreates==2&&blur.contentView.subviews.count==1);NSUInteger ew=gEffectWrites,aw=gAlphaWrites;[DYYYUtils applyBlurEffectToView:surface transparency:0.8f blurViewTag:999];CHECK(gEffectWrites==ew&&gAlphaWrites==aw&&Blur(surface)==blur);
+ SCENARIO();gDark=YES;[DYYYUtils applyBlurEffectToView:surface transparency:0.8f blurViewTag:999];CHECK(blur.effect.style==UIBlurEffectStyleDark);gDark=NO;[DYYYUtils applyBlurEffectToView:surface transparency:0.8f blurViewTag:999];CHECK(blur.effect.style==UIBlurEffectStyleLight&&gEffectCreates==2);
+ SCENARIO();blur.effect=nil;ew=gEffectWrites;[DYYYUtils applyBlurEffectToView:surface transparency:0.8f blurViewTag:999];CHECK(blur.effect&&gEffectWrites==ew+1);blur.effect=[UIBlurEffect new];ew=gEffectWrites;[DYYYUtils applyBlurEffectToView:surface transparency:0.8f blurViewTag:999];CHECK(blur.effect.style==UIBlurEffectStyleLight&&gEffectWrites==ew+1);
+ SCENARIO();aw=gAlphaWrites;[DYYYUtils applyBlurEffectToView:surface transparency:0.6f blurViewTag:999];CHECK(blur.alpha==(CGFloat)0.6f&&gAlphaWrites==aw+1);[DYYYUtils applyBlurEffectToView:surface transparency:0.6f blurViewTag:999];CHECK(gAlphaWrites==aw+1);
+ SCENARIO();UIView *other=Opaque();other.window=[NSObject new];surface.window=[NSObject new];[DYYYUtils applyBlurEffectToView:other transparency:0.2f blurViewTag:999];CHECK(Blur(other)!=blur&&Blur(other).contentView!=blur.contentView&&blur.alpha==(CGFloat)0.6f);
+ SCENARIO();UIView *panel=[UIView new];CommentContainer *input=[CommentContainer new];UIView *inputSurface=Opaque();[input addSubview:inputSurface];MiddleContainer *oldMiddle=[MiddleContainer new],*newMiddle=[MiddleContainer new];UIView *oldOpaque=Opaque(),*newOpaque=Opaque();[oldMiddle addSubview:oldOpaque];[newMiddle addSubview:newOpaque];[panel addSubview:input];[panel addSubview:oldMiddle];vc.view=panel;gMultiQueries=gSingleQueries=0;[gDanmuTargets removeAllObjects];gInsertMutation=^{[oldMiddle removeFromSuperview];[panel addSubview:newMiddle];};[vc applyInputMaterial];CHECK(gMultiQueries==1&&gSingleQueries==1);CHECK(Blur(inputSurface)&&Blur(newOpaque)&&!Blur(oldOpaque));CHECK([gDanmuTargets isEqual:@[newMiddle]]);
+ SCENARIO();gMultiQueries=gSingleQueries=0;[vc applyInputMaterial];CHECK(gMultiQueries==1&&gSingleQueries==0);CHECK(Blur(newOpaque).alpha==(CGFloat)0.2f);
+ SCENARIO();gHaveContainer=NO;vc.view=[UIView new];MiddleContainer *single=[MiddleContainer new];[single addSubview:Opaque()];[vc.view addSubview:single];[gDanmuTargets removeAllObjects];[vc applyInputMaterial];CHECK([gDanmuTargets isEqual:@[single]]);gHaveMiddle=NO;[gDanmuTargets removeAllObjects];[vc applyInputMaterial];CHECK(gDanmuTargets.count==0);gHaveMiddle=gHaveContainer=YES;
+ SCENARIO();UILabel *label=[UILabel new];label.text=@"弹幕测试";[single addSubview:label];[vc applyInputMaterial];CHECK(gLastDanmu);gBlurEnabled=NO;gMultiQueries=gSingleQueries=0;[vc applyInputMaterial];CHECK(gMultiQueries==0&&gSingleQueries==0);
+ printf("PASS comment-production-methods scenarios=%lu assertions=%lu\n",(unsigned long)gScenarios,(unsigned long)gChecks);
+}return 0;}

@@ -1,0 +1,118 @@
+#import <Foundation/Foundation.h>
+#import <objc/runtime.h>
+#import <dispatch/dispatch.h>
+#include <stdio.h>
+#include <stdlib.h>
+#define CGRect NSRect
+#define CGRectZero NSZeroRect
+#define NSTimer FakeTimer
+#define NSRunLoop FakeRunLoop
+static NSUInteger gCreates,gUpdates,gChecks,gLoads;
+@interface UIView:NSObject
+@property(nonatomic,strong) id window;
+@property(nonatomic,assign) BOOL hidden;
+@property(nonatomic,assign) NSRect frame;
+@property(nonatomic,assign) CGFloat alpha;
+- (void)removeFromSuperview;
+- (void)bringSubviewToFront:(UIView *)view;
+@end
+@implementation UIView
+- (void)removeFromSuperview{}
+- (void)bringSubviewToFront:(UIView *)view{gUpdates++;}
+@end
+@interface UILabel:NSObject
+@property(nonatomic,copy) NSString *text;
+@end
+@implementation UILabel @end
+@interface DYYYLiveDurationView:UIView
+@property(nonatomic,strong) UILabel *durationLabel;
+@property(nonatomic,assign) BOOL isDragging;
+- (NSRect)frameByApplyingSavedPositionToFrame:(NSRect)frame inRoot:(UIView *)root;
+@end
+@implementation DYYYLiveDurationView
+- (NSRect)frameByApplyingSavedPositionToFrame:(NSRect)frame inRoot:(UIView *)root{return frame;}
+@end
+@interface UIViewController:NSObject
+@property(nonatomic,strong) UIView *viewIfLoaded;
+@property(nonatomic,strong,readonly) UIView *view;
+@end
+@implementation UIViewController
+- (UIView *)view{gLoads++;if(!self.viewIfLoaded)self.viewIfLoaded=[UIView new];return self.viewIfLoaded;}
+@end
+@interface DYYYUtils:NSObject
++ (UIViewController *)firstAvailableViewControllerFromView:(UIView *)view;
+@end
+@implementation DYYYUtils
++ (UIViewController *)firstAvailableViewControllerFromView:(UIView *)view{return nil;}
+@end
+@interface DYYYLiveDurationWeakViewBox:NSObject
+@property(nonatomic,weak) UIView *view;
+@end
+@implementation DYYYLiveDurationWeakViewBox @end
+@interface FakeTimer:NSObject
+@property(nonatomic,strong) id userInfo;
+@property(nonatomic,strong) id target;
+@property(nonatomic,assign) SEL selector;
+@property(nonatomic,assign) BOOL isValid;
++ (instancetype)timerWithTimeInterval:(NSTimeInterval)interval target:(id)target selector:(SEL)selector userInfo:(id)userInfo repeats:(BOOL)repeats;
+- (void)invalidate;
+- (void)lateFire;
+@end
+@implementation FakeTimer
++ (instancetype)timerWithTimeInterval:(NSTimeInterval)interval target:(id)target selector:(SEL)selector userInfo:(id)userInfo repeats:(BOOL)repeats{if(interval!=1||!repeats)abort();FakeTimer *t=[self new];t.userInfo=userInfo;t.target=target;t.selector=selector;t.isValid=YES;gCreates++;return t;}
+- (void)invalidate{self.isValid=NO;}
+- (void)lateFire{IMP imp=[self.target methodForSelector:self.selector];((void(*)(id,SEL,id))imp)(self.target,self.selector,self);}
+@end
+@interface FakeRunLoop:NSObject
++ (instancetype)mainRunLoop;
+- (void)addTimer:(FakeTimer *)timer forMode:(NSString *)mode;
+@end
+@implementation FakeRunLoop
++ (instancetype)mainRunLoop{static FakeRunLoop *r;if(!r)r=[self new];return r;}
+- (void)addTimer:(FakeTimer *)timer forMode:(NSString *)mode{if(![mode isEqualToString:NSRunLoopCommonModes])abort();}
+@end
+static char kTimer,kRoom,kView;
+static const void *kDYYYLiveDurationTimerKey=&kTimer,*kDYYYLiveDurationRoomKey=&kRoom,*kDYYYLiveDurationViewKey=&kView;
+@interface UIApplication:NSObject
+@property(nonatomic,assign) NSInteger applicationState;
++ (instancetype)sharedApplication;
+@end
+@implementation UIApplication
++ (instancetype)sharedApplication{static UIApplication *a;if(!a)a=[self new];return a;}
+@end
+static const NSInteger UIApplicationStateActive=0;
+static BOOL gEnabled=YES;
+static BOOL DYYYGetBool(NSString *key){return gEnabled;}
+static BOOL DYYYLiveDurationHasValidLiveTime(id room){return [room isKindOfClass:[NSDictionary class]]&&[room[@"elapsed"] doubleValue]>=0;}
+static id DYYYLiveDurationRoomFromCarrier(id carrier){return carrier;}
+static NSTimeInterval DYYYLiveDurationElapsedSeconds(id room){return DYYYLiveDurationHasValidLiveTime(room)?[room[@"elapsed"] doubleValue]:-1;}
+static NSString *DYYYLiveDurationFormatElapsed(NSTimeInterval elapsed){return [NSString stringWithFormat:@"%.0f",elapsed];}
+static NSRect DYYYLiveDurationFrameForRoot(UIView *root,id room,NSString *text){return NSMakeRect(1,2,100,26);}
+static DYYYLiveDurationView *DYYYLiveDurationEnsureView(UIView *root){DYYYLiveDurationView *v=objc_getAssociatedObject(root,kDYYYLiveDurationViewKey);if(!v){v=[DYYYLiveDurationView new];v.durationLabel=[UILabel new];objc_setAssociatedObject(root,kDYYYLiveDurationViewKey,v,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}return v;}
+/* PRODUCTION_LIVE */
+#undef NSRunLoop
+#define CHECK(x) do{gChecks++;if(!(x)){fprintf(stderr,"BEHAVIOR_FAILED live line=%d %s\n",__LINE__,#x);return 1;}}while(0)
+int main(void){@autoreleasepool{
+ DYYYLiveDurationSetApplicationActive(YES);
+ UIView *root=[UIView new];root.window=[NSObject new];id room=@{@"elapsed":@10};
+ DYYYLiveDurationInstallOnView(root,room);FakeTimer *first=objc_getAssociatedObject(root,kDYYYLiveDurationTimerKey);DYYYLiveDurationView *overlay=objc_getAssociatedObject(root,kDYYYLiveDurationViewKey);
+ CHECK(first.isValid&&gCreates==1&&gUpdates==1);CHECK([overlay.durationLabel.text isEqualToString:@"10"]);
+ DYYYLiveDurationInstallOnView(root,room);CHECK(gCreates==1&&gUpdates==2);
+ DYYYLiveDurationSetApplicationActive(NO);CHECK(!first.isValid&&!objc_getAssociatedObject(root,kDYYYLiveDurationTimerKey));CHECK(objc_getAssociatedObject(root,kDYYYLiveDurationRoomKey)==room&&objc_getAssociatedObject(root,kDYYYLiveDurationViewKey)==overlay);
+ NSUInteger before=gUpdates;DYYYLiveDurationInstallOnView(root,@{@"elapsed":@25});CHECK(gCreates==1&&gUpdates==before);
+ DYYYLiveDurationSetApplicationActive(YES);FakeTimer *second=objc_getAssociatedObject(root,kDYYYLiveDurationTimerKey);CHECK(second.isValid&&second!=first&&gCreates==2);CHECK([overlay.durationLabel.text isEqualToString:@"25"]);
+ before=gUpdates;[first lateFire];CHECK(second.isValid&&gUpdates==before&&objc_getAssociatedObject(root,kDYYYLiveDurationTimerKey)==second);
+ overlay.isDragging=YES;overlay.frame=NSMakeRect(99,88,77,66);[second lateFire];CHECK(overlay.frame.origin.x==99&&overlay.frame.origin.y==88);
+ root.window=nil;[second lateFire];CHECK(!second.isValid&&!objc_getAssociatedObject(root,kDYYYLiveDurationRoomKey)&&![DYYYLiveDurationTrackedRoots() containsObject:root]);
+ before=gUpdates;DYYYLiveDurationInstallOnView(root,room);CHECK(gUpdates==before&&!objc_getAssociatedObject(root,kDYYYLiveDurationViewKey)&&!objc_getAssociatedObject(root,kDYYYLiveDurationRoomKey)&&![DYYYLiveDurationTrackedRoots() containsObject:root]);
+ root.window=[NSObject new];DYYYLiveDurationInstallOnView(root,room);CHECK(objc_getAssociatedObject(root,kDYYYLiveDurationTimerKey)&&objc_getAssociatedObject(root,kDYYYLiveDurationViewKey)&&[DYYYLiveDurationTrackedRoots() containsObject:root]);
+ dispatch_semaphore_t queued=dispatch_semaphore_create(0);dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),^{DYYYLiveDurationInstallOnView(root,@{@"elapsed":@99});dispatch_semaphore_signal(queued);});
+ CHECK(dispatch_semaphore_wait(queued,dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC))==0);root.window=nil;DYYYLiveDurationRemoveFromView(root);__block BOOL delivered=NO;dispatch_async(dispatch_get_main_queue(),^{delivered=YES;});NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:3];while(!delivered&&deadline.timeIntervalSinceNow>0){[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];}
+ CHECK(delivered&&!objc_getAssociatedObject(root,kDYYYLiveDurationViewKey)&&!objc_getAssociatedObject(root,kDYYYLiveDurationRoomKey)&&![DYYYLiveDurationTrackedRoots() containsObject:root]);
+ UIViewController *controller=[UIViewController new];gEnabled=NO;CHECK(!DYYYLiveDurationRootForController(controller)&&gLoads==0);
+ gEnabled=YES;DYYYLiveDurationSetApplicationActive(NO);CHECK(!DYYYLiveDurationRootForController(controller)&&gLoads==0);
+ DYYYLiveDurationSetApplicationActive(YES);CHECK(DYYYLiveDurationRootForController(controller)&&gLoads==1);
+ UIView *last=controller.viewIfLoaded;last.window=[NSObject new];DYYYLiveDurationInstallOnView(last,room);FakeTimer *lastTimer=objc_getAssociatedObject(last,kDYYYLiveDurationTimerKey);
+ gEnabled=NO;DYYYLiveDurationInstallOnView(last,room);CHECK(!lastTimer.isValid&&!objc_getAssociatedObject(last,kDYYYLiveDurationViewKey));CHECK(![DYYYLiveDurationTrackedRoots() containsObject:last]);
+ printf("PASS live-production-methods scenarios=12 assertions=%lu\n",(unsigned long)gChecks);
+}return 0;}

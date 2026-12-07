@@ -1,0 +1,52 @@
+{
+  "parent": "1af76b69347d0dab7162f290ae74eb6325c2dfe2",
+  "changed": {
+    "DYYY.xm": {
+      "before_sha256": "9641edaa239d6a5912465204eb5ae028fe7b5793c434ca47474ae988f780ab0a",
+      "candidate_sha256": "a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5",
+      "mode": 420
+    },
+    "DYYYConstants.h": {
+      "before_sha256": "558dafba49e3c059840679130205eaa145389d1ab774120a8098971721af909e",
+      "candidate_sha256": "ba71a63c68169cc9319fbdb236b9100e611624195d0fedb70d55efe72c32687a",
+      "mode": 420
+    },
+    "DYYYFloatSpeedButton.m": {
+      "before_sha256": "09ae723add6b3bff03c5602ba017042bd5e7e5a27e427f8e10e7bc78102d7045",
+      "candidate_sha256": "eaeb3aaae8e72f23a822c9b6590cbc39766db9ba118df83158e9621391e7578f",
+      "mode": 420
+    },
+    "DYYYFloatingButtonCoordinator.h": {
+      "before_sha256": "c3e3b1ce986c21615c928136110cb20057852d88c6cd68ee7924b6d4660dccae",
+      "candidate_sha256": "1e18b3579b2c3a994bbb12e2f46a10b71d99bd437105d037c6f978219d9daec2",
+      "mode": 420
+    },
+    "DYYYFloatingButtonCoordinator.m": {
+      "before_sha256": "9b4d1c6568f3813c62abc5af488cf914cdbafe70ad135539742e606e1da9fbdb",
+      "candidate_sha256": "506af0b19c6d9ef79da6ca15efff94c3e68dedf4945ac14d2d0ef1715ea1641d",
+      "mode": 420
+    },
+    "DYYYSettings.xm": {
+      "before_sha256": "8c839aa510fe4a0c958789c389876e424f0aec23ec50bb44845a3ab580179efd",
+      "candidate_sha256": "c54d9867944531e7b188de0ae1b8edcbe2b259489738061c904de4acca154f13",
+      "mode": 420
+    },
+    "DYYYUtils.h": {
+      "before_sha256": "f9733675d96e59bee0e6ea3889be556e371340e53507a4251733f2fc33c65926",
+      "candidate_sha256": "38283f67ed7304f0248f33c363e9f54100eb2292d2181ee2933bed206233cae2",
+      "mode": 420
+    },
+    "DYYYUtils.m": {
+      "before_sha256": "a9c875ea54e2427cd578b79a9775c616c3794fad7707153ae7ba9a7c2467dcbc",
+      "candidate_sha256": "bb9f4918e9a72eca112e52c791675629cdd5f4eca4381d91525f419ebc9762d4",
+      "mode": 420
+    },
+    "control": {
+      "before_sha256": "d069cea44b5531d5031732d400e42df130548d425b1a545fb1e4de89f32b177b",
+      "candidate_sha256": "dab5c95c89600959e41ffb9422deef09c83b15cb404b136dc474afdf7fa304c4",
+      "mode": 420
+    }
+  },
+  "unchanged": 74,
+  "scope": "7 four-group production carriers + 2 version-only; no CPU benefit claim"
+}

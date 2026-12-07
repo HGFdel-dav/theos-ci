@@ -29,8 +29,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -S ci/dyyy-cpu-work/check_inputs.py
-          python3 -S ci/dyyy-cpu-work/run_ci.py --output "$GITHUB_WORKSPACE/test-evidence/${{ matrix.scheme }}"
+          python3 -S ci/dyyy-four-work/check_inputs.py
+          python3 -S ci/dyyy-four-work/run_ci.py --output "$GITHUB_WORKSPACE/test-evidence/${{ matrix.scheme }}"
 
       - name: Setup Theos and iPhoneOS 15.5 SDK
         shell: bash
@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euxo pipefail
           cd debs/DYYY
-          PACKAGE_VERSION='2.3-1+niubi41.1.3'
+          PACKAGE_VERSION='2.3-1+niubi41.1.4'
           DEB=$(find packages -maxdepth 1 -type f -name '*.deb' -print -quit)
           test -n "$DEB"
           test "$(dpkg-deb -f "$DEB" Version)" = "$PACKAGE_VERSION"
@@ -98,7 +98,7 @@ jobs:
       - name: Upload package-backed DYYY artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DYYY-41.1.3-${{ matrix.scheme }}
+          name: DYYY-41.1.4-${{ matrix.scheme }}
           if-no-files-found: error
           path: artifacts/${{ matrix.scheme }}/
 
@@ -106,7 +106,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: DYYY-41.1.3-evidence-${{ matrix.scheme }}
+          name: DYYY-41.1.4-evidence-${{ matrix.scheme }}
           if-no-files-found: warn
           path: test-evidence/${{ matrix.scheme }}/
 
@@ -124,12 +124,12 @@ jobs:
       - name: Download rootless artifact
         uses: actions/download-artifact@v4
         with:
-          name: DYYY-41.1.3-rootless
+          name: DYYY-41.1.4-rootless
           path: artifacts/rootless
       - name: Download roothide artifact
         uses: actions/download-artifact@v4
         with:
-          name: DYYY-41.1.3-roothide
+          name: DYYY-41.1.4-roothide
           path: artifacts/roothide
       - name: Recheck hashes, architectures, version and DEB payload identity
         shell: bash
@@ -144,21 +144,21 @@ jobs:
             lipo "$DIR/DYYY.dylib" -verify_arch arm64 arm64e
             DEB=$(find "$DIR" -maxdepth 1 -type f -name '*.deb' -print -quit)
             test -n "$DEB"
-            test "$(dpkg-deb -f "$DEB" Version)" = '2.3-1+niubi41.1.3'
+            test "$(dpkg-deb -f "$DEB" Version)" = '2.3-1+niubi41.1.4'
             TMP=$(mktemp -d "$RUNNER_TEMP/dyyy-final.XXXXXX")
             trap 'rm -rf "$TMP"' EXIT
             dpkg-deb -x "$DEB" "$TMP/root"
             PAYLOAD=$(find "$TMP/root" -type f -name DYYY.dylib -print -quit)
             test -n "$PAYLOAD"
             cmp "$DIR/DYYY.dylib" "$PAYLOAD"
-            python3 -S ci/dyyy-regex-cache/verify_package.py --deb "$DEB" --scheme "$scheme" --source debs/DYYY --version '2.3-1+niubi41.1.3' --built-dylib "$DIR/DYYY.dylib" --output "final-verify/$scheme"
+            python3 -S ci/dyyy-regex-cache/verify_package.py --deb "$DEB" --scheme "$scheme" --source debs/DYYY --version '2.3-1+niubi41.1.4' --built-dylib "$DIR/DYYY.dylib" --output "final-verify/$scheme"
             rm -rf "$TMP"
             echo "PASS: $scheme versioned DEB, dual-slice dylib, SHA256, and payload identity"
           done
       - name: Upload final static verification
         uses: actions/upload-artifact@v4
         with:
-          name: DYYY-41.1.3-final-verification
+          name: DYYY-41.1.4-final-verification
           if-no-files-found: error
           path: final-verify/
       - name: Record verified build summary

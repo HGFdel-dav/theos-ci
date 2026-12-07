@@ -1,0 +1,39 @@
+#import <Foundation/Foundation.h>
+#import <objc/runtime.h>
+#import <dispatch/dispatch.h>
+#include <stdio.h>
+#include <stdlib.h>
+static NSString *const DYYY_REMOTE_CONFIG_CHANGED_NOTIFICATION=@"four-test-remote-config";
+@interface AWESettingItemModel:NSObject
+@property(nonatomic,copy) NSString *identifier;
+@end
+@implementation AWESettingItemModel @end
+static char kDYYYRemoteConfigObserverKey;
+/* PRODUCTION_OBSERVER */
+static NSUInteger checks;
+#define CHECK(x) do{checks++;if(!(x)){fprintf(stderr,"BEHAVIOR_FAILED observer line=%d %s\n",__LINE__,#x);return 1;}}while(0)
+static AWESettingItemModel *Owner(void){AWESettingItemModel *o=[AWESettingItemModel new];o.identifier=@"DYYYCheckUpdate";return o;}
+int main(void){@autoreleasepool{
+ __block NSUInteger a=0,b=0,c=0;NSNotificationCenter *center=[NSNotificationCenter defaultCenter];
+ AWESettingItemModel *first=Owner();DYYYInstallRemoteConfigObserver(first,^{a++;});
+ [center postNotificationName:DYYY_REMOTE_CONFIG_CHANGED_NOTIFICATION object:nil];CHECK(a==1);
+ DYYYRemoteConfigObservation *old=objc_getAssociatedObject(first,&kDYYYRemoteConfigObserverKey);
+ DYYYInstallRemoteConfigObserver(first,^{b++;});[old refreshIfCurrent];CHECK(a==1&&b==0);
+ [center postNotificationName:DYYY_REMOTE_CONFIG_CHANGED_NOTIFICATION object:nil];CHECK(a==1&&b==1);
+ AWESettingItemModel *second=Owner();DYYYInstallRemoteConfigObserver(second,^{c++;});
+ [center postNotificationName:DYYY_REMOTE_CONFIG_CHANGED_NOTIFICATION object:nil];CHECK(b==2&&c==1);
+ DYYYRemoteConfigObservation *current=objc_getAssociatedObject(first,&kDYYYRemoteConfigObserverKey);[current invalidate];[current invalidate];[current refreshIfCurrent];
+ [center postNotificationName:DYYY_REMOTE_CONFIG_CHANGED_NOTIFICATION object:nil];CHECK(b==2&&c==2);
+ __weak AWESettingItemModel *weakOwner;__weak DYYYRemoteConfigObservation *weakObservation;
+ @autoreleasepool{
+  AWESettingItemModel *temporary=Owner();DYYYInstallRemoteConfigObserver(temporary,^{a+=100;});weakOwner=temporary;weakObservation=objc_getAssociatedObject(temporary,&kDYYYRemoteConfigObserverKey);temporary=nil;
+ }
+ CHECK(!weakOwner&&!weakObservation);[center postNotificationName:DYYY_REMOTE_CONFIG_CHANGED_NOTIFICATION object:nil];CHECK(a==1&&c==3);
+ AWESettingItemModel *wrong=[AWESettingItemModel new];wrong.identifier=@"not-check-update";DYYYInstallRemoteConfigObserver(wrong,^{a+=100;});CHECK(!objc_getAssociatedObject(wrong,&kDYYYRemoteConfigObserverKey));
+ dispatch_semaphore_t posted=dispatch_semaphore_create(0);
+ dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),^{[center postNotificationName:DYYY_REMOTE_CONFIG_CHANGED_NOTIFICATION object:nil];dispatch_semaphore_signal(posted);});
+ NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:3];BOOL completed=NO;
+ while(deadline.timeIntervalSinceNow>0){if(dispatch_semaphore_wait(posted,DISPATCH_TIME_NOW)==0){completed=YES;break;}[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];}
+ CHECK(completed&&c==4&&b==2);
+ printf("PASS observer-production-class scenarios=7 assertions=%lu\n",(unsigned long)checks);
+}return 0;}

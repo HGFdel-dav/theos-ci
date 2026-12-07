@@ -14,6 +14,7 @@
 @property(nonatomic, assign) BOOL refreshing;
 @property(nonatomic, assign) BOOL configurationDirty;
 @property(nonatomic, weak) UIViewController *lastRegisteredInteractionController;
++ (void)refreshWithInteractionController:(UIViewController *)controller resolved:(BOOL)resolved;
 @end
 
 @implementation DYYYFloatingButtonCoordinator
@@ -124,7 +125,7 @@
     DYYYFloatingButtonCoordinator *coordinator = [self sharedCoordinator];
     [coordinator.interactions addObject:controller];
     coordinator.lastRegisteredInteractionController = controller;
-    [self setNeedsRefresh];
+    // Ensure's synchronous refresh consumes this registration. Do not also queue it.
 }
 
 + (void)unregisterInteractionController:(UIViewController *)controller {
@@ -199,12 +200,24 @@
 }
 
 + (void)refresh {
+    [self refreshWithInteractionController:nil resolved:NO];
+}
+
++ (void)refreshWithCurrentInteractionController:(UIViewController *)controller {
+    [self refreshWithInteractionController:controller resolved:YES];
+}
+
++ (void)refreshWithInteractionController:(UIViewController *)controller resolved:(BOOL)resolved {
     if (!NSThread.isMainThread) {
         [self setNeedsRefresh];
         return;
     }
     DYYYFloatingButtonCoordinator *coordinator = [self sharedCoordinator];
-    if (coordinator.refreshing) return;
+    if (coordinator.refreshing) {
+        // A nested lifecycle event must not lose the newly registered page fact.
+        [self setNeedsRefresh];
+        return;
+    }
     coordinator.refreshing = YES;
     @try {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
@@ -220,7 +233,7 @@
         BOOL clearEnabled = [defaults boolForKey:@"DYYYEnableFloatClearButton"];
         BOOL purificationEnabled = [defaults boolForKey:@"DYYYEnablePure"];
         BOOL needsClearInstance = clearEnabled || purificationEnabled;
-        UIViewController *current = [self currentInteractionController];
+        UIViewController *current = resolved ? controller : [self currentInteractionController];
         UIWindow *window = current.viewIfLoaded.window;
         if (isFloatSpeedButtonEnabled && window) [FloatingSpeedButton attachToWindow:window interactionController:current];
         CGFloat configuredSize = [defaults floatForKey:@"DYYYEnableFloatClearButtonSize"];

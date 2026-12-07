@@ -972,6 +972,39 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayLoc
     return [resultViews copy];
 }
 
++ (NSArray<NSArray<UIView *> *> *)findAllSubviewsOfClasses:(NSArray<Class> *)targetClasses inContainer:(id)container {
+    NSMutableArray<NSMutableArray<UIView *> *> *matchesByClass = [NSMutableArray arrayWithCapacity:targetClasses.count];
+    for (NSUInteger index = 0; index < targetClasses.count; index++) {
+        [matchesByClass addObject:[NSMutableArray array]];
+    }
+
+    UIView *startView = nil;
+    if ([container isKindOfClass:[UIView class]]) {
+        startView = (UIView *)container;
+    } else if ([container isKindOfClass:[UIViewController class]]) {
+        startView = ((UIViewController *)container).view;
+    }
+
+    if (targetClasses.count > 0) {
+        [self _traverseViewHierarchy:startView
+                            forClass:[UIView class]
+                          usingBlock:^BOOL(UIView *foundView) {
+                            for (NSUInteger index = 0; index < targetClasses.count; index++) {
+                                if ([foundView isKindOfClass:targetClasses[index]]) {
+                                    [matchesByClass[index] addObject:foundView];
+                                }
+                            }
+                            return NO;
+                          }];
+    }
+
+    NSMutableArray<NSArray<UIView *> *> *results = [NSMutableArray arrayWithCapacity:matchesByClass.count];
+    for (NSMutableArray<UIView *> *matches in matchesByClass) {
+        [results addObject:[matches copy]];
+    }
+    return [results copy];
+}
+
 + (__kindof UIView *)findSubviewOfClass:(Class)targetClass inContainer:(id)container {
     if (!targetClass || !container) {
         return nil;
@@ -1029,16 +1062,25 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayLoc
     }
 
     BOOL isDarkMode = [DYYYUtils isDarkMode];
-    UIBlurEffectStyle blurStyle = isDarkMode ? UIBlurEffectStyleDark : UIBlurEffectStyleLight;
+    // 只复用两个固定样式的不可变材质，不缓存视图或“上次应用”状态。
+    static UIBlurEffect *lightBlurEffect;
+    static UIBlurEffect *darkBlurEffect;
+    static dispatch_once_t blurEffectsOnceToken;
+    dispatch_once(&blurEffectsOnceToken, ^{
+      lightBlurEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleLight];
+      darkBlurEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleDark];
+    });
+    UIBlurEffect *blurEffect = isDarkMode ? darkBlurEffect : lightBlurEffect;
 
     UIView *overlayView = nil;
 
     if (!existingBlurView) {
-        UIBlurEffect *blurEffect = [UIBlurEffect effectWithStyle:blurStyle];
         UIVisualEffectView *blurEffectView = [[UIVisualEffectView alloc] initWithEffect:blurEffect];
         blurEffectView.frame = view.bounds;
         blurEffectView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        blurEffectView.alpha = userTransparency;
+        if (blurEffectView.alpha != (CGFloat)userTransparency) {
+            blurEffectView.alpha = userTransparency;
+        }
         blurEffectView.tag = tag;
 
         overlayView = [[UIView alloc] initWithFrame:view.bounds];
@@ -1047,9 +1089,13 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayLoc
 
         [view insertSubview:blurEffectView atIndex:0];
     } else {
-        UIBlurEffect *blurEffect = [UIBlurEffect effectWithStyle:blurStyle];
-        [existingBlurView setEffect:blurEffect];
-        existingBlurView.alpha = userTransparency;
+        // 比较当前 effect，原生清空/替换材质后仍会修正，不能只记上次样式。
+        if (![existingBlurView.effect isEqual:blurEffect]) {
+            [existingBlurView setEffect:blurEffect];
+        }
+        if (existingBlurView.alpha != (CGFloat)userTransparency) {
+            existingBlurView.alpha = userTransparency;
+        }
 
         for (UIView *subview in existingBlurView.contentView.subviews) {
             if ([subview isKindOfClass:[UIView class]]) {

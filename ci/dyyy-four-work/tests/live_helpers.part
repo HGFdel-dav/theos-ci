@@ -1,0 +1,23 @@
+static NSHashTable<UIView *> *DYYYLiveDurationTrackedRoots(void) {
+    static NSHashTable<UIView *> *roots;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ roots = [NSHashTable weakObjectsHashTable]; });
+    return roots;
+}
+
+static BOOL dyyyLiveDurationActivityInitialized = NO;
+static BOOL dyyyLiveDurationApplicationActive = NO;
+
+static BOOL DYYYLiveDurationApplicationIsActive(void) {
+    if (!dyyyLiveDurationActivityInitialized) {
+        dyyyLiveDurationApplicationActive = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+        dyyyLiveDurationActivityInitialized = YES;
+    }
+    return dyyyLiveDurationApplicationActive;
+}
+
+static void DYYYLiveDurationStopTimer(UIView *root) {
+    NSTimer *timer = objc_getAssociatedObject(root, kDYYYLiveDurationTimerKey);
+    [timer invalidate];
+    objc_setAssociatedObject(root, kDYYYLiveDurationTimerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+}

@@ -35,7 +35,7 @@ void *kViewModelKey = &kViewModelKey;
 }
 #endif
 
-static id dyyyRemoteConfigChangedToken = nil;
+static char kDYYYRemoteConfigObserverKey;
 static char kDYYYWeatherViewGestureInstalledKey;
 static char kDYYYWeatherSubviewGestureInstalledKey;
 
@@ -55,11 +55,92 @@ static NSString *const kDYYYFeedNowPlayingSettingTitle = @"屏蔽灵动岛抖音
 static NSString *const kDYYYFeedNowPlayingSettingIdentifier = @"DYYYDisableFeedNowPlayingInfo";
 static NSString *const kDYYYFeedNowPlayingSVGIconName = @"ic_liveactivitynotification_outlined_20";
 
-static void DYYYRemoveRemoteConfigObserver(void) {
-    if (dyyyRemoteConfigChangedToken) {
-        [[NSNotificationCenter defaultCenter] removeObserver:dyyyRemoteConfigChangedToken];
-        dyyyRemoteConfigChangedToken = nil;
+// The actual check-update item owns this registration, including search-index items.
+// Installation/replacement and delivery are main-thread-only; dealloc may invalidate
+// on any thread. Neither the center's block nor refreshState retains the item owner.
+@interface DYYYRemoteConfigObservation : NSObject {
+    __weak AWESettingItemModel *_owner;
+    id _token;
+    void (^_refreshState)(void);
+    BOOL _active;
+}
+- (instancetype)initWithOwner:(AWESettingItemModel *)owner refreshState:(void (^)(void))refreshState;
+- (void)refreshIfCurrent;
+- (void)invalidate;
+@end
+
+@implementation DYYYRemoteConfigObservation
+- (instancetype)initWithOwner:(AWESettingItemModel *)owner refreshState:(void (^)(void))refreshState {
+    self = [super init];
+    if (self) {
+        _owner = owner;
+        _refreshState = [refreshState copy];
+        _active = YES;
+        __weak DYYYRemoteConfigObservation *weakObservation = self;
+        _token = [[NSNotificationCenter defaultCenter] addObserverForName:DYYY_REMOTE_CONFIG_CHANGED_NOTIFICATION
+                                                                  object:nil
+                                                                   queue:[NSOperationQueue mainQueue]
+                                                              usingBlock:^(NSNotification *_Nonnull note) {
+                                                                DYYYRemoteConfigObservation *observation = weakObservation;
+                                                                [observation refreshIfCurrent];
+                                                              }];
+        if (!_token) {
+            _active = NO;
+            _refreshState = nil;
+        }
     }
+    return self;
+}
+
+- (void)refreshIfCurrent {
+    if (![NSThread isMainThread]) {
+        return;
+    }
+    // Keep the owner alive for the entire delivery, not merely the identity check.
+    __attribute__((objc_precise_lifetime)) AWESettingItemModel *owner = nil;
+    void (^refreshState)(void) = nil;
+    @synchronized (self) {
+        owner = _owner;
+        if (!_active || !_token || !owner || objc_getAssociatedObject(owner, &kDYYYRemoteConfigObserverKey) != self) {
+            return;
+        }
+        refreshState = _refreshState;
+    }
+    if (refreshState) {
+        refreshState();
+    }
+}
+
+- (void)invalidate {
+    id token = nil;
+    @synchronized (self) {
+        // Mark inactive before removing: a queued block may still be delivered.
+        _active = NO;
+        _refreshState = nil;
+        token = _token;
+        _token = nil;
+    }
+    // Never hold our lock while calling the notification center.
+    if (token) {
+        [[NSNotificationCenter defaultCenter] removeObserver:token];
+    }
+}
+
+- (void)dealloc {
+    [self invalidate];
+}
+@end
+
+static void DYYYInstallRemoteConfigObserver(AWESettingItemModel *owner, void (^refreshState)(void)) {
+    // Fail closed without a real, fully constructed item; never fall back to global state.
+    if (![NSThread isMainThread] || !owner || !refreshState || ![owner.identifier isEqualToString:@"DYYYCheckUpdate"]) {
+        return;
+    }
+    DYYYRemoteConfigObservation *previous = objc_getAssociatedObject(owner, &kDYYYRemoteConfigObserverKey);
+    [previous invalidate];
+    objc_setAssociatedObject(owner, &kDYYYRemoteConfigObserverKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    DYYYRemoteConfigObservation *observation = [[DYYYRemoteConfigObservation alloc] initWithOwner:owner refreshState:refreshState];
+    objc_setAssociatedObject(owner, &kDYYYRemoteConfigObserverKey, observation, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 static NSString *DYYYStringOrEmpty(id value) {
@@ -601,10 +682,6 @@ static void DYYYBuildSettingsSearchIndexIfNeeded(NSArray<AWESettingItemModel *> 
 
 }
 
-- (void)dealloc {
-    DYYYRemoveRemoteConfigObserver();
-    %orig;
-}
 %end
 
 %hook UINavigationController
@@ -2823,10 +2900,11 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
 
       // --- 声明一个__block变量来持有SaveABTestConfigFileitem ---
       __block AWESettingItemModel *saveABTestConfigFileItemRef = nil;
-      __block AWESettingItemModel *remoteURLItemRef = nil;
-      __block AWESettingItemModel *checkUpdateItemRef = nil;
-      __block AWESettingItemModel *loadConfigItemRef = nil;
-      __block AWESettingItemModel *deleteConfigItemRef = nil;
+      // Refresh callbacks must not keep their item owner (or sibling items) alive.
+      __block __weak AWESettingItemModel *remoteURLItemRef = nil;
+      __block __weak AWESettingItemModel *checkUpdateItemRef = nil;
+      __block __weak AWESettingItemModel *loadConfigItemRef = nil;
+      __block __weak AWESettingItemModel *deleteConfigItemRef = nil;
       // --- 定义一个用于刷新SaveABTestConfigFileitem的局部block ---
       void (^refreshSaveABTestConfigFileItem)(void) = ^{
         if (!saveABTestConfigFileItemRef)
@@ -2938,13 +3016,6 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
         }
       };
 
-      [[NSNotificationCenter defaultCenter] addObserverForName:DYYY_REMOTE_CONFIG_CHANGED_NOTIFICATION
-                                                        object:nil
-                                                         queue:[NSOperationQueue mainQueue]
-                                                    usingBlock:^(NSNotification *_Nonnull note) {
-                                                      refreshConfigConflictState();
-                                                    }];
-
       for (NSDictionary *dict in hotUpdateSettings) {
           AWESettingItemModel *item = [DYYYSettingsHelper createSettingItem:dict];
 
@@ -3041,8 +3112,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
               };
           } else if ([item.identifier isEqualToString:@"DYYYCheckUpdate"]) {
               checkUpdateItemRef = item;
+              __weak AWESettingItemModel *weakCheckUpdateItem = item;
               item.cellTappedBlock = ^{
-                if (!item.isEnable)
+                AWESettingItemModel *checkUpdateItem = weakCheckUpdateItem;
+                if (!checkUpdateItem || !checkUpdateItem.isEnable)
                     return;
                 [DYYYUtils showToast:@"正在检查更新..."];
                 [DYYYABTestHook checkForRemoteConfigUpdate:YES];
@@ -3325,6 +3398,8 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
 
           [hotUpdateItems addObject:item];
       }
+      // Register only after the actual owner and all four refresh targets exist.
+      DYYYInstallRemoteConfigObserver(checkUpdateItemRef, refreshConfigConflictState);
       refreshConfigConflictState();
 
       // 【交互增强】分类

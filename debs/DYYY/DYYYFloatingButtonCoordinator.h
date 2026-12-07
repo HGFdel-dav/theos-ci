@@ -19,6 +19,8 @@ typedef NS_OPTIONS(NSUInteger, DYYYFloatingButtonVisibility) {
 + (void)setApplicationActive:(BOOL)active;
 + (void)reloadConfiguration;
 + (void)refresh;
+// The caller has just resolved the current page on the same main-thread event.
++ (void)refreshWithCurrentInteractionController:(UIViewController *)controller;
 + (void)setNeedsRefresh;
 
 + (DYYYFloatingButtonVisibility)visibilityWithPlayback:(BOOL)playback
