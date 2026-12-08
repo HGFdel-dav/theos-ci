@@ -379,6 +379,6 @@ class DriverTests(unittest.TestCase):
         skip_cases='core-default-skip core-skip-failures core-skip-tick'.split()
         self.assertEqual(report['scenario_names'],legacy+added+boot_cases+skip_cases)
         legacy_mutants='stale-receipt restore-delegation restore-master restore-lock settings-binding quiesce-first unknown-replay journal-validation boot-rollover false-success quiesced-apply resume-pending resume-lock restore-enable core-defaults core-override core-range core-retarget core-old-receipt core-cancel-record core-target-collision core-prior-evidence capacity-stale-time capacity-restore-false-success capacity-record-binding capacity-restore-permission restore-clear'.split()
-        self.assertEqual([r[0] for r in service.MUTANTS],legacy_mutants+['keyboard-selection','keyboard-recovery-binding','keyboard-stable-save']+['boot-clock-equality','boot-session-bypass','boot-legacy-adopt','boot-read-recheck','boot-trim-history'])
+        self.assertEqual([r[0] for r in service.MUTANTS],legacy_mutants+['keyboard-selection','keyboard-recovery-binding','keyboard-stable-save']+['boot-clock-equality','boot-session-bypass','boot-legacy-adopt','boot-read-recheck','boot-trim-history']+['default-skip-error','default-skip-owned','default-skip-display'])
 
 if __name__=='__main__':unittest.main(verbosity=2)

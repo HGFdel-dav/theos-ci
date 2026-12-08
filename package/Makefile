@@ -1,4 +1,4 @@
-# SwapTune 0.6.28 local repair candidate: build only on an approved GitHub macOS runner.
+# SwapTune 0.6.29 local repair candidate: build only on an approved GitHub macOS runner.
 ifneq ($(GITHUB_ACTIONS),true)
 $(error Local iOS builds are prohibited; run python3 Tools/st_package.py source instead)
 endif
@@ -25,7 +25,7 @@ include $(THEOS)/makefiles/common.mk
 ST_BUILD_ID := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo source-only)
 ST_COMMON_CFLAGS = -fobjc-arc -fblocks -fvisibility=hidden -Os -ISources \
 	-DTHEOS_PACKAGE_SCHEME_ROOTHIDE=1 -DAPELIN_BOOTSTRAP_ROOTHIDE=1 \
-	-DAPELIN_VERSION='"0.6.28"' -DAPELIN_BUILD_ID='"$(ST_BUILD_ID)"' \
+	-DAPELIN_VERSION='"0.6.29"' -DAPELIN_BUILD_ID='"$(ST_BUILD_ID)"' \
 	-DST_STRIP_NSLOG=1 -include $(THEOS_PROJECT_DIR)/Tools/STBuildGuard.h
 ST_COMMON_LDFLAGS = -Wl,-x -Wl,-dead_strip
 
