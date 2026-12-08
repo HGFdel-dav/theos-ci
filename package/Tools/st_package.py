@@ -24,7 +24,7 @@ ICONS = {"icon.png": 29, "icon@2x.png": 58, "icon@3x.png": 87}
 PAYLOAD = {"usr/bin/swaptune", DAEMON, ENTRY} | {
     BUNDLE + x for x in ("Info.plist", "Root.plist", "SwapTunePrefs", *ICONS)}
 THEOS_COMMIT = "958fea4f779943505b15b93c88bb4db8d97b346d"
-VERSION = "0.6.31"
+VERSION = "0.6.32"
 
 
 def require(ok, message):

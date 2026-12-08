@@ -91,7 +91,7 @@ MUTANTS = [
     ('restore-master', 'BOOL enabled=configuredEnabled&&!restoreOnly;', 'BOOL enabled=configuredEnabled;', 'restore-dispatch', 'restore-dispatch-only-recorded-undo'),
     ('restore-lock', 'if(!dry&&daemonLease<0)', 'if(NO&&!dry&&daemonLease<0)', 'restore-lock', 'restore-lock-refused'),
     ('settings-binding', 'if(gRollback||!same)', 'if(gRollback)', 'settings-change', 'settings-no-submit'),
-    ('quiesce-first', 'journal[@"quiesced"]=@YES;', 'journal[@"quiesced"]=@NO;', 'master-on', 'master-on-quiesced-before-submit'),
+    ('quiesce-first', 'journal[@"quiesced"]=@YES;', '[journal removeObjectForKey:@"quiesced"];', 'master-on', 'master-on-quiesced-before-submit'),
     ('unknown-replay', 'if(old&&STSmoothAttemptUnresolved([old[@"state"] UTF8String])&&!(restoring&&current==target))', 'if(NO&&old&&STSmoothAttemptUnresolved([old[@"state"] UTF8String])&&!(restoring&&current==target))', 'unknown', 'unknown-no-replay'),
     ('journal-validation', 'if(previous&&(!STRunValidJournal(previous)||![previous[@"device"] isEqual:device]))return EX_DATAERR;', 'if(previous&&![previous[@"device"] isEqual:device])return EX_DATAERR;', 'malformed', 'malformed-exit'),
     ('boot-rollover', '&&STBootSame(previous[@"boot"],boot)&&', '&&', 'prior-boot', 'prior-boot-no-submit'),

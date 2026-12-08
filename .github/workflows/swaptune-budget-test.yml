@@ -1,12 +1,12 @@
-name: SwapTune 0.6.31 complete smoothness candidate
+name: SwapTune 0.6.32 complete smoothness candidate
 on:
   push:
     branches:
-      - test/swaptune-0631-service-recovery-20261209
+      - test/swaptune-0632-quiesce-mutant-20261209
 permissions:
   contents: read
 concurrency:
-  group: swaptune-0631-service-recovery-candidate
+  group: swaptune-0632-quiesce-mutant-candidate
   cancel-in-progress: false
 jobs:
   build-and-verify:
@@ -35,7 +35,7 @@ jobs:
           sw_vers
           uname -sm
           xcodebuild -version
-          printf '%s\n' 'Complete 0.6.31 incomplete smoothness candidate; no phone access, activation or runtime writes.'
+          printf '%s\n' 'Complete 0.6.32 incomplete smoothness candidate; no phone access, activation or runtime writes.'
       - name: Prepare pinned Theos and original SDK15.5
         run: bash ci/setup-target.sh
       - name: Build once and verify the actual package
@@ -45,7 +45,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: SwapTune-0.6.31-build-evidence
+          name: SwapTune-0.6.32-build-evidence
           path: |
             package/ci-out/*.log
             package/ci-out/*.json
@@ -63,10 +63,10 @@ jobs:
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: SwapTune-0.6.31-arm64e-smoothness-test
+          name: SwapTune-0.6.32-arm64e-smoothness-test
           path: |
-            package/ci-out/dev.pear.swaptune_0.6.31_iphoneos-arm64e.deb
-            package/ci-out/SwapTune-0.6.31-Source.zip
+            package/ci-out/dev.pear.swaptune_0.6.32_iphoneos-arm64e.deb
+            package/ci-out/SwapTune-0.6.32-Source.zip
             package/ci-out/SHA256SUMS
             package/ci-out/VERIFY.json
             package/ci-out/SOURCE-ARCHIVE.json

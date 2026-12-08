@@ -1003,7 +1003,7 @@ static NSDictionary *STPrefsDiagnosticsSnapshot(void) {
     (void)specifier;NSDictionary *settings=_stSnapshot[@"settings"];
     return !_stSnapshot?@"正在后台读取…":[NSString stringWithFormat:@"%@ · %lu 个独立选择；实际结果见保护回执",STKEnabled(settings)?@"已选择启用":@"未启用（默认关闭）",(unsigned long)STKTargets(settings).count];
 }
-- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.31 · 键盘保护与诊断候选 · 真机未验收";}
+- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.32 · 键盘保护与诊断候选 · 真机未验收";}
 - (id)swapFilesText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"swapFilesText"]?:@"正在后台读取…";}
 
 @end

@@ -565,4 +565,81 @@ class ServiceRecoveryContextTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 service.materialize(ROOT,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs(),folder)
 
+class QuiesceMutantContractTests(unittest.TestCase):
+    """Fixed source/assembly contract; not native execution or a schema emulator."""
+    EXPECTED=('quiesce-first','journal[@"quiesced"]=@YES;',
+              '[journal removeObjectForKey:@"quiesced"];','master-on',
+              'master-on-quiesced-before-submit')
+    PINNED=(
+        ('Sources/STRuntime.m','static BOOL STRunValidJournal(id journal) {',
+         '704e223951e47ff296bd054c6c5b3d66baddb1b6757823d5c534328a90e716ef'),
+        ('Tools/test_service_runtime_native.m','static void testMaster(void) {',
+         '9d5cd84f2f8bddd37e9e813dd7a4065860bfcda6b6db42f63dccd08b994790ac'),
+        ('Tools/test_service_runtime_native.m','static void observeSubmission(BOOL protection,NSString *name) {',
+         '2d44224b4f3104bb6412498d1513e0c6e541ea8aa0764405771b6774f0ad6c59'),
+        ('Tools/test_service_runtime_native.m','static NSMutableDictionary *journal(BOOL withKnob,NSString *phase,BOOL prior,BOOL quiesced) {',
+         '77761f5034a79e9172def1ab03ea1b0d866b4f1d9a94ed4fe383aa2b4ea67804'),
+    )
+
+    def row(self):
+        rows=[r for r in service.MUTANTS if r[0]=='quiesce-first']
+        self.assertEqual(len(rows),1,'quiesce-single-mutant-required')
+        self.assertEqual(rows[0],self.EXPECTED,'quiesce-single-condition-required')
+        return rows[0]
+
+    def body(self,text,start):
+        # These four reviewed functions have only their final brace unindented.
+        self.assertEqual(text.count(start),1,'quiesce-original-function-required')
+        a=text.index(start);b=text.index('\n}\n',a)+len('\n}\n')
+        return text[a:b]
+
+    def test_only_absent_marker_mutation_preserves_original_target(self):
+        self.assertEqual(service.MUTANTS[5],self.row())
+        self.assertEqual(len(service.MUTANTS),38)
+
+    def test_original_validity_submit_observer_and_normal_case_are_pinned(self):
+        import hashlib
+        for name,start,wanted in self.PINNED:
+            with self.subTest(function=start):
+                body=self.body((ROOT/name).read_text(),start)
+                self.assertEqual(hashlib.sha256(body.encode()).hexdigest(),wanted,
+                                 'quiesce-original-contract-must-remain')
+        text=(ROOT/'Sources/STRuntime.m').read_text()
+        self.assertIn('if(journal[@"quiesced"]&&(!STPathsStrictBoolean(journal[@"quiesced"])||![journal[@"quiesced"] boolValue]))return NO;',text)
+        self.assertIn('if(!STRunValidJournal(next)||(!dry&&!STRunStore(ST_BACKUP_LEAF,next)))return NO;',text)
+        self.assertIn('if([protection[@"state"] isEqual:@"journal-failed"])return EX_IOERR;',text)
+
+    def test_real_mutant_materialization_changes_only_the_marker_operation(self):
+        import hashlib
+        _,old,new,case,label=self.row()
+        main,good=service.render(ROOT,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs())
+        with tempfile.TemporaryDirectory(prefix='st-quiesce-mutant-') as tmp:
+            folder=Path(tmp)/'bad'
+            primary=service.materialize(ROOT,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs(),folder,(old,new))
+            actual={p.name:p.read_text() for p in folder.iterdir()}
+            self.assertEqual(primary.name,main);self.assertEqual(set(actual),set(good))
+            changed=[name for name in good if actual[name]!=good[name]]
+            self.assertEqual(len(changed),1,'quiesce-one-source-fragment-only')
+            name=changed[0];self.assertEqual(good[name].count(old),1)
+            self.assertEqual(actual[name],good[name].replace(old,new,1))
+            self.assertIn('journal[@"quiesced"]=@YES;',good[name])
+            self.assertNotIn('journal[@"quiesced"]=@NO;',actual[name])
+            self.assertIn('[journal removeObjectForKey:@"quiesced"];\n            if(!STRunStore(ST_BACKUP_LEAF,journal))return EX_IOERR;',actual[name])
+            for relative,start,wanted in self.PINNED:
+                text=actual[name] if relative.startswith('Sources/') else actual[main]
+                self.assertEqual(hashlib.sha256(self.body(text,start).encode()).hexdigest(),wanted,
+                                 'quiesce-assembled-original-contract-must-remain')
+
+    def test_exact_oracle_rejects_old_wrong_label_and_nonmatching_failure(self):
+        from service_test_oracles import require_mutant
+        case='master-on';label='master-on-quiesced-before-submit'
+        begin='SERVICE_RUNTIME_CASE_BEGIN '+case+'\n'
+        def result(rc,reason):
+            return subprocess.CompletedProcess(['synthetic-only'],rc,begin,
+                'restore-only exit=74; nonzero means unresolved: retain journal, do not remove package\nSERVICE_RUNTIME_FAIL '+reason+'\n')
+        require_mutant(result(-signal.SIGABRT,label),case,label)
+        for rc,reason in [(-signal.SIGABRT,'master-on-ok'),(74,label),(1,label),(0,label),(-signal.SIGSEGV,label)]:
+            with self.subTest(exit=rc,label=reason),self.assertRaisesRegex(AssertionError,'service-mutant-result'):
+                require_mutant(result(rc,reason),case,label)
+
 if __name__=='__main__':unittest.main(verbosity=2)
