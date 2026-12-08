@@ -42,7 +42,9 @@ def main():
   run('speed-source-bad-8',[sys.executable,'-S',str(w/'tests/run_speed_mutations.py'),str(out/'speed-mutants')])
   run('four-source-bad-11',[sys.executable,'-S',str(w/'tests/run_four_mutations.py'),str(out/'four-mutants')])
   for script in ['prepare_speed_native.py','prepare_config_native.py','prepare_lifecycle_native.py','prepare_comment_coordinator.py','prepare_native_mutations.py']:run(script,[sys.executable,'-S',str(w/'tests'/script)])
-  for script in ['test_native_preparation.py','test_lifecycle_preparation.py','test_four_native_driver.py','test_extra_preparation.py']:run(script,[sys.executable,'-S',str(w/'tests'/script)])
+  for script in ['test_native_preparation.py','test_lifecycle_preparation.py','test_four_native_driver.py','test_extra_preparation.py']:
+   child=dict(env,DYYY_ARCHIVE_GIT_ROOT=str(ROOT),DYYY_ARCHIVE_TEST_ROOT=str(w)) if script=='test_extra_preparation.py' else None
+   run(script,[sys.executable,'-S',str(w/'tests'/script)],childenv=child)
   cmd=[sys.executable,'-S',str(w/'tests/run_four_native.py'),'--output',str(out/'four-native')]
   if a.source_only:cmd+=['--prepare-only']
   run('four-native-prepared-only' if a.source_only else 'four-required-native',cmd,limit=1000)

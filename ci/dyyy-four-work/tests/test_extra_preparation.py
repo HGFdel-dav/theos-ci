@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Validate all generated native inputs and negative lineage; never runs Objective-C."""
-import pathlib,json,hashlib,sys,unittest,importlib.util,tempfile,importlib.util,tempfile
+import hashlib,json,os,pathlib,subprocess,sys,unittest,importlib.util,tempfile
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent));import run_four_native as native
 R=pathlib.Path(__file__).resolve().parents[1]
 class ExtraPreparation(unittest.TestCase):
@@ -40,22 +40,50 @@ class ExtraPreparation(unittest.TestCase):
  def test_unchanged_clear_and_regex_actual_carriers(self):
   for name in ['DYYYFloatClearButton.h','DYYYFloatClearButton.xm','DYYYCommentBlurCoordinator.m','DYYYCommentPlaybackCoordinator.m','DYYYCommentPlaybackHooks.xm','DYYYFullscreenCoordinator.m']:
    self.assertEqual((R/'candidate/debs/DYYY'/name).read_bytes(),(R/'before/debs/DYYY'/name).read_bytes())
+ def _archive_driver(self):
+  root=pathlib.Path(os.environ['DYYY_ARCHIVE_TEST_ROOT']).resolve();driver=root/'ci/dyyy-cpu-work/run_ci.py'
+  spec=importlib.util.spec_from_file_location('legacy_archive_fixture_driver',driver);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+ def _clean_git_env(self):
+  return {k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
  def test_legacy_archive_streams_exact_83_baseline_files(self):
-  driver=R/'ci/dyyy-cpu-work/run_ci.py';spec=importlib.util.spec_from_file_location('legacy_archive_driver',driver);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-  manifest=json.loads((R/'ci/dyyy-cpu-work/baseline-delivered.json').read_text())
-  expected={pathlib.PurePosixPath(n).name:(row['sha256'],int(row['mode'][-3:],8)) for n,row in manifest['files'].items() if n.startswith('debs/DYYY/')}
-  self.assertEqual(len(expected),83)
-  with tempfile.TemporaryDirectory(prefix='dyyy-archive-stream-test-') as t:
-   dest=pathlib.Path(t)/'DYYY';module.archive(module.BASE,dest)
-   actual={p.name:(hashlib.sha256(p.read_bytes()).hexdigest(),p.stat().st_mode&511) for p in dest.iterdir() if p.is_file()}
-   self.assertEqual(actual,expected)
- def test_legacy_archive_streams_exact_83_baseline_files(self):
-  driver=R/'ci/dyyy-cpu-work/run_ci.py';spec=importlib.util.spec_from_file_location('legacy_archive_driver',driver);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-  manifest=json.loads((R/'ci/dyyy-cpu-work/baseline-delivered.json').read_text())
-  expected={pathlib.PurePosixPath(n).name:(row['sha256'],int(row['mode'][-3:],8)) for n,row in manifest['files'].items() if n.startswith('debs/DYYY/')}
-  self.assertEqual(len(expected),83)
-  with tempfile.TemporaryDirectory(prefix='dyyy-archive-stream-test-') as t:
-   dest=pathlib.Path(t)/'DYYY';module.archive(module.BASE,dest)
-   actual={p.name:(hashlib.sha256(p.read_bytes()).hexdigest(),p.stat().st_mode&511) for p in dest.iterdir() if p.is_file()}
-   self.assertEqual(actual,expected)
+  from unittest.mock import patch
+  module=self._archive_driver();root=pathlib.Path(os.environ['DYYY_ARCHIVE_TEST_ROOT']).resolve();manifest=json.loads((root/'ci/dyyy-cpu-work/baseline-delivered.json').read_text())
+  expected={pathlib.PurePosixPath(n).name:(row['sha256'],int(row['mode'][-3:],8)) for n,row in manifest['files'].items() if n.startswith('debs/DYYY/')};self.assertEqual(len(expected),83)
+  source=pathlib.Path(os.environ['DYYY_ARCHIVE_GIT_ROOT']).resolve();env=self._clean_git_env()
+  def get(*args):return subprocess.check_output(['git','-c','protocol.allow=never',*args],cwd=source,env=env,stderr=subprocess.PIPE,timeout=60)
+  commit=get('cat-file','commit',module.BASE);self.assertEqual(hashlib.sha1(b'commit '+str(len(commit)).encode()+b'\0'+commit).hexdigest(),module.BASE)
+  root_tree=next(line.split()[1].decode() for line in commit.splitlines() if line.startswith(b'tree '))
+  def entries(tree):
+   rows=[]
+   for line in get('ls-tree','-z',tree).split(b'\0'):
+    if line:
+     meta,name=line.split(b'\t',1);mode,kind,oid=meta.split();rows.append((mode.decode(),kind.decode(),oid.decode(),name.decode()))
+   return rows
+  debs=next(r for r in entries(root_tree) if r[3]=='debs' and r[1]=='tree');dyyy=next(r for r in entries(debs[2]) if r[3]=='DYYY' and r[1]=='tree');files=entries(dyyy[2]);self.assertEqual(len(files),83)
+  for mode,kind,oid,name in files:
+   row=manifest['files']['debs/DYYY/'+name];self.assertEqual((mode,kind,oid),(row['mode'],'blob',row['git_blob']))
+  wanted=[module.BASE,root_tree,debs[2],dyyy[2]]+[r[2] for r in files];self.assertEqual(len(wanted),87)
+  with tempfile.TemporaryDirectory(prefix='dyyy-archive-git-fixture-') as td:
+   td=pathlib.Path(td);fixture=td/'repo';empty=td/'empty.gitconfig';empty.write_text('');env.update(GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL=str(empty),GIT_TERMINAL_PROMPT='0',GIT_NO_LAZY_FETCH='1')
+   subprocess.run(['git','init','-q',str(fixture)],env=env,check=True,timeout=30)
+   # Explicit object IDs, no --revs: only commit+3trees+83blobs, never entire repository packs/history.
+   pack=td/'baseline.pack'
+   with pack.open('wb') as out:subprocess.run(['git','pack-objects','--stdout'],cwd=source,env=env,input=('\n'.join(wanted)+'\n').encode(),stdout=out,stderr=subprocess.PIPE,check=True,timeout=60)
+   with pack.open('rb') as inp:subprocess.run(['git','unpack-objects','-q'],cwd=fixture,env=env,stdin=inp,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,check=True,timeout=60)
+   self.assertFalse((fixture/'.git/objects/info/alternates').exists())
+   self.assertEqual(len([p for p in (fixture/'.git/objects').glob('[0-9a-f][0-9a-f]/*') if p.is_file()]),len(set(wanted)))
+   subprocess.run(['git','update-ref','HEAD',module.BASE],cwd=fixture,env=env,check=True,stderr=subprocess.PIPE,timeout=30)
+   for label,outer in [('clean',env),('hostile',dict(env,GIT_DIR=str(td/'wrong.git'),GIT_WORK_TREE=str(td/'wrong-worktree'),GIT_ALTERNATE_OBJECT_DIRECTORIES=str(td/'wrong-objects')))]:
+    with self.subTest(environment=label),patch.dict(os.environ,outer,clear=True):
+     # Bind archive to its own explicit fixture, after removing any inherited overrides.
+     with patch.object(module,'ROOT',fixture),patch.dict(os.environ,self._clean_git_env(),clear=True):module.archive(module.BASE,td/label)
+     actual={x.name:(hashlib.sha256(x.read_bytes()).hexdigest(),x.stat().st_mode&511) for x in (td/label).iterdir() if x.is_file()};self.assertEqual(actual,expected)
+ def test_legacy_archive_refuses_when_git_context_is_absent(self):
+  module=self._archive_driver();env=self._clean_git_env()
+  with tempfile.TemporaryDirectory(prefix='dyyy-no-git-context-') as td:
+   root=pathlib.Path(td)/'not-a-repo';root.mkdir();dest=pathlib.Path(td)/'must-not-exist'
+   from unittest.mock import patch
+   with patch.object(module,'ROOT',root),patch.dict(os.environ,env,clear=True):
+    with self.assertRaises(subprocess.CalledProcessError) as caught:module.archive(module.BASE,dest)
+   self.assertEqual(caught.exception.returncode,128);self.assertFalse(dest.exists())
 if __name__=='__main__':unittest.main(verbosity=2)
