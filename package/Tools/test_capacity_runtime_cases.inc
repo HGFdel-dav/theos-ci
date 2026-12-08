@@ -11,6 +11,9 @@ static void testCapacityGrow(void) {
     T(capacityWrites==1&&capacityLive.configRaw==8,"capacity-applied-once");
     T([object(ST_BACKUP_LEAF)[@"capacity"][@"state"] isEqual:@"readback_verified"],"capacity-confirmed-record");
     T([object(ST_STATUS_LEAF)[@"features"][@"capacity"][@"state"] isEqual:@"applied"],"capacity-current-receipt");
+    NSDictionary *status=object(ST_STATUS_LEAF);id remaining=status[@"recovery"][@"remainingCapacity"];
+    T(STPathsStrictBoolean(remaining)&&[remaining boolValue],"capacity-recovery-cfboolean-true");
+    T([STPrefsRecoveryText(status) containsString:@"容量 1 项记录"],"capacity-recovery-display-one");
     T(![STRuntimeStatus()[@"state"] isEqual:@"not_applied"],"capacity-bound-receipt");
     unsigned observed=capacityReads;(void)STRuntimeApply(NO,YES);
     T(capacityReads==observed&&capacityWrites==1,"capacity-protection-no-io");
@@ -26,6 +29,8 @@ static void testCapacityDecreaseRestore(void) {
     T([object(ST_STATUS_LEAF)[@"features"][@"capacity"][@"state"] isEqual:@"deferred"],"capacity-decrease-receipt");
     requireDaemon=YES;T(STRuntimeRestore(NO)!=EX_OK&&capacityWrites==1,"capacity-restore-deferred");
     T(object(ST_BACKUP_LEAF)[@"capacity"]!=nil,"capacity-restore-record-retained");
+    NSDictionary *restoreStatus=object(ST_STATUS_LEAF);id lifecycleCapacity=restoreStatus[@"lifecycle"][@"remainingCapacity"];
+    T(STPathsStrictBoolean(lifecycleCapacity)&&[lifecycleCapacity boolValue],"capacity-restore-lifecycle-cfboolean");
     T([object(ST_STATUS_LEAF)[@"features"][@"capacity"][@"state"] isEqual:@"deferred"],"capacity-restore-not-fake-success");
     T(STRuntimeResume()==EX_TEMPFAIL,"capacity-resume-pending");released();
 }

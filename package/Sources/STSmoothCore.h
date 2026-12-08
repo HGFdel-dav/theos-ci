@@ -33,6 +33,13 @@ static inline bool STSmoothTargetForChoice(const char *key,int32_t current,int32
     if(!STSmoothChoiceEnabled(enabled,explicitlySelected)||!STLocalCoreDefaultSelected(key,explicitlySelected))return false;
     return STSmoothTarget(key,current,target);
 }
+// Only the deliberately excluded default band row is an expected skip.
+// Explicit requests and any outstanding band record remain unresolved errors.
+static inline bool STSmoothDefaultSkip(const char *key,const char *state,bool optedIn,
+                                       bool explicitlyRequested,bool hasRecord) {
+    return optedIn&&!explicitlyRequested&&!hasRecord&&key&&state&&
+        !strcmp(key,"kern.memorystatus_freeze_max_candidate_band")&&!strcmp(state,"unsupported");
+}
 // The same original ordinary whitelist serves apply and recorded restoration.
 // Paging targets are explicit overrides only; no new default paging values.
 static inline bool STSmoothKnownKnob(const char *key) {

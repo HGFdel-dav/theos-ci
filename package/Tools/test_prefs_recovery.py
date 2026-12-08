@@ -55,7 +55,7 @@ def source_check():
     require(body.count(guard)==1 and body.index(guard)<body.index('if([journal count])'),'dictionary guard before count')
     require('关闭不等于全部恢复' in body and '未知不重放' in body,'unknown/shrink boundary')
     main,files=render();require(files[main].count(body)==1,'real function copied unchanged')
-    fixture=FIXTURE.read_text();require(START not in fixture and 'BOOL STPathsStrictBoolean(' not in fixture,'no fake production implementations')
+    fixture=FIXTURE.read_text();require(START not in fixture and 'BOOL STPathsStrictBoolean(' not in fixture and 'NSNumber *disabledBool = @NO;' not in fixture,'no fake production implementations')
     require(re.findall(r'\{"([a-z]+)",[a-z]+\}',fixture)==['absent','empty','mixed','integers','boolean','shape','origin','mismatch'],'eight fixture groups')
     for name,old,new,case,label in MUTANTS:
         _,bad=render((old,new));require(sum(files[n]!=bad[n] for n in files)==1,('single mutation',name))

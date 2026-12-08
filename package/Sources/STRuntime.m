@@ -84,7 +84,7 @@ static NSDictionary *STRunRecovery(NSDictionary *journal,BOOL dry) {
         if([record[@"origin"] isEqual:@"stband-v1"])main++;else keyboard++;
     return @{ @"journalSnapshot":stored?:@{},@"remainingKnobs":@([journal[@"knobs"] count]),
         @"remainingMainProtection":@(main),@"remainingKeyboardProtection":@(keyboard),
-        @"remainingCapacity":@(journal[@"capacity"]!=nil),
+        @"remainingCapacity":(journal[@"capacity"]!=nil)?@YES:@NO,
         @"reason":@"本工具仍保留的执行记录，不等于当前都在生效；未知项不会重复提交。容量即时缩回仍未实现" };
 }
 static NSDictionary *STRunKnobCounts(NSDictionary *rows) {
@@ -197,7 +197,7 @@ static int STRunHoldLegacy(NSDictionary *previous,NSDictionary *boot,NSDictionar
     unknown[@"reason"]=why;
     NSDictionary *deferred=STRunFeature(@"deferred",why);
     NSDictionary *status=@{@"schema":@5,@"device":device,@"boot":boot,@"takenAt":@(NSDate.date.timeIntervalSince1970),
-        @"tuningEnabled":@(STPathsStrictBoolean(settings[@"tuning_enabled"])&&[settings[@"tuning_enabled"] boolValue]),
+        @"tuningEnabled":(STPathsStrictBoolean(settings[@"tuning_enabled"])&&[settings[@"tuning_enabled"] boolValue])?@YES:@NO,
         @"state":@"conflict",@"reason":why,@"features":@{@"freezer":deferred,@"capacity":deferred,@"protection":deferred,@"customTargets":deferred},
         @"parameterPolicy":@"explicit-core-v2",@"capacityPolicy":@"increase-only-19F77-v1",@"capacityRecord":held[@"capacity"]?:@{},
         @"settingsSnapshot":settings,@"protectionSnapshot":STBandProtectedIdentifiers(),@"recovery":unknown,
@@ -377,12 +377,18 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         }
         // Only actual settings changes/startup run the freezer group, not each protection tick.
         NSMutableDictionary *rows=[NSMutableDictionary dictionary];BOOL failed=NO;
+        BOOL defaultBandSkipped=NO;
         NSMutableSet *customKeys=[NSMutableSet set];
         STDiagnosticsStep(diagnostic,@"freezer");
         if(!protectionOnly) {
             NSMutableDictionary *errors=[NSMutableDictionary dictionary];
             NSDictionary *targets=enabled?STRunTargets(settings,errors,customKeys):@{};
-            [rows addEntriesFromDictionary:errors];if(errors.count)failed=YES;
+            [rows addEntriesFromDictionary:errors];
+            for(NSString *key in errors) {
+                BOOL expectedSkip=STSmoothDefaultSkip(key.UTF8String,[errors[key][@"state"] UTF8String],
+                    enabled&&coreTuningSelected,[customKeys containsObject:key]||targets[key]!=nil,records[key]!=nil);
+                if(expectedSkip)defaultBandSkipped=YES;else failed=YES;
+            }
             id savedTargets=settings[@"targets"];
             BOOL targetContainerInvalid=enabled&&savedTargets&&
                 (![savedTargets isKindOfClass:NSDictionary.class]||[savedTargets count]>32);
@@ -471,6 +477,7 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         NSDictionary *freezer=protectionOnly&&priorMatches&&priorState?priorFreezer:nil;
         if(!protectionOnly) {
             if(freezerFailed)freezerState=good?@"partial":unsupported==rows.count&&unsupported?@"unsupported":@"failed";
+            else if(defaultBandSkipped)freezerState=dry?@"planned":@"applied_with_skips";
             else if(enabled&&!coreTuningSelected)freezerState=@"unchanged";
         }
         if(!freezer) {
@@ -501,7 +508,7 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         }
         if(!capacity)capacity=STRunFeature(@"failed",@"容量模块没有有效回执");
         if(![@[@"applied",@"unchanged",@"planned"] containsObject:capacity[@"state"]])failed=YES;
-        if(![@[@"applied",@"unchanged",@"disabled",@"planned"] containsObject:freezer[@"state"]])failed=YES;
+        if(![@[@"applied",@"applied_with_skips",@"unchanged",@"disabled",@"planned"] containsObject:freezer[@"state"]])failed=YES;
         BOOL customTargets=enabled&&coreTuningSelected&&settings[@"targets"]!=nil&&
             (![settings[@"targets"] isKindOfClass:NSDictionary.class]||[settings[@"targets"] count]>0);
         NSMutableDictionary *customDetails=[NSMutableDictionary dictionary];BOOL customFailed=NO,customDeferred=NO,customUnsupported=NO;
@@ -526,13 +533,16 @@ static int STRunApply(BOOL dry,BOOL protectionOnly,BOOL restoreOnly) {
         BOOL sameInput=[settings isEqual:STCurrentSettings()]&&[selected isEqual:STBandProtectedIdentifiers()];
         if(!sameInput)failed=YES;
         NSMutableDictionary *status=[@{ @"schema":@5,@"device":device,@"boot":boot,@"takenAt":@([[NSDate date] timeIntervalSince1970]),@"tuningEnabled":@(configuredEnabled),@"state":failed?@"partial":restoreOnly?@"quiesced":enabled?@"applied":@"disabled",@"features":features,@"performanceValidated":@NO,@"budgetResetAttempted":@NO } mutableCopy];
+        // A handled default exclusion is not full preset application. Keep the
+        // aggregate visibly partial even when the operation itself returned OK.
+        if([freezer[@"state"] isEqual:@"applied_with_skips"])status[@"state"]=@"partial";
         status[@"parameterPolicy"]=@"explicit-core-v2";
         status[@"capacityPolicy"]=@"increase-only-19F77-v1";status[@"capacityRecord"]=journal[@"capacity"]?:@{};
         status[@"settingsSnapshot"]=settings;status[@"protectionSnapshot"]=selected;
         status[@"recovery"]=STRunRecovery(journal,dry);
         if(!status[@"recovery"][@"journalSnapshot"]){failed=YES;status[@"state"]=@"partial";}
         if(restoreOnly)status[@"lifecycle"]=@{ @"operation":@"restore-only",@"quiesced":@YES,@"journalSnapshot":[journal copy],
-            @"remainingKnobs":@([journal[@"knobs"] count]),@"remainingProtection":@([journal[@"protectionRecords"] count]),@"remainingCapacity":@(journal[@"capacity"]!=nil),
+            @"remainingKnobs":@([journal[@"knobs"] count]),@"remainingProtection":@([journal[@"protectionRecords"] count]),@"remainingCapacity":(journal[@"capacity"]!=nil)?@YES:@NO,
             @"reason":@"停止新增调优；仅撤销已记载改动，不宣称恢复其它插件或系统调度历史" };
         if(!sameInput||STPolicyCanceled())status[@"state"]=@"conflict";
         if(dry){printf("runtime dry-run: %s\n",status.description.UTF8String);return failed?EX_UNAVAILABLE:EX_OK;}

@@ -25,6 +25,9 @@ def contract(root):
  require('if(![c[@"boot"] isEqual:STBandBoot()])return ESTALE;' in b,'submit-session-check')
  require('STBootLegacyReceiptBound' in v and 'STBootLegacyReceiptBound' in r,'bound-hold-visibility')
  require('legacyUnbound' in v and '尚未恢复' in v,'no-fake-recovery')
+ require('(STPathsStrictBoolean(settings[@"tuning_enabled"])&&[settings[@"tuning_enabled"] boolValue])?@YES:@NO' in r,'legacy-status-tuning-cfboolean')
+ require(r.count('@"remainingCapacity":(journal[@"capacity"]!=nil)?@YES:@NO')==2,'recovery-capacity-cfboolean')
+ require(r.count('@"remainingCapacity":@(journal[@"capacity"]!=nil)')==0,'recovery-capacity-no-numeric-boxing')
  return True
 class Wiring(unittest.TestCase):
  def test_current(self):self.assertTrue(contract(S))
@@ -33,7 +36,10 @@ class Wiring(unittest.TestCase):
    ('Sources/STRuntime.m','if(STBootLegacyNeedsHold(previous,boot))return STRunHoldLegacy(previous,boot,device,settings,dry);',';'),
    ('Sources/STRuntime.m','journal[@"priorSnapshot"]=[previous copy];','journal[@"priorSnapshot"]=@{};'),
    ('Sources/STBand.m','if(![c[@"boot"] isEqual:STBandBoot()])return ESTALE;',';'),
-   ('Sources/STBootIdentity.h','!STBSSameUUID(uuid,sizeof(uuid),again,n)','NO')]
+   ('Sources/STBootIdentity.h','!STBSSameUUID(uuid,sizeof(uuid),again,n)','NO'),
+   ('Sources/STRuntime.m','@"tuningEnabled":(STPathsStrictBoolean(settings[@"tuning_enabled"])&&[settings[@"tuning_enabled"] boolValue])?@YES:@NO,','@"tuningEnabled":@(STPathsStrictBoolean(settings[@"tuning_enabled"])&&[settings[@"tuning_enabled"] boolValue]),'),
+   ('Sources/STRuntime.m','        @"remainingCapacity":(journal[@"capacity"]!=nil)?@YES:@NO,','        @"remainingCapacity":@(journal[@"capacity"]!=nil),'),
+   ('Sources/STRuntime.m','            @"remainingKnobs":@([journal[@"knobs"] count]),@"remainingProtection":@([journal[@"protectionRecords"] count]),@"remainingCapacity":(journal[@"capacity"]!=nil)?@YES:@NO,','            @"remainingKnobs":@([journal[@"knobs"] count]),@"remainingProtection":@([journal[@"protectionRecords"] count]),@"remainingCapacity":@(journal[@"capacity"]!=nil),')]
   with tempfile.TemporaryDirectory(prefix='boot-source-check-') as tmp:
    d=Path(tmp)
    for name in ('STBootIdentity.h','STRuntime.m','STBand.m','Prefs/STPrefs.m'):

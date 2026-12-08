@@ -47,7 +47,26 @@ static void testBootLegacyHold(void) {
     T([held[@"legacyObservedSession"] isEqual:bootNow]&&!held[@"boot"][@"sessionUUID"],"boot-legacy-not-adopted");
     [held removeObjectForKey:@"legacyObservedSession"];T([held isEqual:old],"boot-legacy-whole-tree-kept");
     NSData *bytes=disk[ST_BACKUP_LEAF];T(STRuntimeApply(NO,YES)==EX_TEMPFAIL&&[bytes isEqual:disk[ST_BACKUP_LEAF]],"boot-legacy-no-periodic-backup-save");
-    T([STRuntimeStatus()[@"state"] isEqual:@"conflict"],"boot-legacy-visible-hold");released();
+    T([STRuntimeStatus()[@"state"] isEqual:@"conflict"],"boot-legacy-visible-hold");
+    NSDictionary *status=object(ST_STATUS_LEAF);NSDictionary *recovery=status[@"recovery"];
+    T(STPathsStrictBoolean(status[@"tuningEnabled"])&&[status[@"tuningEnabled"] boolValue],"boot-legacy-tuning-enabled-cfboolean");
+    T(STPathsStrictBoolean(recovery[@"remainingCapacity"])&&![recovery[@"remainingCapacity"] boolValue],"boot-legacy-empty-capacity-cfboolean");
+    NSDictionary *savedStatus=[status copy];
+    for(id bad in @[@0,@1]) {
+        NSMutableDictionary *badStatus=[savedStatus mutableCopy];badStatus[@"tuningEnabled"]=bad;put(ST_STATUS_LEAF,badStatus);
+        T([STRuntimeStatus()[@"state"] isEqual:@"not_applied"],"boot-legacy-numeric-tuning-bool-rejected");put(ST_STATUS_LEAF,savedStatus);
+        NSMutableDictionary *badRecovery=[savedStatus[@"recovery"] mutableCopy];badRecovery[@"remainingCapacity"]=bad;
+        T(!STPathsStrictBoolean(badRecovery[@"remainingCapacity"]),"boot-legacy-numeric-capacity-bool-rejected");
+    }
+    NSMutableDictionary *disabledSettings=[object(ST_SETTINGS_LEAF) mutableCopy];disabledSettings[@"tuning_enabled"]=@NO;put(ST_SETTINGS_LEAF,disabledSettings);
+    T(STRuntimeApply(NO,NO)==EX_TEMPFAIL&&!ordinaryWrites&&!knobWrites&&!clearCalls&&!enableCalls&&!capacityWrites,"boot-legacy-disabled-no-submit");
+    NSDictionary *disabled=object(ST_STATUS_LEAF);
+    T([disabled[@"state"] isEqual:@"conflict"]&&STPathsStrictBoolean(disabled[@"tuningEnabled"])&&![disabled[@"tuningEnabled"] boolValue],"boot-legacy-disabled-cfboolean");
+    NSDictionary *enabledSettings=@{@"tuning_enabled":@YES,@"core_tuning_selected":@YES,@"swap_all_apps":@YES,@"targets":@{@"kern.memorystatus_freeze_max_candidate_band":@2}};put(ST_SETTINGS_LEAF,enabledSettings);
+    T(STRuntimeApply(NO,NO)==EX_TEMPFAIL&&!ordinaryWrites&&!knobWrites&&!clearCalls&&!enableCalls&&!capacityWrites,"boot-legacy-reenabled-no-submit");
+    NSDictionary *reenabled=object(ST_STATUS_LEAF);
+    T([reenabled[@"state"] isEqual:@"conflict"]&&STPathsStrictBoolean(reenabled[@"tuningEnabled"])&&[reenabled[@"tuningEnabled"] boolValue],"boot-legacy-reenabled-cfboolean");
+    NSDictionary *visible=[STRuntimeStatus() copy];T([visible[@"state"] isEqual:@"conflict"],"boot-legacy-status-restored-visible");released();
 }
 static void testBootLegacySave(void) {
     ordinaryInputs();put(ST_BACKUP_LEAF,legacyBootJournal());NSData *old=disk[ST_BACKUP_LEAF];failBackupAt=1;

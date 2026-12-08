@@ -13,7 +13,7 @@ static void testCoreOriginal(void) {
     T(ordinaryWrites==0&&knobWrites==0&&[knobs[knob] intValue]==6&&[knobs[coreBand] intValue]==7,"core-unselected-preserves-system");
     T([object(ST_STATUS_LEAF)[@"features"][@"freezer"][@"state"] isEqual:@"unchanged"],"core-unselected-receipt");released();
     ordinaryInputs();coreTargets(@{});
-    T(STRuntimeApply(NO,NO)==EX_UNAVAILABLE,"core-original-partial");
+    T(STRuntimeApply(NO,NO)==EX_OK,"core-original-handled-skip");
     T([coreRows() count]==10,"core-original-ten-items");
     T([coreRows()[coreBand][@"state"] isEqual:@"unsupported"]&&[knobs[coreBand] intValue]==2,"core-band-not-silently-changed");
     T([knobs[knob] intValue]==0&&ordinaryWrites==1,"core-original-other-items-run");released();
@@ -21,6 +21,53 @@ static void testCoreOriginal(void) {
     put(ST_SETTINGS_LEAF,@{@"tuning_enabled":@YES,@"core_tuning_selected":@NO,@"capacity_mb":@1024});
     T(STRuntimeApply(NO,NO)==EX_OK&&knobWrites==1&&[knobs[knob] intValue]==6,"core-choice-off-restores-recorded");
     T(capacityWrites==1&&capacityLive.configRaw==8&&STPolicyTuningEnabled(),"core-choice-off-keeps-capacity-master");released();
+}
+static void testCoreDefaultSkip(void) {
+    for(unsigned empty=0;empty<2;empty++) {
+        ordinaryInputs();NSMutableDictionary *settings=[object(ST_SETTINGS_LEAF) mutableCopy];
+        if(empty)settings[@"targets"]=@{};else [settings removeObjectForKey:@"targets"];
+        put(ST_SETTINGS_LEAF,settings);knobs[coreBand]=@7;
+        T(STRuntimeApply(NO,NO)==EX_OK,"default-skip-handled-exit");
+        NSDictionary *s=object(ST_STATUS_LEAF),*f=s[@"features"][@"freezer"];
+        T([s[@"state"] isEqual:@"partial"]&&[f[@"state"] isEqual:@"applied_with_skips"],"default-skip-visible-partial");
+        T([coreRows()[coreBand][@"state"] isEqual:@"unsupported"]&&[knobs[coreBand] intValue]==7,"default-skip-no-band-write");
+        T(!object(ST_BACKUP_LEAF)[@"knobs"][coreBand]&&ordinaryWrites==1,"default-skip-no-band-ownership");
+        T([STRuntimeStatus()[@"features"][@"freezer"] isEqual:f],"default-skip-readback-bound");released();
+    }
+}
+static void testCoreSkipFailures(void) {
+    ordinaryInputs();coreTargets(@{coreBand:@40});knobs[coreBand]=@7;
+    T(STRuntimeApply(NO,NO)==EX_UNAVAILABLE&&[knobs[coreBand] intValue]==7,"default-skip-explicit-40-refused");
+    T([coreRows()[coreBand][@"state"] isEqual:@"failed"],"default-skip-explicit-error-visible");released();
+    ordinaryInputs();coreTargets(@{});[knobs removeObjectForKey:@"kern.memorystatus_swap_all_apps"];
+    T(STRuntimeApply(NO,NO)==EX_UNAVAILABLE,"default-skip-missing-interface-still-fails");released();
+    ordinaryInputs();coreTargets(@{});knobs[coreBand]=@7;
+    NSMutableDictionary *old=journal(NO,nil,NO,NO);
+    old[@"knobs"]=@{coreBand:@{@"before":@2,@"after":@7,@"state":@"readback_verified"}};put(ST_BACKUP_LEAF,old);
+    T(STRuntimeApply(NO,NO)==EX_UNAVAILABLE,"default-skip-existing-band-record-unresolved");
+    T([object(ST_BACKUP_LEAF)[@"knobs"][coreBand] isEqual:old[@"knobs"][coreBand]]&&[knobs[coreBand] intValue]==7,"default-skip-existing-band-preserved");released();
+    ordinaryInputs();coreTargets(@{});failNative=YES;
+    T(STRuntimeApply(NO,NO)==EX_UNAVAILABLE&&ordinaryWrites==1,"default-skip-write-error-still-fails");
+    failNative=NO;T(STRuntimeApply(NO,NO)==EX_UNAVAILABLE&&ordinaryWrites==1,"default-skip-write-unknown-never-replay");released();
+    ordinaryInputs();coreTargets(@{});cancelAfterPending=YES;
+    T(STRuntimeApply(NO,NO)!=EX_OK&&!ordinaryWrites,"default-skip-cancel-no-submit");released();
+    ordinaryInputs();coreTargets(@{});diagFailStatusSave=YES;
+    T(STRuntimeApply(NO,NO)==EX_IOERR&&!object(ST_STATUS_LEAF),"default-skip-status-save-failure");released();
+}
+static void testCoreSkipTick(void) {
+    ordinaryInputs();coreTargets(@{});
+    T(STRuntimeApply(NO,NO)==EX_OK,"default-skip-tick-setup");
+    NSDictionary *first=object(ST_STATUS_LEAF)[@"features"][@"freezer"];
+    NSData *backup=disk[ST_BACKUP_LEAF],*status=disk[ST_STATUS_LEAF];unsigned submits=ordinaryWrites,saves=writes,reads=capacityReads;
+    T(STRuntimeApply(NO,YES)==EX_OK,"default-skip-bound-tick-handled");
+    T([object(ST_STATUS_LEAF)[@"features"][@"freezer"] isEqual:first]&&[object(ST_STATUS_LEAF)[@"state"] isEqual:@"partial"],"default-skip-tick-keeps-limits");
+    T(ordinaryWrites==submits&&capacityReads==reads&&writes==saves&&[backup isEqual:disk[ST_BACKUP_LEAF]]&&[status isEqual:disk[ST_STATUS_LEAF]],"default-skip-stable-tick-no-write");
+    NSMutableDictionary *s=[object(ST_STATUS_LEAF) mutableCopy],*features=[s[@"features"] mutableCopy],*old=[first mutableCopy];
+    old[@"state"]=@"partial";features[@"freezer"]=old;s[@"features"]=features;put(ST_STATUS_LEAF,s);
+    T(STRuntimeApply(NO,YES)==EX_UNAVAILABLE&&ordinaryWrites==submits,"default-skip-old-partial-still-fails");released();
+    ordinaryInputs();coreTargets(@{});T(STRuntimeApply(NO,NO)==EX_OK,"default-skip-unbound-setup");
+    put(ST_STATUS_LEAF,nil);submits=ordinaryWrites;
+    T(STRuntimeApply(NO,YES)==EX_UNAVAILABLE&&ordinaryWrites==submits,"default-skip-missing-receipt-still-fails");released();
 }
 static void testCoreOverride(void) {
     ordinaryInputs();knobs[corePaging]=@2000;coreTargets(@{coreBand:@2,knob:@3,corePaging:@5000});

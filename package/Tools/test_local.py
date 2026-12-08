@@ -82,7 +82,7 @@ def source_gate(files):
         ('capacity scope bound to saved option','gDryRun||gRestoring||gRestoreOnly||gRollback||' in policy and 'settings[@"capacity_mb"]' in policy and 'STPolicyCapacityIncreaseAllowed(files)' in kernel),
         ('capacity durable intent before submit',files['Sources/STCapacityCore.h'].index('ops->persist(ops->context,&next)')<files['Sources/STCapacityCore.h'].index('ops->increase(ops->context,&last,requested)')),
         ('capacity unknown never replayed','old.phase==STCapPending||old.phase==STCapUnknown' in files['Sources/STCapacityCore.h']),
-        ('capacity unresolved restoration reported','STCapRestoreDeferred' in files['Sources/STCapacityCore.h'] and '@"remainingCapacity":@(journal[@"capacity"]!=nil)' in runtime),
+        ('capacity unresolved restoration reported','STCapRestoreDeferred' in files['Sources/STCapacityCore.h'] and runtime.count('@"remainingCapacity":(journal[@"capacity"]!=nil)?@YES:@NO')==2 and runtime.count('@"remainingCapacity":@(journal[@"capacity"]!=nil)')==0),
         ('receipt freshness and generation binding','STRunReceiptFresh(time)' in runtime and 'snapshot[leaf]=@{ @"bytes":bytes?:NSNull.null,@"identity":identity };' in runtime),
         ('capacity portable tests wired',all(n in PORTABLE_SUITE for n in ('test_capacity_core.py','test_capacity_writer.py'))),
         ('capacity service extraction wired',all(n in (ROOT/'Tools/test_service_runtime.py').read_text() for n in ('STCapacity.m','test_capacity_runtime_cases.inc','check_delimiters(fixture'))),

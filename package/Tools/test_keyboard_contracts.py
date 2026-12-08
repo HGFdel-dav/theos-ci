@@ -69,7 +69,7 @@ class Contracts(unittest.TestCase):
   for name in ('STB_MAX_RECORDS','STB_MAX_PROTECTED'):self.assertIn(name,B)
  def test_native_suite_preserves_original_plus_new(self):
   driver=text('Tools/test_service_runtime.py');fixture=text('Tools/test_service_runtime_native.m');cases=text('Tools/test_keyboard_runtime_cases.inc')
-  self.assertIn('len(scenarios) != 70',driver);self.assertIn('len(MUTANTS) != 35',driver)
+  self.assertIn('len(scenarios) != 73',driver);self.assertIn('len(MUTANTS) != 38',driver)
   self.assertIn('STLegacyBandValidateRecords',cases)
   for name in ('keyboard-default','keyboard-apply','keyboard-bad-identity','keyboard-identity-race','keyboard-cancel','keyboard-save-failed','keyboard-mixed-restore','keyboard-unknown','keyboard-off','keyboard-selection-off','keyboard-time','keyboard-settings'):
    self.assertIn('"'+name+'"',fixture)

@@ -702,7 +702,7 @@ static NSString *STPrefsFeatureText(NSDictionary *status,NSString *key) {
     id feature=status[@"features"][key];
     if(![feature isKindOfClass:NSDictionary.class])return @"未收到当前功能回执";
     NSDictionary *names=@{@"applied":@"已应用（服务回执）",@"unchanged":@"未改动（服务回执）",@"partial":@"部分完成 · 查看逐项结果",@"unsupported":@"当前不支持",
-        @"deferred":@"已暂缓",@"failed":@"执行失败",@"disabled":@"已关闭"};
+        @"applied_with_skips":@"可用项已处理 · 默认不支持项已跳过",@"deferred":@"已暂缓",@"failed":@"执行失败",@"disabled":@"已关闭"};
     id state=feature[@"state"],reason=feature[@"reason"],details=feature[@"detailsText"];
     NSString *name=[state isKindOfClass:NSString.class]?names[state]:nil;
     if(!name)return @"回执状态未知 · 未确认生效";
@@ -1003,7 +1003,7 @@ static NSDictionary *STPrefsDiagnosticsSnapshot(void) {
     (void)specifier;NSDictionary *settings=_stSnapshot[@"settings"];
     return !_stSnapshot?@"正在后台读取…":[NSString stringWithFormat:@"%@ · %lu 个独立选择；实际结果见保护回执",STKEnabled(settings)?@"已选择启用":@"未启用（默认关闭）",(unsigned long)STKTargets(settings).count];
 }
-- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.26 · 键盘保护与诊断候选 · 真机未验收";}
+- (id)versionText:(PSSpecifier *)specifier {(void)specifier;return @"0.6.28 · 键盘保护与诊断候选 · 真机未验收";}
 - (id)swapFilesText:(PSSpecifier *)specifier {(void)specifier;return _stSnapshot[@"swapFilesText"]?:@"正在后台读取…";}
 
 @end

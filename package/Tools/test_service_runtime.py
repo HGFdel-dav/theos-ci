@@ -92,6 +92,9 @@ MUTANTS = [
     ('boot-legacy-adopt', 'if(STBootLegacyNeedsHold(previous,boot))', 'if(NO)', 'boot-legacy-hold', 'boot-legacy-hold-no-submit'),
     ('boot-read-recheck', '!STBSSameUUID(uuid,sizeof(uuid),again,n)', 'NO', 'boot-read-race', 'boot-read-race-refused'),
     ('boot-trim-history', 'journal[@"priorSnapshot"]=[previous copy];', 'NSMutableDictionary *trim=[previous mutableCopy];[trim removeObjectForKey:@"priorSnapshot"];journal[@"priorSnapshot"]=trim;', 'boot-legacy-rollover', 'boot-legacy-nested-history-retained'),
+    ('default-skip-error', 'if(expectedSkip)defaultBandSkipped=YES;else failed=YES;', 'failed=YES;', 'core-default-skip', 'default-skip-handled-exit'),
+    ('default-skip-owned', '[customKeys containsObject:key]||targets[key]!=nil,records[key]!=nil', '[customKeys containsObject:key]||targets[key]!=nil,NO', 'core-skip-failures', 'default-skip-existing-band-record-unresolved'),
+    ('default-skip-display', 'if([freezer[@"state"] isEqual:@"applied_with_skips"])status[@"state"]=@"partial";', '(void)0;', 'core-default-skip', 'default-skip-visible-partial'),
 ]
 
 
@@ -134,10 +137,10 @@ def source_check():
     if '#include "ServiceRuntime.inc"' not in fixture:
         raise AssertionError('fixture must compile verbatim extraction')
     scenarios = re.findall(r'\{ "([a-z-]+)", test\w+ \}', fixture)
-    if len(scenarios) != 70 or len(scenarios) != len(set(scenarios)):
+    if len(scenarios) != 73 or len(scenarios) != len(set(scenarios)):
         raise AssertionError(('scenario table incomplete', scenarios))
-    if len(MUTANTS) != 35 or len({row[0] for row in MUTANTS}) != 35:
-        raise AssertionError('all 30 legacy + 5 boot distinct mutants are required')
+    if len(MUTANTS) != 38 or len({row[0] for row in MUTANTS}) != 38:
+        raise AssertionError('all 35 legacy + 3 default-skip distinct mutants are required')
     for name, old, new, scenario, label in MUTANTS:
         if code.count(old) != 1 or old == new:
             raise AssertionError(('mutant anchor changed', name, code.count(old)))

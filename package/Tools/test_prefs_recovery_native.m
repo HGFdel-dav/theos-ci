@@ -42,9 +42,12 @@ static void mixed(void) {
     NSMutableDictionary *r=R(j);r[@"remainingKnobs"]=@2;r[@"remainingMainProtection"]=@1;r[@"remainingKeyboardProtection"]=@2;r[@"remainingCapacity"]=@YES;
     Has(r,@"仍有参数 2 项、主App 1 项、键盘 2 项、容量 1 项记录。","mixed-counts");
     Has(r,@"未知不重放","mixed-unknown");
-    r[@"legacyUnbound"]=@YES;Has(r,@"旧记录缺少启动编号","legacy-unbound");
+    r[@"legacyUnbound"]=@YES;Has(r,@"旧记录缺少启动编号", "legacy-unbound");
     Has(r,@"不重放、不自动撤销","legacy-no-replay");Has(r,@"尚未恢复","legacy-not-restored");
-    r[@"legacyUnbound"]=@1;Has(r,@"仍有参数 2 项","legacy-marker-strict-bool");
+    [r removeObjectForKey:@"legacyUnbound"];
+    Has(r,@"仍有参数 2 项、主App 1 项、键盘 2 项、容量 1 项记录。","mixed-capacity-true-cfboolean");
+    for(id bad in @[@0,@1]) { r=R(j);r[@"remainingKnobs"]=@2;r[@"remainingMainProtection"]=@1;r[@"remainingKeyboardProtection"]=@2;r[@"remainingCapacity"]=bad;Has(r,@"容量恢复记录未知","mixed-capacity-number-rejected"); }
+    r=R(j);r[@"legacyUnbound"]=@1;Has(r,@"仍有参数 2 项","legacy-marker-strict-bool");
 }
 static void integers(void) {
     for(NSString *key in @[@"remainingKnobs",@"remainingMainProtection",@"remainingKeyboardProtection"]) {
@@ -76,6 +79,12 @@ static void origin(void) {
     for(NSDictionary *bad in @[@{},@{@"origin":@"unknown"},@{@"origin":@0}])
         Has(R(@{@"knobs":@{},@"protectionRecords":@[bad]}),@"存在未知保护记录","unknown-origin");
 }
+static void capacityPresent(void) {
+    NSDictionary *j=@{@"knobs":@{},@"protectionRecords":@[],@"capacity":@{@"policy":@"increase-only-19F77-v1",@"state":@"pending",@"before":@5,@"after":@8,@"previousAfter":@0}};
+    NSMutableDictionary *r=R(j);r[@"remainingCapacity"]=@YES;
+    Has(r,@"仍有参数 0 项、主App 0 项、键盘 0 项、容量 1 项记录。","present-capacity-true-display");
+    for(id bad in @[@0,@1]) { r=R(j);r[@"remainingCapacity"]=bad;Has(r,@"容量恢复记录未知","present-capacity-number-rejected"); }
+}
 static void mismatch(void) {
     for(NSString *key in @[@"remainingKnobs",@"remainingMainProtection",@"remainingKeyboardProtection",@"remainingCapacity"]) {
         NSMutableDictionary *r=R(@{@"knobs":@{},@"protectionRecords":@[]});r[key]=[key isEqual:@"remainingCapacity"]?@YES:@1;
@@ -86,6 +95,7 @@ static void mismatch(void) {
         @{@"knobs":@{},@"protectionRecords":@[@{@"origin":@"stkeyboard-v1"}]},
         @{@"knobs":@{},@"protectionRecords":@[],@"capacity":[NSNull null]}])
         Has(R(j),@"恢复计数与执行记录不符","unreported-record");
+    capacityPresent();
 }
 struct Case {const char *name;void (*run)(void);};
 static const struct Case cases[]={{"absent",absent},{"empty",empty},{"mixed",mixed},{"integers",integers},{"boolean",boolean},{"shape",shape},{"origin",origin},{"mismatch",mismatch}};

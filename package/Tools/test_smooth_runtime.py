@@ -86,6 +86,48 @@ return 0;}'''
     result=subprocess.run([str(b)],capture_output=True,text=True)
     self.assertEqual(result.returncode,71 if marker else 0,label)
     self.assertEqual(result.stderr,(marker+'\n') if marker else '',label)
+ def test_expected_default_skip_truth_table(self):
+  header=(S/'Sources/STSmoothCore.h').read_text()
+  body=r'''#include "STSmoothCore.h"
+#include <stdio.h>
+int main(void){
+ const char *keys[]={"kern.memorystatus_freeze_max_candidate_band","kern.memorystatus_swap_all_apps","unknown",NULL};
+ const char *states[]={"unsupported","failed","deferred","partial",NULL};
+ unsigned checks=0;
+ for(unsigned k=0;k<4;k++)for(unsigned s=0;s<5;s++)for(unsigned flags=0;flags<8;flags++){
+  bool expected=k==0&&s==0&&flags==1;
+  bool actual=STSmoothDefaultSkip(keys[k],states[s],flags&1,flags&2,flags&4);
+  if(actual!=expected){fputs("default-skip-only\n",stderr);return 73;}checks++;
+ }
+ printf("DEFAULT_SKIP_CORE_PASS %u actual_shared_C\n",checks);return checks==160?0:1;
+}'''
+  variants=[('opt-in','optedIn&&!explicitlyRequested','(optedIn||!optedIn)&&!explicitlyRequested'),
+   ('explicit','!explicitlyRequested&&!hasRecord','(explicitlyRequested||!explicitlyRequested)&&!hasRecord'),
+   ('record','!hasRecord&&key','(hasRecord||!hasRecord)&&key'),
+   ('key','!strcmp(key,"kern.memorystatus_freeze_max_candidate_band")','true'),
+   ('state','!strcmp(state,"unsupported")','true')]
+  with tempfile.TemporaryDirectory(prefix='st-default-skip-') as temp:
+   d=Path(temp);p=d/'case.c';p.write_text(body)
+   for name,old,new in variants:self.assertEqual(header.count(old),1,name)
+   runs=[('good-O0',header,'-O0',False),('good-O2',header,'-O2',False)]+[(name,header.replace(old,new,1),'-O2',True) for name,old,new in variants]
+   for name,text,opt,bad in runs:
+    (d/'STSmoothCore.h').write_text(text);binary=d/name
+    subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',opt,'-I'+str(S/'Sources'),str(p),'-o',str(binary)],check=True,capture_output=True,timeout=120)
+    result=subprocess.run([str(binary)],capture_output=True,text=True,timeout=30)
+    self.assertEqual(result.returncode,73 if bad else 0,name)
+    self.assertEqual(result.stderr,'default-skip-only\n' if bad else '',name)
+    if not bad:self.assertEqual(result.stdout,'DEFAULT_SKIP_CORE_PASS 160 actual_shared_C\n')
+ def test_default_skip_wiring_is_narrow(self):
+  m=(S/'Sources/STRuntime.m').read_text()
+  self.assertIn('enabled&&coreTuningSelected,[customKeys containsObject:key]||targets[key]!=nil,records[key]!=nil',m)
+  self.assertIn('if(expectedSkip)defaultBandSkipped=YES;else failed=YES;',m)
+  self.assertIn('else if(defaultBandSkipped)freezerState=dry?@"planned":@"applied_with_skips";',m)
+  self.assertIn('if([freezer[@"state"] isEqual:@"applied_with_skips"])status[@"state"]=@"partial";',m)
+  self.assertIn('exitCode=(failed||!sameInput||STPolicyCanceled())?EX_UNAVAILABLE:EX_OK;',m)
+  for feature in ('capacity','protection','custom'):
+   line=next(l for l in m.splitlines() if 'containsObject:'+feature+'[@"state"]])failed=YES' in l)
+   self.assertNotIn('applied_with_skips',line)
+  self.assertIn('@"applied_with_skips":@"可用项已处理 · 默认不支持项已跳过"',(S/'Sources/Prefs/STPrefs.m').read_text())
  def test_new_entry_is_real(self):
   m=(S/'Sources/main.m').read_text();self.assertIn('return STRuntimeApply(dryRun,NO);',m);self.assertIn('return STRuntimeWatch((unsigned)interval,dryRun);',m)
   self.assertNotIn('apply blocked before any write: saved capacity',m)

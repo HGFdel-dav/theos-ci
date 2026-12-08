@@ -311,6 +311,9 @@ static void testMissing(void) {
     T(!knobWrites&&!ordinaryWrites&&!enableCalls&&!clearCalls&&!lists,"missing-no-kernel-writes");
     T([settings isEqual:disk[ST_SETTINGS_LEAF]]&&[selected isEqual:disk[ST_PROTECT_LEAF]],"missing-input-bytes");
     T([object(ST_STATUS_LEAF)[@"state"] isEqual:@"quiesced"],"missing-quiesced-status");
+    NSDictionary *status=object(ST_STATUS_LEAF);
+    T(STPathsStrictBoolean(status[@"recovery"][@"remainingCapacity"])&&![status[@"recovery"][@"remainingCapacity"] boolValue],"recovery-capacity-empty-cfboolean");
+    T(STPathsStrictBoolean(status[@"lifecycle"][@"remainingCapacity"])&&![status[@"lifecycle"][@"remainingCapacity"] boolValue],"lifecycle-capacity-empty-cfboolean");
     T(daemonCalls==1&&mutationCalls==1&&closes==2,"missing-real-wrapper-lock-flow");released();
 }
 static void testMaster(void) {
@@ -323,6 +326,7 @@ static void testMaster(void) {
     NSDictionary *j=object(ST_BACKUP_LEAF),*s=object(ST_STATUS_LEAF);
     T([j[@"quiesced"] boolValue]&&![j[@"knobs"] count]&&![j[@"protectionRecords"] count],"master-on-drained");
     T([s[@"state"] isEqual:@"quiesced"]&&[s[@"tuningEnabled"] boolValue],"master-on-receipt-preserves-optin");
+    T(STPathsStrictBoolean(s[@"tuningEnabled"]),"master-on-optin-is-cfboolean");
     T([settings isEqual:disk[ST_SETTINGS_LEAF]]&&[selected isEqual:disk[ST_PROTECT_LEAF]],"master-on-preserves-input-bytes");
     T(STPolicyTuningEnabled(),"master-on-still-enabled-setting");released();
 }
@@ -525,7 +529,9 @@ static const struct Case scenarios[]={
     { "boot-legacy-hold", testBootLegacyHold }, { "boot-legacy-save", testBootLegacySave },
     { "boot-legacy-cancel", testBootLegacyCancel }, { "boot-legacy-resume", testBootLegacyResume },
     { "boot-legacy-rollover", testBootLegacyRollover }, { "boot-archive-failure", testBootArchiveFailure },
-    { "boot-invalid", testBootInvalid }
+    { "boot-invalid", testBootInvalid },
+    { "core-default-skip", testCoreDefaultSkip }, { "core-skip-failures", testCoreSkipFailures },
+    { "core-skip-tick", testCoreSkipTick }
 };
 #include "test_diagnostic_runtime_cases.inc"
 int main(int argc,const char **argv) {@autoreleasepool {
