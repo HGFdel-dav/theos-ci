@@ -3,7 +3,7 @@
   "format": "archival-reference-only-not-an-apelin-build-project",
   "buildSystem": "Theos",
   "entrypoint": "Makefile",
-  "proposedVersion": "0.6.30",
+  "proposedVersion": "0.6.31",
   "archivedSDK": "18.5",
   "archive": "../../baseline/SwapTune-0.6.6/src/apelin-project.json",
   "archiveSHA256": "54fa1048fd9e3f9665afd67eebb788165888b3644f192536415aa7cf69e11460",

@@ -26,8 +26,9 @@ MUTANTS=[
 def require(ok,why):
     if not ok:raise AssertionError(why)
 def sha(data):return hashlib.sha256(data).hexdigest()
-def recovery():
-    text=(S/'Sources/Prefs/STPrefs.m').read_text()
+def recovery(root=None):
+    # Default unchanged; shared fixtures must bind to their explicit source root.
+    text=((S if root is None else Path(root))/'Sources/Prefs/STPrefs.m').read_text()
     require(text.count(START)==1 and text.count(END)==1,'exact recovery boundary')
     a=text.index(START);b=text.index(END,a);body=text[a:b]
     require(native_context._scope(text[:a])==native_context._scope(text[:b])==0,'original recovery context changed')

@@ -14,7 +14,9 @@ import resource
 import signal
 import subprocess
 import tempfile
-from native_context import extract, materialize, render
+import native_context as context
+import test_prefs_recovery as recovery
+from native_context import extract
 from service_test_oracles import require_good, require_mutant, report_result
 
 S = Path(__file__).resolve().parents[1]
@@ -51,6 +53,33 @@ def specs():
 
 def production():
     return extract(S, specs())
+
+
+def render(root, fixture, marker, fragments, mutation=None):
+    """Keep the original service fragments, then inline the real Prefs helper.
+    Shared by normal and diagnostic services. No UIKit, fake function or decoder.
+    """
+    main, files = context.render(root, fixture, marker, fragments, mutation)
+    raw = Path(fixture).read_text()
+    following = raw[:raw.index(marker)].count('\n') + 2
+    resume = '#line ' + str(following) + ' "Tools/' + Path(fixture).name + '"'
+    body, line = recovery.recovery(root)
+    if files[main].count(resume) != 1 or context._scope(files[main].split(resume)[0]) != 0:
+        raise AssertionError('shared recovery insertion context')
+    if any('static NSString *STPrefsRecoveryText(' in text for text in files.values()):
+        raise AssertionError('shared recovery duplicate definition')
+    files[main] = files[main].replace(resume,
+        '#line ' + str(line) + ' "Sources/Prefs/STPrefs.m"\n' + body + resume, 1)
+    return main, files
+
+
+def materialize(root, fixture, marker, fragments, folder, mutation=None):
+    # Render/validate before creating output; caller retains its original cleanup.
+    main, files = render(root, fixture, marker, fragments, mutation)
+    folder = Path(folder); folder.mkdir()
+    for name, text in files.items():
+        (folder / name).write_text(text)
+    return folder / main
 
 
 # Each mutant executes an isolated scenario and MUST abort with exactly its label.
@@ -141,14 +170,25 @@ def source_check():
         raise AssertionError(('scenario table incomplete', scenarios))
     if len(MUTANTS) != 38 or len({row[0] for row in MUTANTS}) != 38:
         raise AssertionError('all 35 legacy + 3 default-skip distinct mutants are required')
+    main, assembled = render(S, FIXTURE, '#include "ServiceRuntime.inc"', specs())
+    body, line = recovery.recovery(S)
+    if assembled[main].count(body) != 1 or assembled[main].count('static NSString *STPrefsRecoveryText(') != 1:
+        raise AssertionError('shared recovery real definition missing/duplicate')
+    if assembled[main].index(body) >= assembled[main].index('#include "test_capacity_runtime_cases.inc"'):
+        raise AssertionError('shared recovery must precede capacity cases')
+    if 'T([STPrefsRecoveryText(status) containsString:@"容量 1 项记录"],"capacity-recovery-display-one");' not in fixture:
+        raise AssertionError('shared recovery capacity assertion must remain')
     for name, old, new, scenario, label in MUTANTS:
         if code.count(old) != 1 or old == new:
             raise AssertionError(('mutant anchor changed', name, code.count(old)))
         if scenario not in scenarios or '"' + label + '"' not in fixture:
             raise AssertionError(('mutant scenario/label missing', name))
         render(S, FIXTURE, '#include "ServiceRuntime.inc"', specs(), (old, new))
-    _, assembled = render(S, FIXTURE, '#include "ServiceRuntime.inc"', specs())
+    recovery_inputs = {n: hashlib.sha256((S/n).read_bytes()).hexdigest() for n in
+        ('Sources/Prefs/STPrefs.m', 'Tools/test_prefs_recovery.py', 'Tools/native_context.py')}
     return {'generated_files': sorted(assembled), 'mode': 'source/extraction ONLY', 'production_sha256': hashlib.sha256(code.encode()).hexdigest(),
+            'recovery_sha256': hashlib.sha256(body.encode()).hexdigest(), 'recovery_source_line': line,
+            'recovery_inputs': recovery_inputs,
             'extraction_ranges': manifest, 'scenarios_prepared': len(scenarios), 'scenario_names': scenarios,
             'negative_variants_prepared': len(MUTANTS), 'Apple_builds': 0,
             'Apple_executed': 0, 'device_executed': 0}

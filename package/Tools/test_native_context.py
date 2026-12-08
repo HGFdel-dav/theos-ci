@@ -381,4 +381,188 @@ class DriverTests(unittest.TestCase):
         legacy_mutants='stale-receipt restore-delegation restore-master restore-lock settings-binding quiesce-first unknown-replay journal-validation boot-rollover false-success quiesced-apply resume-pending resume-lock restore-enable core-defaults core-override core-range core-retarget core-old-receipt core-cancel-record core-target-collision core-prior-evidence capacity-stale-time capacity-restore-false-success capacity-record-binding capacity-restore-permission restore-clear'.split()
         self.assertEqual([r[0] for r in service.MUTANTS],legacy_mutants+['keyboard-selection','keyboard-recovery-binding','keyboard-stable-save']+['boot-clock-equality','boot-session-bypass','boot-legacy-adopt','boot-read-recheck','boot-trim-history']+['default-skip-error','default-skip-owned','default-skip-display'])
 
+class ServiceRecoveryContextTests(unittest.TestCase):
+    """Independent source/real-temp checks, never Foundation compilation."""
+    def expected_function(self, root=ROOT):
+        text=(root/'Sources/Prefs/STPrefs.m').read_text()
+        start='static NSString *STPrefsRecoveryText(NSDictionary *status) {'
+        self.assertEqual(text.count(start),1)
+        a=text.index(start);b=text.index('\n}\n',a)+len('\n}\n')
+        return text[a:b],text[:a].count('\n')+1
+
+    def assert_real_definition(self, text, root=ROOT):
+        body,line=self.expected_function(root)
+        self.assertEqual(text.count(body),1,'shared-recovery-definition-missing-or-changed')
+        self.assertEqual(text.count('static NSString *STPrefsRecoveryText('),1)
+        self.assertIn('#line '+str(line)+' "Sources/Prefs/STPrefs.m"\n'+body,text)
+        self.assertLess(text.index(body),text.index('#include "test_capacity_runtime_cases.inc"'))
+        self.assertNotIn('#import <UIKit',text)
+        self.assertNotIn('NS_ASSUME_NONNULL_BEGIN',text)
+
+    def test_both_real_materializers_contain_recovery_before_capacity(self):
+        import test_diagnostics_runtime as diagnostic
+        with tempfile.TemporaryDirectory(prefix='st-recovery-context-') as tmp:
+            for name,module in [('service',service),('diagnostic',diagnostic)]:
+                with self.subTest(entry=name):
+                    folder=Path(tmp)/name
+                    primary=module.materialize(ROOT,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs(),folder)
+                    self.assert_real_definition(primary.read_text())
+
+    def test_shared_entry_identity_and_preserved_base_fragments(self):
+        import test_diagnostics_runtime as diagnostic
+        self.assertIs(diagnostic.render,service.render)
+        self.assertIs(diagnostic.materialize,service.materialize)
+        args=(ROOT,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs())
+        main,base=context.render(*args);name,actual=service.render(*args)
+        body,line=service.recovery.recovery(ROOT)
+        addition='#line '+str(line)+' "Sources/Prefs/STPrefs.m"\n'+body
+        self.assertEqual(name,main);self.assertEqual(actual[main].count(addition),1)
+        self.assertEqual(actual[main].replace(addition,'',1),base[main])
+        self.assertEqual({k:v for k,v in actual.items() if k!=main},
+                         {k:v for k,v in base.items() if k!=main})
+
+    def test_all_38_service_and_3_diagnostic_mutations_preserve_recovery(self):
+        import test_diagnostics_runtime as diagnostic
+        main,good=service.render(ROOT,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs())
+        self.assertEqual(len(service.MUTANTS),38);self.assertEqual(len(diagnostic.MUTANTS),3)
+        for name,old,new,case,label in service.MUTANTS+diagnostic.MUTANTS:
+            with self.subTest(mutant=name):
+                badmain,bad=diagnostic.render(ROOT,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs(),(old,new))
+                self.assertEqual(main,badmain);self.assertEqual(set(good),set(bad))
+                changed=[k for k in good if good[k]!=bad[k]];self.assertEqual(len(changed),1)
+                k=changed[0];self.assertEqual(good[k].count(old),1)
+                self.assertEqual(bad[k],good[k].replace(old,new,1))
+                self.assert_real_definition(bad[main])
+
+    def source_copy(self, tmp):
+        import shutil
+        root=Path(tmp)/'source'
+        shutil.copytree(ROOT/'Sources',root/'Sources')
+        return root
+
+    def test_explicit_root_never_falls_back_to_global_recovery_source(self):
+        with tempfile.TemporaryDirectory(prefix='st-recovery-root-') as tmp:
+            root=self.source_copy(tmp);p=root/'Sources/Prefs/STPrefs.m'
+            original=p.read_text();old='仍有参数 %@ 项';new='root-local 参数 %@ 项'
+            self.assertEqual(original.count(old),1)
+            p.write_text('\n\n'+original.replace(old,new,1))
+            changed_body,changed_line=self.expected_function(root)
+            original_body,original_line=self.expected_function(ROOT)
+            self.assertNotEqual(changed_body,original_body);self.assertEqual(changed_line,original_line+2)
+            self.assertIn(new,changed_body);self.assertNotIn(new,original_body)
+            with patch.object(service.recovery,'S',Path(tmp)/'nonexistent-global'):
+                main,files=service.render(root,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs())
+                self.assert_real_definition(files[main],root)
+
+    def test_missing_prefs_stops_before_creating_output_in_both_entries(self):
+        import test_diagnostics_runtime as diagnostic
+        with tempfile.TemporaryDirectory(prefix='st-recovery-missing-') as tmp:
+            root=self.source_copy(tmp);(root/'Sources/Prefs/STPrefs.m').unlink()
+            for module in [service,diagnostic]:
+                folder=Path(tmp)/module.__name__
+                with self.assertRaises(FileNotFoundError):
+                    module.materialize(root,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs(),folder)
+                self.assertFalse(folder.exists())
+
+    def test_changed_boundary_scope_or_include_is_rejected_without_output(self):
+        with tempfile.TemporaryDirectory(prefix='st-recovery-shape-') as tmp:
+            root=self.source_copy(tmp);p=root/'Sources/Prefs/STPrefs.m';raw=p.read_text()
+            start='static NSString *STPrefsRecoveryText(NSDictionary *status) {'
+            variants=[raw.replace(start,start.replace('Text','Missing'),1),raw+'\n'+start,
+                      raw.replace(start,'NS_ASSUME_NONNULL_BEGIN\n'+start,1),
+                      raw.replace(start,start+'\n#import "Unexpected.h"',1)]
+            for i,text in enumerate(variants):
+                p.write_text(text);folder=Path(tmp)/('output-'+str(i))
+                with self.assertRaises(AssertionError):
+                    service.materialize(root,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs(),folder)
+                self.assertFalse(folder.exists())
+
+    def test_fake_or_duplicate_recovery_definition_in_fixture_refused(self):
+        with tempfile.TemporaryDirectory(prefix='st-recovery-duplicate-') as tmp:
+            fixture=Path(tmp)/'test_service_runtime_native.m'
+            fixture.write_text(service.FIXTURE.read_text()+'\nstatic NSString *STPrefsRecoveryText(NSDictionary *status) {return @"fake";}\n')
+            with self.assertRaisesRegex(AssertionError,'duplicate definition'):
+                service.render(ROOT,fixture,'#include "ServiceRuntime.inc"',service.specs())
+
+    def test_original_missing_definition_and_late_definition_rejected_by_oracle(self):
+        main,files=context.render(ROOT,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs())
+        with self.assertRaisesRegex(AssertionError,'shared-recovery-definition'):
+            self.assert_real_definition(files[main])
+        body,line=self.expected_function();late=files[main]+'\n#line '+str(line)+' "Sources/Prefs/STPrefs.m"\n'+body
+        with self.assertRaises(AssertionError):self.assert_real_definition(late)
+
+    def test_source_gate_rejects_bypassed_insertion_and_deleted_capacity_assertion(self):
+        with patch.object(service,'render',side_effect=context.render),self.assertRaisesRegex(AssertionError,'shared recovery real definition'):
+            service.source_check()
+        with tempfile.TemporaryDirectory(prefix='st-recovery-call-') as tmp:
+            import shutil
+            root=self.source_copy(tmp);shutil.copytree(ROOT/'Tools',root/'Tools')
+            p=root/'Tools/test_capacity_runtime_cases.inc';text=p.read_text()
+            line='    T([STPrefsRecoveryText(status) containsString:@"容量 1 项记录"],"capacity-recovery-display-one");\n'
+            self.assertEqual(text.count(line),1);p.write_text(text.replace(line,'',1))
+            with patch.object(service,'S',root),patch.object(service,'FIXTURE',root/'Tools/test_service_runtime_native.m'):
+                with self.assertRaisesRegex(AssertionError,'capacity assertion must remain'):service.source_check()
+
+    def test_dependency_hashes_include_prefs_and_existing_extractor(self):
+        import hashlib
+        import test_diagnostics_runtime as diagnostic
+        reports=[];original=service.source_check
+        def capture_real_check():
+            report=original();reports.append(report);return report
+        with patch.object(service,'source_check',side_effect=capture_real_check):
+            other=diagnostic.prepare()
+        self.assertEqual(len(reports),1);report=reports[0]
+        for name in ['Sources/Prefs/STPrefs.m','Tools/test_prefs_recovery.py','Tools/native_context.py']:
+            wanted=hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
+            self.assertEqual(report['recovery_inputs'][name],wanted)
+            self.assertEqual(other['inputs'][name],wanted)
+        self.assertEqual((report['scenarios_prepared'],report['negative_variants_prepared']),(73,38))
+        self.assertEqual((len(other['cases']),other['mutants']),(15,3))
+
+    def test_actual_native_entries_materialize_before_fake_compile_failure_timeout_cancel(self):
+        import test_diagnostics_runtime as diagnostic
+        for module in [service,diagnostic]:
+            for failure in ['compile','timeout','cancel']:
+                folders=[];calls=[];verified=[]
+                def execute(cmd,*args,**kwargs):
+                    calls.append(cmd);self.assertEqual(cmd[0],'xcrun')
+                    self.assertEqual(kwargs.get('timeout') if module is service else args[0],120)
+                    primary=next(Path(x) for x in cmd if str(x).endswith('-assembled.m'))
+                    folders.append(primary.parent);self.assert_real_definition(primary.read_text())
+                    verified.append(primary)
+                    if failure=='timeout':raise subprocess.TimeoutExpired(cmd,120)
+                    if failure=='cancel':raise KeyboardInterrupt()
+                    if module is service:raise subprocess.CalledProcessError(19,cmd)
+                    return subprocess.CompletedProcess(cmd,19,'','synthetic compile failure')
+                expected={'timeout':subprocess.TimeoutExpired,'cancel':KeyboardInterrupt}.get(failure,
+                         subprocess.CalledProcessError if module is service else AssertionError)
+                with self.subTest(entry=module.__name__,failure=failure),ExitStack() as stack:
+                    stack.enter_context(patch.object(module.platform,'system',return_value='Darwin'))
+                    stack.enter_context(patch.dict(os.environ,{'GITHUB_ACTIONS':'true'}))
+                    stack.enter_context(patch.object(module.resource,'setrlimit'))
+                    stack.enter_context(redirect_stdout(io.StringIO()))
+                    if module is service:
+                        stack.enter_context(patch.object(module,'source_check',return_value={'scenario_names':['capacity-grow']}))
+                        stack.enter_context(patch.object(module.subprocess,'run',side_effect=execute))
+                        invoke=module.native
+                    else:
+                        stack.enter_context(patch.object(module,'prepare',return_value={'cases':['diag-apply'],'inputs':{}}))
+                        stack.enter_context(patch.object(module,'run',side_effect=execute))
+                        stack.enter_context(patch.object(__import__('sys'),'argv',['driver','--native']))
+                        invoke=module.main
+                    with self.assertRaises(expected):invoke()
+                self.assertEqual(len(calls),1);self.assertEqual(len(folders),1)
+                self.assertEqual(len(verified),1,'definition-verified-before-injected-failure')
+                self.assertTrue(all(not p.exists() for p in folders))
+
+    def test_real_materialized_files_match_render_and_refuse_existing_directory(self):
+        main,files=service.render(ROOT,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs())
+        with tempfile.TemporaryDirectory(prefix='st-recovery-write-') as tmp:
+            folder=Path(tmp)/'fixture'
+            primary=service.materialize(ROOT,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs(),folder)
+            self.assertEqual(primary,folder/main)
+            self.assertEqual({p.name:p.read_text() for p in folder.iterdir()},files)
+            with self.assertRaises(FileExistsError):
+                service.materialize(ROOT,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs(),folder)
+
 if __name__=='__main__':unittest.main(verbosity=2)

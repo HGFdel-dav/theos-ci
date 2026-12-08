@@ -4,7 +4,7 @@ from pathlib import Path
 import argparse,hashlib,json,os,platform,re,resource,signal,subprocess,sys,tempfile
 import test_service_runtime as service
 import test_diagnostics as core
-from native_context import materialize,render
+from test_service_runtime import materialize,render
 if not __debug__:
  raise RuntimeError('diagnostic checks require assertions; optimized Python refused')
 S=Path(__file__).resolve().parents[1]
@@ -25,6 +25,7 @@ def prepare():
   assert code.count(a)==1 and a!=b and case in names and '"'+label+'"' in cases,name
   render(S,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs(),(a,b))
  seeds=[service.FIXTURE]+[S/'Sources'/name for name,_,_ in service.specs()]
+ seeds += [S/'Sources/Prefs/STPrefs.m', S/'Tools/test_prefs_recovery.py']
  seeds += [S/'Tools'/name for name in ('test_diagnostics_runtime.py','test_service_runtime.py','native_context.py','service_test_oracles.py','test_diagnostics.py')]
  inputs=core.project_input_hashes(seeds,generated=('ServiceRuntime.inc',))
  return dict(cases=names,mutants=len(MUTANTS),old_scenarios_prepared=old['scenarios_prepared'],old_mutants_prepared=old['negative_variants_prepared'],inputs=inputs)
