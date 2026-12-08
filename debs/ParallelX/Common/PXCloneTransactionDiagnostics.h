@@ -37,6 +37,86 @@ static inline BOOL PXCloneTransactionNumber(id value,BOOL integer) {
     double n=[value doubleValue];
     return isfinite(n) && n>=0 && (!integer || floor(n)==n);
 }
+/* Optional in schema 1 for old archives. Only bounded scalar evidence passes;
+ * arbitrary detail dictionaries, paths and content never enter a summary. */
+static inline BOOL PXCloneOpenAttemptsValid(id attempts) {
+    if (![attempts isKindOfClass:NSArray.class] || [attempts count] > 3) return NO;
+    NSArray *required = @[@"epoch", @"retry", @"firstMS", @"lastMS", @"poll", @"bridgeArrivals",
+        @"completionReceived", @"completionRawOK", @"completionOriginalPresent", @"completionForwarded",
+        @"completionThrew", @"completionAccepted", @"nativeOpenReturned", @"queueMS", @"generationKnown"];
+    NSArray *optional = @[@"generationLast", @"generationAtArrival", @"hostRequestLast", @"hostRequestFirst",
+        @"checkedFirst", @"passedFirst", @"checkedLast", @"passedLast", @"lateCount", @"lateRequest",
+        @"lateRawOK", @"lateOriginalPresent", @"lateThrew", @"lateAccepted", @"nativeFirstRequest",
+        @"nativeFirstRawOK", @"nativeFirstOriginalPresent", @"nativeFirstForwarded", @"nativeFirstThrew", @"nativeFirstAccepted"];
+    unsigned long long previous = 0;
+    for (id row in attempts) {
+        if (![row isKindOfClass:NSDictionary.class] || [row count] < required.count ||
+            [row count] > required.count + optional.count) return NO;
+        for (id key in row) {
+            if (![required containsObject:key] && ![optional containsObject:key]) return NO;
+            BOOL fraction = [@[@"firstMS", @"lastMS", @"queueMS"] containsObject:key];
+            if (!PXCloneTransactionNumber(row[key], !fraction)) return NO;
+        }
+        for (NSString *key in required) if (!row[key]) return NO;
+        unsigned long long epoch = [row[@"epoch"] unsignedLongLongValue];
+        if (!epoch || epoch <= previous || [row[@"retry"] unsignedIntValue] > 2 ||
+            [row[@"firstMS"] doubleValue] > [row[@"lastMS"] doubleValue]) return NO;
+        previous = epoch;
+        for (NSString *key in @[@"completionReceived", @"completionRawOK", @"completionOriginalPresent",
+              @"completionForwarded", @"completionThrew", @"completionAccepted", @"nativeOpenReturned", @"generationKnown"])
+            if ([row[key] unsignedLongLongValue] > 1) return NO;
+        for (NSString *key in @[@"lateRawOK", @"lateOriginalPresent", @"lateThrew", @"lateAccepted",
+              @"nativeFirstRawOK", @"nativeFirstOriginalPresent", @"nativeFirstForwarded", @"nativeFirstThrew", @"nativeFirstAccepted"])
+            if (row[key] && [row[key] unsignedLongLongValue] > 1) return NO;
+        for (NSString *key in @[@"checkedFirst", @"passedFirst", @"checkedLast", @"passedLast"])
+            if (row[key] && [row[key] unsignedLongLongValue] > 2047) return NO;
+        if ([row[@"poll"] unsignedLongLongValue] > 100 ||
+            [row[@"retry"] unsignedLongLongValue] > 2 ||
+            (row[@"hostRequestFirst"] && (![row[@"hostRequestFirst"] unsignedLongLongValue] ||
+             [row[@"hostRequestFirst"] unsignedLongLongValue] > [row[@"hostRequestLast"] unsignedLongLongValue]))) return NO;
+        if (row[@"lateRequest"] && (!row[@"hostRequestFirst"] ||
+            [row[@"lateRequest"] unsignedLongLongValue] < [row[@"hostRequestFirst"] unsignedLongLongValue] ||
+            [row[@"lateRequest"] unsignedLongLongValue] > [row[@"hostRequestLast"] unsignedLongLongValue])) return NO;
+    }
+    return YES;
+}
+/* Diagnostic-only updates to an EXISTING attempt, including completed rows.
+ * No status, timing, retry budget, stages or transaction resurrection. */
+static inline NSArray *PXCloneTransactionLateOpen(NSArray *previous, NSString *session, uint64_t token,
+        uint64_t epoch, uint64_t request, BOOL raw, BOOL original, BOOL threw, BOOL accepted) {
+    if (!token || !epoch || !request || ![session isKindOfClass:NSString.class]) return previous;
+    NSMutableArray *rows = [previous mutableCopy];
+    for (NSUInteger i = 0; i < rows.count; ++i) {
+        NSDictionary *old = rows[i];
+        if (![old[@"session"] isEqual:session] || [old[@"token"] unsignedLongLongValue] != token) continue;
+        NSMutableArray *attempts = [old[@"openAttempts"] mutableCopy];
+        for (NSUInteger j = 0; j < attempts.count; ++j) {
+            NSMutableDictionary *a = [attempts[j] mutableCopy];
+            if ([a[@"epoch"] unsignedLongLongValue] != epoch ||
+                request < [a[@"hostRequestFirst"] unsignedLongLongValue] ||
+                request > [a[@"hostRequestLast"] unsignedLongLongValue]) continue;
+            a[@"lateCount"] = @(MIN([a[@"lateCount"] unsignedLongLongValue], 1000000ULL) + 1);
+            a[@"lateRequest"] = @(request); a[@"lateRawOK"] = @(raw);
+            a[@"lateOriginalPresent"] = @(original); a[@"lateThrew"] = @(threw); a[@"lateAccepted"] = @(accepted);
+            // The first CURRENT receipt is fixed before its original continuation.
+            // That continuation may reenter a newer host/attempt and then throw.
+            // Complete only that same first request's diagnostic slot; never
+            // grant it current-host authority or let a later receipt replace it.
+            if ([a[@"nativeFirstRequest"] unsignedLongLongValue] == request &&
+                ![a[@"nativeFirstForwarded"] boolValue]) {
+                a[@"nativeFirstForwarded"] = @YES;
+                a[@"nativeFirstThrew"] = @(threw);
+                a[@"nativeFirstAccepted"] = @(accepted);
+            }
+            attempts[j] = [a copy];
+            if (!PXCloneOpenAttemptsValid(attempts)) return previous;
+            NSMutableDictionary *row = [old mutableCopy]; row[@"openAttempts"] = [attempts copy];
+            rows[i] = [row copy]; return [rows copy];
+        }
+        return previous;
+    }
+    return previous;
+}
 static inline BOOL PXCloneTransactionsValid(id archive) {
     if (![archive isKindOfClass:NSArray.class] || [archive count] > PXCloneTransactionLimit) return NO;
     NSMutableSet *ids = [NSMutableSet set];
@@ -66,6 +146,7 @@ static inline BOOL PXCloneTransactionsValid(id archive) {
                 if (!PXCloneTransactionNumber(edge[key],NO)) return NO;
             if ([edge[@"phase"] unsignedIntValue]>7) return NO;
         }
+        if (row[@"openAttempts"] && !PXCloneOpenAttemptsValid(row[@"openAttempts"])) return NO;
         NSString *identifier=PXCloneTransactionID(row);
         if ([ids containsObject:identifier]) return NO;
         [ids addObject:identifier];
@@ -101,6 +182,8 @@ static inline NSArray *PXCloneTransactionObserve(NSArray *previous, NSDictionary
         @"visibilitySamples": @0, @"droppedStages": @0, @"completed": @NO
     } mutableCopy] : [rows[index] mutableCopy];
     if ([row[@"completed"] boolValue]) return previous;
+    id attempts = event[@"openAttempts"];
+    if (attempts && PXCloneOpenAttemptsValid(attempts)) row[@"openAttempts"] = [attempts copy];
     double delta = PXCloneTransactionDeltaMS([row[@"lastMonotonic"] doubleValue], now);
     if (delta < 0) return previous;
     double elapsed = PXCloneTransactionDeltaMS([row[@"startMonotonic"] doubleValue], now);

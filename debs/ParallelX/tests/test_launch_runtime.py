@@ -229,7 +229,9 @@ class LaunchSourceGuards(unittest.TestCase):
         self.assertIn('_nativeOpenReturned', LAUNCH)
         self.assertIn('hasHostedSurface', LAUNCH)
 
-        self.assertIn('if ([controller tokenForOpeningBundle:bundle] == token && weakBridge)', LAUNCH)
+        self.assertIn('if ([controller tokenForOpeningBundle:bundle] == token && weakBridge &&', LAUNCH)
+        self.assertIn('[controller attemptForToken:token] == epoch', LAUNCH)
+        self.assertIn('PXCloneOpenAttemptHostCurrent(&_openAttempt, epoch, request)', LAUNCH)
         self.assertIn('if (completionDelivered)', LAUNCH)
         self.assertIn('completionDelivered = YES;', LAUNCH)
         self.assertIn('PXCloneFlowQuarantined', LAUNCH)
@@ -317,7 +319,7 @@ class LaunchDiagnosticProductionTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, 'mutated production policy escaped executable negative test')
 
     def test_existing_visibility_loop_is_byte_identical_to_published_baseline(self):
-        loop = LAUNCH.split('- (void)pollOpened:(uint64_t)token {', 1)[1]
+        loop = LAUNCH.split('- (void)pollOpened:(uint64_t)token attempt:(uint64_t)epoch ticket:(uint64_t)ticket {', 1)[1]
         loop = loop.split('    NSArray *candidates', 1)[1].split('    if (_pending)', 1)[0]
         # 0.123 changed only candidate collection to a neutral weak inventory.
         # Normalize that single initializer; retain the pinned hash of every

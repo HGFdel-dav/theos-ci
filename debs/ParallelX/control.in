@@ -1,8 +1,8 @@
 Package: com.moxuan.parallelx
 Name: ParallelX
-Version: 0.1.0~alpha475+clone0.125
+Version: 0.1.0~alpha481+clone0.126
 Architecture: __ARCH__
-Description: ParallelX alpha475 with Crane clone-account integration and native split-screen routing.
+Description: ParallelX alpha481 with Crane clone-account integration and native split-screen routing.
 Author: moxuan
 Maintainer: Niubiprass <maintainer@localhost>
 Section: Tweaks

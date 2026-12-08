@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sign only an exact alpha475 main/prefs staging copy; verify before atomic replacement."""
+"""Sign only an exact alpha481 main/prefs staging copy; verify before atomic replacement."""
 import argparse
 import os
 from pathlib import Path
@@ -55,7 +55,7 @@ def main():
             dest.as_posix().endswith('/'+cfg['rel']), 'unexpected staging destination')
     require(all(not x.is_symlink() for x in (dest,*dest.parents)), 'symlink staging path')
     tool=Path(os.environ['PX_VENDOR_LDID']); stamp=verify_tool(tool)
-    result=stage(ROOT/'vendor/alpha475'/cfg['rel'],dest,tool,a.image)
+    result=stage(ROOT/'vendor/alpha481'/cfg['rel'],dest,tool,a.image)
     import json
     result['signer_binary_sha256']=stamp['binary_sha256']
     print('VENDOR_SIGNATURE_ONLY_VERIFIED '+json.dumps(result,sort_keys=True))

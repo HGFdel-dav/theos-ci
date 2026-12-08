@@ -1,5 +1,6 @@
 #import "PXCloneLaunch.h"
 #import "PXCloneFlow.h"
+#import "PXCloneOpenAttempt.h"
 #import "PXCloneOldSplit.h"
 #import "PXWindowMemory.h"
 #import "PXCloneCrane.h"
@@ -293,6 +294,9 @@ static pid_t PXProcessPID(id process) {
     BOOL _forceTerminated;
     NSUInteger _attempt;
     NSUInteger _splitRetries;
+    PXCloneOpenAttempt _openAttempt;
+    double _openAttemptStarted;
+    NSMutableArray *_openAttempts;
     CFAbsoluteTime _flowStart;
     NSString *_transactionSession;
     NSArray *_transactions;
@@ -315,20 +319,24 @@ static pid_t PXProcessPID(id process) {
 - (void)verify:(uint64_t)token;
 - (void)openSplit:(uint64_t)token;
 - (void)retrySplit:(uint64_t)token;
-- (void)pollOpened:(uint64_t)token;
+- (void)pollOpened:(uint64_t)token attempt:(uint64_t)epoch ticket:(uint64_t)ticket;
+- (void)queueOpenPoll:(uint64_t)token attempt:(uint64_t)epoch immediate:(BOOL)immediate;
+- (uint64_t)attemptForToken:(uint64_t)token;
+- (void)observeAttempt;
+- (void)lateCompletion:(BOOL)raw original:(BOOL)present threw:(BOOL)threw accepted:(BOOL)accepted bridge:(id)bridge token:(uint64_t)token attempt:(uint64_t)epoch request:(uint64_t)request;
 - (void)finish:(uint64_t)token error:(NSError * _Nullable)error;
 - (void)record:(NSString *)stage code:(NSInteger)code;
 - (void)observeBridge:(id)bridge;
 - (NSArray *)currentOpeningCandidates;
-- (void)nativeOpenReturned:(BOOL)ok bridge:(id)bridge token:(uint64_t)token;
+- (void)nativeOpenReturned:(BOOL)ok bridge:(id)bridge token:(uint64_t)token attempt:(uint64_t)epoch request:(uint64_t)request;
 - (BOOL)blocksFullscreen:(NSString *)bundle;
 - (uint64_t)tokenForOpeningBundle:(id)bundle;
-- (void)captureOpeningBridge:(id)bridge;
+- (uint64_t)captureOpeningBridge:(id)bridge;
 - (void)resetOpenDiagnostic;
 - (void)observeOpenCandidates:(NSArray *)candidates visible:(BOOL)visible active:(NSString *)active;
 - (void)recordOpenDiagnostic:(NSString *)stage force:(BOOL)force;
-- (void)completionReceived:(BOOL)raw original:(BOOL)present queuedAt:(CFAbsoluteTime)time bridge:(id)bridge token:(uint64_t)token;
-- (void)completionForwarded:(BOOL)accepted threw:(BOOL)threw bridge:(id)bridge token:(uint64_t)token;
+- (void)completionReceived:(BOOL)raw original:(BOOL)present queuedAt:(CFAbsoluteTime)time bridge:(id)bridge token:(uint64_t)token attempt:(uint64_t)epoch request:(uint64_t)request;
+- (void)completionForwarded:(BOOL)accepted threw:(BOOL)threw bridge:(id)bridge token:(uint64_t)token attempt:(uint64_t)epoch request:(uint64_t)request;
 - (void)showError:(NSString *)message;
 @end
 
@@ -341,16 +349,17 @@ static void PXHostedOpen(id self, SEL command, id bundle, id canvas, id overlay,
         if (PXOriginalHostedOpen) PXOriginalHostedOpen(self, command, bundle, canvas, overlay, completion);
         return;
     }
-    [controller captureOpeningBridge:self];
+    uint64_t epoch = [controller attemptForToken:token];
+    uint64_t request = [controller captureOpeningBridge:self];
     __weak id weakBridge = self;
     void (^original)(BOOL) = [completion copy];
     __block BOOL completionDelivered = NO;
     void (^wrapped)(BOOL) = ^(BOOL ok) {
-        CFAbsoluteTime receivedAt = CFAbsoluteTimeGetCurrent();
+        CFAbsoluteTime receivedAt = CACurrentMediaTime();
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completionDelivered) return;
             completionDelivered = YES;
-            @try { [controller completionReceived:ok original:original != nil queuedAt:receivedAt bridge:weakBridge token:token]; }
+            @try { [controller completionReceived:ok original:original != nil queuedAt:receivedAt bridge:weakBridge token:token attempt:epoch request:request]; }
             @catch (__unused NSException *exception) { /* Observation cannot suppress the native continuation. */ }
             BOOL accepted = ok;
             BOOL originalThrew = NO;
@@ -359,10 +368,13 @@ static void PXHostedOpen(id self, SEL command, id bundle, id canvas, id overlay,
             // gated by our current transaction token.
             @try { if (original) original(accepted); }
             @catch (__unused NSException *exception) { accepted = NO; originalThrew = YES; }
-            @try { [controller completionForwarded:accepted threw:originalThrew bridge:weakBridge token:token]; }
+            @try { [controller completionForwarded:accepted threw:originalThrew bridge:weakBridge token:token attempt:epoch request:request]; }
             @catch (__unused NSException *exception) { /* Preserve the original accepted result. */ }
-            if ([controller tokenForOpeningBundle:bundle] == token && weakBridge)
-                [controller nativeOpenReturned:accepted bridge:weakBridge token:token];
+            @try { [controller lateCompletion:ok original:original != nil threw:originalThrew accepted:accepted bridge:weakBridge token:token attempt:epoch request:request]; }
+            @catch (__unused NSException *exception) { /* Late evidence has no launch authority. */ }
+            if ([controller tokenForOpeningBundle:bundle] == token && weakBridge &&
+                [controller attemptForToken:token] == epoch)
+                [controller nativeOpenReturned:accepted bridge:weakBridge token:token attempt:epoch request:request];
         });
     };
     if (PXOriginalHostedOpen) PXOriginalHostedOpen(self, command, bundle, canvas, overlay, wrapped);
@@ -431,15 +443,27 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
 }
 
 - (uint64_t)tokenForOpeningBundle:(id)bundle {
-    return NSThread.isMainThread && _flow.phase == PXCloneFlowOpening && [_bundle isEqual:bundle] ? _flow.token : 0;
+    return NSThread.isMainThread && _flow.phase == PXCloneFlowOpening && _openAttempt.active &&
+           [_bundle isEqual:bundle] ? _flow.token : 0;
 }
 
-- (void)captureOpeningBridge:(id)bridge {
-    if (NSThread.isMainThread) {
+- (uint64_t)attemptForToken:(uint64_t)token {
+    return PXCloneFlowIsCurrent(&_flow, token) && _flow.phase == PXCloneFlowOpening &&
+           _openAttempt.active ? _openAttempt.epoch : 0;
+}
+
+- (uint64_t)captureOpeningBridge:(id)bridge {
+    uint64_t request = NSThread.isMainThread ? PXCloneOpenAttemptHost(&_openAttempt, _openAttempt.epoch) : 0;
+    if (request) {
+        _nativeOpenReturned = NO;
+        _completionReceived = _completionRawOK = _completionOriginalPresent = NO;
+        _completionForwarded = _completionThrew = _completionAccepted = NO;
+        _completionQueueMS = 0;
         _openingBridge = bridge;
         ++_bridgeArrivals;
         [self record:@"native_bridge_arrived" code:0];
     }
+    return request;
 }
 
 - (void)resetOpenDiagnostic {
@@ -451,19 +475,21 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     _completionQueueMS = 0;
 }
 
-- (void)completionReceived:(BOOL)raw original:(BOOL)present queuedAt:(CFAbsoluteTime)time bridge:(id)bridge token:(uint64_t)token {
-    if (!PXCloneFlowIsCurrent(&_flow, token) || _flow.phase != PXCloneFlowOpening || bridge != _openingBridge) return;
+- (void)completionReceived:(BOOL)raw original:(BOOL)present queuedAt:(CFAbsoluteTime)time bridge:(id)bridge token:(uint64_t)token attempt:(uint64_t)epoch request:(uint64_t)request {
+    if (!PXCloneFlowIsCurrent(&_flow, token) || _flow.phase != PXCloneFlowOpening ||
+        !PXCloneOpenAttemptHostCurrent(&_openAttempt, epoch, request) || bridge != _openingBridge) return;
     _completionReceived = YES;
     _completionRawOK = raw;
     _completionOriginalPresent = present;
-    _completionQueueMS = (CFAbsoluteTimeGetCurrent() - time) * 1000.0;
+    _completionQueueMS = (CACurrentMediaTime() - time) * 1000.0;
     _recordDetail = @{ @"rawOK": @(raw), @"originalPresent": @(present), @"queueMS": @(_completionQueueMS) };
     [self record:@"native_completion_received" code:0];
     _recordDetail = nil;
 }
 
-- (void)completionForwarded:(BOOL)accepted threw:(BOOL)threw bridge:(id)bridge token:(uint64_t)token {
-    if (!PXCloneFlowIsCurrent(&_flow, token) || _flow.phase != PXCloneFlowOpening || bridge != _openingBridge) return;
+- (void)completionForwarded:(BOOL)accepted threw:(BOOL)threw bridge:(id)bridge token:(uint64_t)token attempt:(uint64_t)epoch request:(uint64_t)request {
+    if (!PXCloneFlowIsCurrent(&_flow, token) || _flow.phase != PXCloneFlowOpening ||
+        !PXCloneOpenAttemptHostCurrent(&_openAttempt, epoch, request) || bridge != _openingBridge) return;
     _completionForwarded = YES;
     _completionThrew = threw;
     _completionAccepted = accepted;
@@ -561,6 +587,8 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     if (!PXCloneFlowBegin(&_flow, token)) return;
     _attempt = 0;
     _splitRetries = 0;
+    PXCloneOpenAttemptStop(&_openAttempt);
+    _openAttempts = [NSMutableArray array];
     _openingBridge = nil;
     _nativeOpenReturned = NO;
     [self resetOpenDiagnostic];
@@ -768,8 +796,11 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
         [self finish:token error:PXLaunchError(15, @"账号已被删除，未打开其他账号")]; return;
     }
     if (!PXCloneFlowAdvance(&_flow, token, PXCloneFlowVerifying, PXCloneFlowOpening)) return;
-    [self record:@"native_split_requested" code:0];
+    _openAttemptStarted = CACurrentMediaTime();
+    uint64_t epoch = PXCloneOpenAttemptBegin(&_openAttempt, false);
+    if (!epoch) { [self finish:token error:PXLaunchError(16, @"原生分屏打开代次耗尽")]; return; }
     _attempt = 0;
+    [self record:@"native_split_requested" code:0];
     // Let the original build its complete host/canvas/overlay. Do not call
     // openApplication with nil views, a nil continuation, or applicationActivated.
     Class panel = PXLaunchClass(@"PXPanelEntry");
@@ -778,11 +809,15 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     @catch (__unused NSException *exception) {
         [self finish:token error:PXLaunchError(16, @"原生分屏打开发生异常")]; return;
     }
-    [self pollOpened:token];
+    [self queueOpenPoll:token attempt:epoch immediate:YES];
 }
 
 - (void)retrySplit:(uint64_t)token {
     if (!PXCloneFlowIsCurrent(&_flow, token) || _flow.phase != PXCloneFlowOpening) return;
+    // Snapshot the outgoing attempt before resetting its completion evidence.
+    [self observeAttempt];
+    uint64_t epoch = PXCloneOpenAttemptBegin(&_openAttempt, true);
+    if (!epoch) { [self finish:token error:PXLaunchError(16, @"原生分屏打开代次耗尽")]; return; }
     _attempt = 0;
     _openingBridge = nil;
     _nativeOpenReturned = NO;
@@ -795,7 +830,8 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     @try { ((void (*)(id, SEL, id))objc_msgSend)((id)panel, close, _bundle); }
     @catch (__unused NSException *exception) { }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(900 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
-        if (!PXCloneFlowIsCurrent(&self->_flow, token) || self->_flow.phase != PXCloneFlowOpening) return;
+        if (!PXCloneFlowIsCurrent(&self->_flow, token) || self->_flow.phase != PXCloneFlowOpening ||
+            !PXCloneOpenAttemptWaiting(&self->_openAttempt, epoch)) return;
         if (_pending) { [self finish:token error:nil]; return; }
         NSString *active = [PXCloneCrane activeContainerForBundle:self->_bundle];
         if (![active isEqual:self->_container]) {
@@ -804,17 +840,19 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
         }
         Class target = PXLaunchClass(@"PXPanelEntry");
         SEL open = NSSelectorFromString(@"externalOpenApplication:");
+        if (!PXCloneOpenAttemptActivate(&self->_openAttempt, epoch)) return;
         [self record:@"native_retry_requested" code:0];
         @try { ((void (*)(id, SEL, id))objc_msgSend)((id)target, open, self->_bundle); }
         @catch (__unused NSException *exception) {
             [self finish:token error:PXLaunchError(16, @"原生分屏打开发生异常")]; return;
         }
-        [self pollOpened:token];
+        [self queueOpenPoll:token attempt:epoch immediate:YES];
     });
 }
 
-- (void)nativeOpenReturned:(BOOL)ok bridge:(id)bridge token:(uint64_t)token {
-    if (!PXCloneFlowIsCurrent(&_flow, token) || _flow.phase != PXCloneFlowOpening || bridge != _openingBridge) return;
+- (void)nativeOpenReturned:(BOOL)ok bridge:(id)bridge token:(uint64_t)token attempt:(uint64_t)epoch request:(uint64_t)request {
+    if (!PXCloneFlowIsCurrent(&_flow, token) || _flow.phase != PXCloneFlowOpening ||
+        !PXCloneOpenAttemptHostCurrent(&_openAttempt, epoch, request) || bridge != _openingBridge) return;
     _nativeOpenReturned = ok;
     [self record:ok ? @"native_completion_ok" : @"native_completion_failed" code:ok ? 0 : 17];
     if (!ok) {
@@ -836,8 +874,19 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     }
 }
 
-- (void)pollOpened:(uint64_t)token {
+- (void)queueOpenPoll:(uint64_t)token attempt:(uint64_t)epoch immediate:(BOOL)immediate {
     if (!PXCloneFlowIsCurrent(&_flow, token) || _flow.phase != PXCloneFlowOpening) return;
+    uint64_t ticket = PXCloneOpenAttemptQueue(&_openAttempt, epoch);
+    if (!ticket) return; // At most one pending check for this attempt.
+    if (immediate) { [self pollOpened:token attempt:epoch ticket:ticket]; return; }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        [self pollOpened:token attempt:epoch ticket:ticket];
+    });
+}
+
+- (void)pollOpened:(uint64_t)token attempt:(uint64_t)epoch ticket:(uint64_t)ticket {
+    if (!PXCloneFlowIsCurrent(&_flow, token) || _flow.phase != PXCloneFlowOpening ||
+        !PXCloneOpenAttemptConsume(&_openAttempt, epoch, ticket)) return;
     // Reused parked contexts need not issue another openApplication callback.
     NSArray *candidates = [self currentOpeningCandidates];
     BOOL visible = NO;
@@ -856,6 +905,8 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
         }
     }
     if (_pending) {
+        [self observeAttempt];
+        PXCloneOpenAttemptStop(&_openAttempt);
         Class panel = PXLaunchClass(@"PXPanelEntry");
         SEL selector = NSSelectorFromString(@"switcherRemovedApplication:");
         @try { ((void (*)(id, SEL, id))objc_msgSend)((id)panel, selector, _bundle); }
@@ -889,11 +940,13 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
         }
         [self finish:token error:PXLaunchError(19, @"未确认分屏窗口可见，没有转为全屏")]; return;
     }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self pollOpened:token]; });
+    [self queueOpenPoll:token attempt:epoch immediate:NO];
 }
 
 - (void)finish:(uint64_t)token error:(NSError *)error {
     if (!PXCloneFlowIsCurrent(&_flow, token)) return;
+    [self observeAttempt];
+    PXCloneOpenAttemptStop(&_openAttempt); // Before native cleanup or any reentrant callback.
     if (error) {
         if (_flow.phase == PXCloneFlowOpening) {
             if (!_lastOpenDiagnostic)
@@ -931,11 +984,93 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     dispatch_async(dispatch_get_main_queue(), ^{ [self startPending]; });
 }
 
+- (void)lateCompletion:(BOOL)raw original:(BOOL)present threw:(BOOL)threw accepted:(BOOL)accepted bridge:(id)bridge token:(uint64_t)token attempt:(uint64_t)epoch request:(uint64_t)request {
+    @try {
+        if (PXCloneFlowIsCurrent(&_flow, token) && _flow.phase == PXCloneFlowOpening &&
+            PXCloneOpenAttemptHostCurrent(&_openAttempt, epoch, request) && bridge && bridge == _openingBridge) return;
+        // Session is immutable for this singleton; token and epoch were captured
+        // by the wrapper. Never create a missing/evicted transaction here.
+        NSArray *next = PXCloneTransactionLateOpen(_transactions, _transactionSession,
+            token, epoch, request, raw, present, threw, accepted);
+        if (next == _transactions) return;
+        _transactions = next;
+        if (PXCloneFlowIsCurrent(&_flow, token)) {
+            for (NSDictionary *row in next)
+                if ([row[@"session"] isEqual:_transactionSession] && [row[@"token"] unsignedLongLongValue] == token)
+                    _openAttempts = [row[@"openAttempts"] mutableCopy];
+        }
+        [PXCloneTrace writeEvents:[_trace copy] completion:^(PXCloneTraceState state, NSError *error) {
+            (void)error; self->_reportedTraceState = state;
+        } transactions:_transactions];
+    } @catch (__unused NSException *exception) { /* Diagnostic-only; no state transition or retry. */ }
+}
+
+- (void)observeAttempt {
+    @try {
+    if (!_openAttempt.active || !_openAttempts) return;
+    NSMutableDictionary *row = [_openAttempts.lastObject mutableCopy];
+    double elapsed = (CACurrentMediaTime() - _openAttemptStarted) * 1000.0;
+    if (!isfinite(elapsed) || elapsed < 0) return;
+    BOOL append = ![row[@"epoch"] isEqual:@(_openAttempt.epoch)];
+    if (append) {
+        if (_openAttempts.count >= 3) return;
+        row = [@{ @"epoch": @(_openAttempt.epoch), @"retry": @(_splitRetries),
+                  @"firstMS": @(elapsed) } mutableCopy];
+    }
+    row[@"lastMS"] = @(elapsed);
+    row[@"poll"] = @(_attempt);
+    row[@"bridgeArrivals"] = @(_bridgeArrivals);
+    row[@"hostRequestLast"] = @(_openAttempt.hostRequest);
+    if (_openAttempt.hostRequest && !row[@"hostRequestFirst"]) row[@"hostRequestFirst"] = @(_openAttempt.hostRequest);
+    NSDictionary *candidate = [_lastOpenDiagnostic[@"candidates"] firstObject];
+    if (candidate) {
+        row[@"checkedLast"] = candidate[@"checkedMask"] ?: @0;
+        row[@"passedLast"] = candidate[@"passedMask"] ?: @0;
+        if (!row[@"checkedFirst"]) {
+            row[@"checkedFirst"] = row[@"checkedLast"];
+            row[@"passedFirst"] = row[@"passedLast"];
+        }
+    }
+    row[@"completionReceived"] = @(_completionReceived);
+    row[@"completionRawOK"] = @(_completionRawOK);
+    row[@"completionOriginalPresent"] = @(_completionOriginalPresent);
+    row[@"completionForwarded"] = @(_completionForwarded);
+    row[@"completionThrew"] = @(_completionThrew);
+    row[@"completionAccepted"] = @(_completionAccepted);
+    row[@"nativeOpenReturned"] = @(_nativeOpenReturned);
+    row[@"queueMS"] = @(_completionQueueMS);
+    if (_completionReceived && !row[@"nativeFirstRequest"]) {
+        row[@"nativeFirstRequest"] = @(_openAttempt.hostRequest);
+        row[@"nativeFirstRawOK"] = @(_completionRawOK);
+        row[@"nativeFirstOriginalPresent"] = @(_completionOriginalPresent);
+        row[@"nativeFirstForwarded"] = @NO;
+    }
+    if (_completionForwarded && [row[@"nativeFirstRequest"] unsignedLongLongValue] == _openAttempt.hostRequest) {
+        row[@"nativeFirstForwarded"] = @YES;
+        row[@"nativeFirstThrew"] = @(_completionThrew);
+        row[@"nativeFirstAccepted"] = @(_completionAccepted);
+    }
+    SEL generation = NSSelectorFromString(@"generation");
+    BOOL known = NO;
+    @try {
+        known = PXCloneInstanceMethodMatches(_openingBridge, generation, @encode(NSUInteger), @[]);
+        if (known) {
+            NSUInteger value = ((NSUInteger (*)(id, SEL))objc_msgSend)(_openingBridge, generation);
+            row[@"generationLast"] = @(value);
+            if (!row[@"generationAtArrival"]) row[@"generationAtArrival"] = @(value);
+        }
+    } @catch (__unused NSException *exception) { known = NO; }
+    row[@"generationKnown"] = @(known);
+    if (append) [_openAttempts addObject:[row copy]];
+    else _openAttempts[_openAttempts.count - 1] = [row copy];
+    } @catch (__unused NSException *exception) { /* Observations never alter a launch. */ }
+}
+
 - (void)record:(NSString *)stage code:(NSInteger)code {
     // A bounded, content-free event ring survives a missed live log capture.
     // No account display names, credentials, messages or app content.
     NSDictionary *event = @{ @"time": @(NSDate.date.timeIntervalSince1970),
-                             @"build": @"clone0.125", @"token": @(_flow.token),
+                             @"build": @"clone0.126", @"token": @(_flow.token),
                              @"stage": stage, @"code": @(code),
                              @"bundle": _bundle ?: @"", @"targetHash": @(_container.hash) };
     NSMutableDictionary *entry = [event mutableCopy];
@@ -945,6 +1080,8 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     entry[@"retry"] = @(_splitRetries);
     if (_observedProcessPID) entry[@"processPID"] = _observedProcessPID;
     _observedProcessPID = nil; // One-shot observation; never imply a later liveness query.
+    [self observeAttempt];
+    if (_openAttempts.count) entry[@"openAttempts"] = [_openAttempts copy];
     @try { _transactions = PXCloneTransactionObserve(_transactions, entry); }
     @catch (__unused NSException *exception) { /* Diagnostics must not interrupt a launch. */ }
     if (_recordDetail) entry[@"detail"] = _recordDetail;

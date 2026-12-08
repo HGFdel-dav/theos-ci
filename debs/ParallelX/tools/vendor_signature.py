@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""Strict alpha475 signature-only adaptation. No trust/runtime claim or generic signer."""
+"""Strict alpha481 signature-only adaptation. No trust/runtime claim or generic signer."""
 import hashlib
 from pathlib import Path
 import struct
 
 ROOT = Path(__file__).resolve().parents[1]
 REL = 'Library/MobileSubstrate/DynamicLibraries/ParallelX.dylib'
-SOURCE = ROOT / 'vendor/alpha475' / REL
-SOURCE_SHA = '28a874448a5ee0b2f1fb58137291aea56d22b0af052d3d3f34b49ee44de82a01'
+SOURCE = ROOT / 'vendor/alpha481' / REL
+SOURCE_SHA = 'f9bb280092516b80b4679466f25e06af238dc10145cfaddaf436cdf9e3714fb7'
 IDENTIFIER = b'ParallelX.dylib.804c181c.unsigned\0'
 REQUIREMENTS_SHA = 'a225b9969a6d74fa5725891a9d1f74ae987680398de0e4a3fe20489c4e126090'
 # Closed inventory: no caller-provided paths, hashes, algorithms or exceptions.
 IMAGES = {
     'main': {'rel': REL, 'sha256': SOURCE_SHA, 'commands': (42, 6176),
-             'signature_offset': 761664, 'pages': 186, 'exec_limit': 622592,
+             'signature_offset': 762144, 'pages': 187, 'exec_limit': 622592,
              'identifier': IDENTIFIER, 'requirements_bytes': 152,
              'requirements_sha256': REQUIREMENTS_SHA},
     'prefs': {'rel': 'Library/PreferenceBundles/ParallelXPrefs.bundle/ParallelXPrefs',
-              'sha256': 'f2432535aa11f59fba15d110a54d19a32b7f919a7476273682ae797d76e52d5c',
+              'sha256': '311fd1c464027b2e11c9c7be507d779b4532ba4c70505a2a68ea00481ae313a8',
               'commands': (53, 6904), 'signature_offset': 514528, 'pages': 126,
               'exec_limit': 376832, 'identifier': b'ParallelXPrefs.804c181c.unsigned\0',
               'requirements_bytes': 148,
@@ -107,7 +107,7 @@ def directories(raw, allow_original=False, image="main"):
     return result, blobs[2]
 
 def original(raw, image="main"):
-    require(sha(raw) == profile(image)["sha256"], 'not exact alpha475 input')
+    require(sha(raw) == profile(image)["sha256"], 'not exact alpha481 input')
     return directories(raw, allow_original=True, image=image)
 
 def verify(source, staged, image="main"):

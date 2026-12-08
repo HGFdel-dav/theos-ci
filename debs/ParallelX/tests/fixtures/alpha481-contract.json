@@ -1,0 +1,604 @@
+{
+  "schema": 1,
+  "scope": "exact original bytes, not runtime proof",
+  "sample": "vendor/alpha481/Library/MobileSubstrate/DynamicLibraries/ParallelX.dylib",
+  "sample_sha256": "f9bb280092516b80b4679466f25e06af238dc10145cfaddaf436cdf9e3714fb7",
+  "methods": [
+    {
+      "owner": "PXPanelEntry",
+      "class_address": 674976,
+      "kind": "methods",
+      "name": "moveHost:",
+      "types": "v24@0:8@16",
+      "imp": 374712,
+      "entry": 537384,
+      "previous_types": "v24@0:8@16"
+    },
+    {
+      "owner": "PXPanelEntry",
+      "class_address": 674976,
+      "kind": "methods",
+      "name": "resizeHost:",
+      "types": "v24@0:8@16",
+      "imp": 367084,
+      "entry": 537360,
+      "previous_types": "v24@0:8@16"
+    },
+    {
+      "owner": "PXPanelEntry",
+      "class_address": 674976,
+      "kind": "methods",
+      "name": "dockTapped:",
+      "types": "v24@0:8@16",
+      "imp": 359076,
+      "entry": 537312,
+      "previous_types": "v24@0:8@16"
+    },
+    {
+      "owner": "PXPanelEntry",
+      "class_address": 674976,
+      "kind": "methods",
+      "name": "bottomDoubleTapped",
+      "types": "v16@0:8",
+      "imp": 377596,
+      "entry": 537396,
+      "previous_types": "v16@0:8"
+    },
+    {
+      "owner": "PXPanelEntry",
+      "class_address": 674976,
+      "kind": "methods",
+      "name": "bottomHeld:",
+      "types": "v24@0:8@16",
+      "imp": 377688,
+      "entry": 537408,
+      "previous_types": "v24@0:8@16"
+    },
+    {
+      "owner": "PXPanelEntry",
+      "class_address": 674976,
+      "kind": "class_methods",
+      "name": "start",
+      "types": "v16@0:8",
+      "imp": 168048,
+      "entry": 536864,
+      "previous_types": "v16@0:8"
+    },
+    {
+      "owner": "PXPanelEntry",
+      "class_address": 674976,
+      "kind": "class_methods",
+      "name": "updatePluginEnabled",
+      "types": "v16@0:8",
+      "imp": 171468,
+      "entry": 536876,
+      "previous_types": "v16@0:8"
+    },
+    {
+      "owner": "PXPanelEntry",
+      "class_address": 674976,
+      "kind": "class_methods",
+      "name": "externalOpenApplication:",
+      "types": "v24@0:8@16",
+      "imp": 177072,
+      "entry": 537032,
+      "previous_types": "v24@0:8@16"
+    },
+    {
+      "owner": "PXPanelEntry",
+      "class_address": 674976,
+      "kind": "class_methods",
+      "name": "switcherRemovedApplication:",
+      "types": "v24@0:8@16",
+      "imp": 175608,
+      "entry": 536948,
+      "previous_types": "v24@0:8@16"
+    },
+    {
+      "owner": "PXPanelEntry",
+      "class_address": 674976,
+      "kind": "class_methods",
+      "name": "completeURLReturnFromSource:window:",
+      "types": "v32@0:8@16@24",
+      "imp": 176956,
+      "entry": 537020,
+      "previous_types": "v32@0:8@16@24"
+    },
+    {
+      "owner": "PXPanelEntry",
+      "class_address": 674976,
+      "kind": "class_methods",
+      "name": "splitEdgeBackBundleIDAt:",
+      "types": "@32@0:8{CGPoint=dd}16",
+      "imp": 176472,
+      "entry": 536984,
+      "previous_types": "@32@0:8{CGPoint=dd}16"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "openApplication:inView:keyboardOverlay:completion:",
+      "types": "v48@0:8@16@24@32@?40",
+      "imp": 483692,
+      "entry": 538176,
+      "previous_types": "v48@0:8@16@24@32@?40"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "layoutHost",
+      "types": "v16@0:8",
+      "imp": 447540,
+      "entry": 537756,
+      "previous_types": "v16@0:8"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "close",
+      "types": "v16@0:8",
+      "imp": 486844,
+      "entry": 538200,
+      "previous_types": "v16@0:8"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "closeForFullscreen",
+      "types": "v16@0:8",
+      "imp": 486784,
+      "entry": 538188,
+      "previous_types": "v16@0:8"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "performConfiguredAction:",
+      "types": "B24@0:8@16",
+      "imp": 475136,
+      "entry": 538080,
+      "previous_types": "B24@0:8@16"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "performConfiguredAction:fromSearchFavorites:",
+      "types": "B28@0:8@16B24",
+      "imp": 474988,
+      "entry": 538068,
+      "previous_types": "B28@0:8@16B24"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "openFullscreenApplication:",
+      "types": "B24@0:8@16",
+      "imp": 440108,
+      "entry": 537624,
+      "previous_types": "B24@0:8@16"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "closeApplicationAndRemoveSwitcherCard:",
+      "types": "B24@0:8@16",
+      "imp": 440928,
+      "entry": 537648,
+      "previous_types": "B24@0:8@16"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "hostedSourceSize",
+      "types": "{CGSize=dd}16@0:8",
+      "imp": 457236,
+      "entry": 537804,
+      "previous_types": "{CGSize=dd}16@0:8"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "hasHostedSurface",
+      "types": "B16@0:8",
+      "imp": 457240,
+      "entry": 537816,
+      "previous_types": "B16@0:8"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "sourceSize",
+      "types": "{CGSize=dd}16@0:8",
+      "imp": 489144,
+      "entry": 538884,
+      "previous_types": "{CGSize=dd}16@0:8"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "setSourceSize:",
+      "types": "v32@0:8{CGSize=dd}16",
+      "imp": 489152,
+      "entry": 538896,
+      "previous_types": "v32@0:8{CGSize=dd}16"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "bundleID",
+      "types": "@16@0:8",
+      "imp": 488516,
+      "entry": 538260,
+      "previous_types": "@16@0:8"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "canvas",
+      "types": "@16@0:8",
+      "imp": 488644,
+      "entry": 538428,
+      "previous_types": "@16@0:8"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "scene",
+      "types": "@16@0:8",
+      "imp": 488496,
+      "entry": 538236,
+      "previous_types": "@16@0:8"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "generation",
+      "types": "Q16@0:8",
+      "imp": 488480,
+      "entry": 538212,
+      "previous_types": "Q16@0:8"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "hostView",
+      "types": "@16@0:8",
+      "imp": 488532,
+      "entry": 538284,
+      "previous_types": "@16@0:8"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "fullscreenHandoff",
+      "types": "B16@0:8",
+      "imp": 488980,
+      "entry": 538668,
+      "previous_types": "B16@0:8"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "isHostedKeyboardVisible",
+      "types": "B16@0:8",
+      "imp": 458424,
+      "entry": 537852,
+      "previous_types": "B16@0:8"
+    },
+    {
+      "owner": "PXSceneBridge",
+      "class_address": 676208,
+      "kind": "methods",
+      "name": "layoutKeyboardPresentation:external:",
+      "types": "v28@0:8@16B24",
+      "imp": 477328,
+      "entry": 538116,
+      "previous_types": "v28@0:8@16B24"
+    },
+    {
+      "owner": "_TtC9ParallelX20PXHostViewController",
+      "class_address": 672656,
+      "kind": "methods",
+      "name": "viewDidLayoutSubviews",
+      "types": "v16@0:8",
+      "imp": 67128,
+      "entry": 536228,
+      "previous_types": "v16@0:8"
+    },
+    {
+      "owner": "_TtC9ParallelX10PXHostCard",
+      "class_address": 672848,
+      "kind": "methods",
+      "name": "initWithFrame:",
+      "types": "@48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16",
+      "imp": 68716,
+      "entry": 535736,
+      "previous_types": "@48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16"
+    },
+    {
+      "owner": "_TtC9ParallelX17PXDockCoordinator",
+      "class_address": 675912,
+      "kind": "methods",
+      "name": "restoreDockTapped:",
+      "types": "v24@0:8@16",
+      "imp": 321636,
+      "entry": 536136,
+      "previous_types": "v24@0:8@16"
+    }
+  ],
+  "ivars": [
+    {
+      "owner": "PXPanelEntry",
+      "name": "docks",
+      "type": "",
+      "offset_address": 680304,
+      "offset": 16,
+      "size": 8
+    },
+    {
+      "owner": "PXPanelEntry",
+      "name": "hostedBundleID",
+      "type": "",
+      "offset_address": 680336,
+      "offset": 216,
+      "size": 16
+    },
+    {
+      "owner": "PXPanelEntry",
+      "name": "hostWindow",
+      "type": "",
+      "offset_address": 680424,
+      "offset": 72,
+      "size": 8
+    },
+    {
+      "owner": "PXPanelEntry",
+      "name": "hostCard",
+      "type": "",
+      "offset_address": 680432,
+      "offset": 80,
+      "size": 8
+    },
+    {
+      "owner": "PXPanelEntry",
+      "name": "activeBridge",
+      "type": "",
+      "offset_address": 680456,
+      "offset": 104,
+      "size": 8
+    },
+    {
+      "owner": "PXPanelEntry",
+      "name": "hostCanvas",
+      "type": "",
+      "offset_address": 680504,
+      "offset": 168,
+      "size": 8
+    },
+    {
+      "owner": "PXPanelEntry",
+      "name": "hostEdgeBackZone",
+      "type": "",
+      "offset_address": 680480,
+      "offset": 128,
+      "size": 8
+    },
+    {
+      "owner": "PXPanelEntry",
+      "name": "resizeLimits",
+      "type": "",
+      "offset_address": 680632,
+      "offset": 440,
+      "size": 25
+    },
+    {
+      "owner": "_TtC9ParallelX17PXDockCoordinator",
+      "name": "dockedHosts",
+      "type": "",
+      "offset_address": 681144,
+      "offset": 8,
+      "size": 8
+    },
+    {
+      "owner": "_TtC9ParallelX12PXDockedHost",
+      "name": "window",
+      "type": "",
+      "offset_address": 543056,
+      "offset": 16,
+      "size": 8
+    },
+    {
+      "owner": "_TtC9ParallelX12PXDockedHost",
+      "name": "card",
+      "type": "",
+      "offset_address": 543064,
+      "offset": 24,
+      "size": 8
+    },
+    {
+      "owner": "_TtC9ParallelX12PXDockedHost",
+      "name": "canvas",
+      "type": "",
+      "offset_address": 543072,
+      "offset": 32,
+      "size": 8
+    },
+    {
+      "owner": "_TtC9ParallelX12PXDockedHost",
+      "name": "bridge",
+      "type": "",
+      "offset_address": 543080,
+      "offset": 40,
+      "size": 8
+    },
+    {
+      "owner": "_TtC9ParallelX12PXDockedHost",
+      "name": "bundleID",
+      "type": "",
+      "offset_address": 543088,
+      "offset": 48,
+      "size": 16
+    }
+  ],
+  "swift_reflection": [
+    {
+      "owner": "PXPanelEntry",
+      "address": 597236,
+      "kind": 7,
+      "size": 12,
+      "fields": [
+        "keyboard",
+        "docks",
+        "windowDefaults",
+        "handleWindow",
+        "keyboardWindow",
+        "panelWindow",
+        "searchWindow",
+        "searchPreviousKeyWindow",
+        "hostWindow",
+        "hostCard",
+        "hostCorners",
+        "hostTopCorners",
+        "activeBridge",
+        "hostMoveGrip",
+        "hostTopGrip",
+        "hostEdgeBackZone",
+        "slowDockLayout",
+        "moveDragOrigin",
+        "hostCanvas",
+        "panel",
+        "handle",
+        "draggingHandle",
+        "handleIdleTask",
+        "handleIdleGeneration",
+        "hostedBundleID",
+        "hostedHistory",
+        "hostLayoutSourceSize",
+        "fullscreenToWindowInProgress",
+        "fullscreenLaunchInProgress",
+        "externalPendingBundleID",
+        "panelFrontmostBundleID",
+        "dockAfterOpenBundleID",
+        "backRecorderWindow",
+        "pendingSwap",
+        "pendingSwapGeneration",
+        "resizeStartFrame",
+        "resizeStartRadius",
+        "resizePreview",
+        "resizeLimits",
+        "moveStartFrame",
+        "moveStartedWhileLoading",
+        "hostPhase",
+        "launch",
+        "switchCarry",
+        "needsHostRefresh",
+        "deviceLocked",
+        "coverSheetVisible",
+        "coverSheetPresented",
+        "coverSheetEntering",
+        "coverSheetWindowLevel",
+        "panelDragProgress",
+        "handleDragMode",
+        "handleDragThreshold",
+        "handleDragStartY",
+        "handleFlickSpeed",
+        "handleFlickWindow",
+        "handleDragStartTime",
+        "brightnessStart",
+        "layoutScreenBounds",
+        "layoutOrientation",
+        "applyingScreenGeometry",
+        "shadowDefaultsMigrated"
+      ]
+    },
+    {
+      "owner": "_TtC9ParallelX17PXDockCoordinator",
+      "address": 598144,
+      "kind": 7,
+      "size": 12,
+      "fields": [
+        "dockedHosts",
+        "liftedDock"
+      ]
+    },
+    {
+      "owner": "_TtC9ParallelX12PXDockedHost",
+      "address": 595724,
+      "kind": 1,
+      "size": 12,
+      "fields": [
+        "window",
+        "card",
+        "canvas",
+        "bridge",
+        "bundleID",
+        "side",
+        "originalCornerRadius",
+        "corners",
+        "topCorners",
+        "topGrip",
+        "moveGrip",
+        "overlay",
+        "edgeGrip",
+        "edgeImage",
+        "layoutOrder",
+        "anchorY",
+        "edgeDragStart",
+        "stashed",
+        "presentedStashed",
+        "presentationInProgress",
+        "presentationGeneration",
+        "autoStashTask",
+        "autoStashGeneration",
+        "autoStashSeconds",
+        "loading",
+        "fullscreenHandoffInProgress"
+      ]
+    }
+  ],
+  "open_calls": [
+    {
+      "at": 483816,
+      "stub": 528032,
+      "selref": 666432,
+      "selector": "close"
+    },
+    {
+      "at": 483912,
+      "stub": 532832,
+      "selref": 667632,
+      "selector": "setCanvas:"
+    },
+    {
+      "at": 483924,
+      "stub": 533472,
+      "selref": 667792,
+      "selector": "setKeyboardOverlay:"
+    },
+    {
+      "at": 483936,
+      "stub": 532800,
+      "selref": 667624,
+      "selector": "setBundleID:"
+    }
+  ]
+}

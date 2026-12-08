@@ -73,7 +73,7 @@ class OldSplit(unittest.TestCase):
                 self.assertIn('Assertion',p.stderr)
 
     def test_existing_account_and_completion_guards_and_no_new_timer(self):
-        opening=LAUNCH.split('- (void)pollOpened:(uint64_t)token {',1)[1]
+        opening=LAUNCH.split('- (void)pollOpened:(uint64_t)token attempt:(uint64_t)epoch ticket:(uint64_t)ticket {',1)[1]
         self.assertIn('PXCloneFlowMaySucceed(&_flow, token, verified, visible)',opening)
         self.assertIn('hasHostedSurface',opening)
         self.assertIn('PXCloneFlowMayOpen(&_flow, token',LAUNCH)
