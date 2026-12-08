@@ -3,7 +3,8 @@
     "DYYYFloatSpeedButton.m",
     "DYYYFloatingButtonCoordinator.m",
     "DYYYConstants.h",
-    "control"
+    "control",
+    "DYYYFullscreenCoordinator.m"
   ],
   "commit": "dab2c4cf983008508e394853cb7f261db776ff7e",
   "coordinator_observers": 1,
@@ -11,8 +12,8 @@
     "DYYYConstants.h": [
       {
         "label": "runtime-version-only",
-        "new": "#define DYYY_VERSION @\"2.3-1+niubi41.1.8\"",
-        "new_sha256": "31c567a633d22ff24301dca1170b646a00f22381b682d32b636c7348f4b242c8",
+        "new": "#define DYYY_VERSION @\"2.3-1+niubi41.1.9\"",
+        "new_sha256": "a883408354f3f2a28fa81e117ffc63acb19678b08e64684a9fab6e5497ed2ca6",
         "old": "#define DYYY_VERSION @\"2.3-1+niubi41.1.5\""
       }
     ],
@@ -53,8 +54,8 @@
     "control": [
       {
         "label": "package-version-only",
-        "new": "Version: 2.3-1+niubi41.1.8",
-        "new_sha256": "b454bfedb49b1a86473554eda0364b273a429ccfe9c2d1fa427b272db35030dc",
+        "new": "Version: 2.3-1+niubi41.1.9",
+        "new_sha256": "6d8eb302ac2b9a23d279a8df330d7279713f8217ef4e1aa8681539b005463326",
         "old": "Version: 2.3-1+niubi41.1.5"
       }
     ]

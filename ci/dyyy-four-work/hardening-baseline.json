@@ -500,5 +500,7 @@
       "sha256": "dab5c95c89600959e41ffb9422deef09c83b15cb404b136dc474afdf7fa304c4"
     }
   },
-  "version": "2.3-1+niubi41.1.4"
+  "version": "2.3-1+niubi41.1.4",
+  "candidate_version": "2.3-1+niubi41.1.9",
+  "fullscreen_snapshot_candidate_sha256": "d8119a24886455a571f7410ede852548d32ac5fe17d4a0aad0a92ff147f09378"
 }

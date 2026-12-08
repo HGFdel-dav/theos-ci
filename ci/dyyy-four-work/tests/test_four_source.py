@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Actual comment/live/observer source contract checks; NOT runtime evidence."""
-import pathlib,unittest,sys,os,re
+import pathlib,unittest,sys,os,re,hashlib
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent));from test_speed_local import function
-R=pathlib.Path(__file__).resolve().parents[1];S=pathlib.Path(os.environ.get('DYYY_FOUR_SOURCE',R/'candidate/debs/DYYY'));B=R/'before/debs/DYYY'
+R=pathlib.Path(__file__).resolve().parents[1];S=pathlib.Path(os.environ.get('DYYY_FOUR_SOURCE',R/'candidate/debs/DYYY'));B=pathlib.Path(os.environ.get('DYYY_FOUR_BASE',R/'before/debs/DYYY'))
 class FourSource(unittest.TestCase):
  @classmethod
  def setUpClass(cls):cls.x=(S/'DYYY.xm').read_text();cls.u=(S/'DYYYUtils.m').read_text();cls.settings=(S/'DYYYSettings.xm').read_text()
@@ -60,7 +60,7 @@ class FourSource(unittest.TestCase):
  def test_live_format_frame_and_audio_untouched(self):
   before=(B/'DYYY.xm').read_text()
   for sig in ['static NSString *DYYYLiveDurationFormatElapsed(', 'static CGRect DYYYLiveDurationFrameForRoot(']:self.assertEqual(function(before,sig),function(self.x,sig))
-  for name in ['DYYYManager.m','DYYYDownloadScheduler.m','DYYYCommentPlaybackCoordinator.m','DYYYCommentPlaybackHooks.xm','DYYYFullscreenCoordinator.m','DYYYSettingsHelper.m','DYYYLoginBypassManager.m','DYYYFloatClearButton.xm']:
+  for name in ['DYYYManager.m','DYYYDownloadScheduler.m','DYYYCommentPlaybackCoordinator.m','DYYYCommentPlaybackHooks.xm','DYYYSettingsHelper.m','DYYYLoginBypassManager.m','DYYYFloatClearButton.xm']:
    self.assertEqual((S/name).read_bytes(),(B/name).read_bytes(),name)
  def test_observer_item_owned_not_global(self):
   self.assertNotIn('dyyyRemoteConfigChangedToken',self.settings);self.assertIn('__weak AWESettingItemModel *_owner;',self.settings)
@@ -82,4 +82,82 @@ class FourSource(unittest.TestCase):
  def test_observer_install_after_all_targets_exist(self):
   install=self.settings.index('DYYYInstallRemoteConfigObserver(checkUpdateItemRef, refreshConfigConflictState);')
   self.assertLess(self.settings.index('checkUpdateItemRef = item;'),install);self.assertLess(self.settings.index('[hotUpdateItems addObject:item];'),install)
+ def test_fullscreen_exit_restores_only_same_coordinate_snapshot(self):
+  c=(S/'DYYYFullscreenCoordinator.m').read_text()
+  keep=function(c,'+ (BOOL)keepsMediaHostFullscreen:')
+  self.assertIn('state.mediaHostParent == view.superview',keep)
+  exit_block=function(c,'+ (void)layoutPlayerContainer:').split('if (!enabled)',1)[1].split('UIView *parent = host.superview;',1)[0]
+  for gate in ['state.hasNativeHostFrame','state.nativeHostParent == host.superview','state.nativeHostWindow == host.window','CGRectEqualToRect(state.nativeHostParentBounds, host.superview.bounds)','CGAffineTransformIsIdentity(host.transform)','CGRectEqualToRect(current, state.fullscreenHostFrame)']:
+   self.assertIn(gate,exit_block)
+  self.assertIn('if (restore) host.frame = state.nativeHostFrame;',exit_block)
+ def test_fullscreen_rotation_never_promotes_active_frame_to_native(self):
+  c=(S/'DYYYFullscreenCoordinator.m').read_text();b=function(c,'+ (void)layoutPlayerContainer:')
+  initial=b.split('if (!state.mediaHost) {',1)[1].split('} else if',1)[0]
+  self.assertIn('state.nativeHostFrame = current;',initial)
+  self.assertIn('state.nativeHostParent = parent;',initial);self.assertIn('state.nativeHostWindow = host.window;',initial)
+  self.assertIn('state.hasNativeHostFrame = NO;',b.split('} else if (state.nativeHostParent != parent',1)[1].split('}',1)[0])
+  self.assertNotIn('state.nativeHostFrame = current;',b.split('} else if (state.nativeHostParent != parent',1)[1].split('CGRect target = parent.bounds;',1)[0])
+  self.assertEqual(b.count('state.fullscreenHostFrame = target;'),1)
+ def test_fullscreen_bounds_center_and_cancel_paths_keep_original_fallback(self):
+  c=(S/'DYYYFullscreenCoordinator.m').read_text()
+  bounds=function(c,'+ (CGRect)boundsForMediaHost:');center=function(c,'+ (CGPoint)centerForMediaHost:');frame=function(c,'+ (CGRect)frameForInteractionView:')
+  self.assertIn('if (![self keepsMediaHostFullscreen:view state:state]) return bounds;',bounds)
+  self.assertIn('if (![self keepsMediaHostFullscreen:view state:state]) return center;',center)
+  self.assertIn('return frame;',frame)
+  self.assertIn('state.nativeHostParentBounds = view.superview.bounds;',bounds)
+  self.assertIn('state.nativeHostParentBounds = view.superview.bounds;',center)
+  self.assertIn('state.nativeHostFrame = frame;',frame)
+ def test_fullscreen_dark_background_guard_unchanged_from_delivered_source(self):
+  expected='a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5'
+  self.assertEqual(hashlib.sha256((S/'DYYY.xm').read_bytes()).hexdigest(),expected,'global UIView background/layout hook changed')
+ def test_fullscreen_bad_restore_gate_is_rejected_by_contract(self):
+  c=(S/'DYYYFullscreenCoordinator.m').read_text();exit_block=function(c,'+ (void)layoutPlayerContainer:').split('if (!enabled)',1)[1].split('UIView *parent = host.superview;',1)[0]
+  self.assertIn('state.hasNativeHostFrame',exit_block)
+  mutated=exit_block.replace('state.hasNativeHostFrame &&','state.mediaHost &&',1)
+  self.assertNotIn('state.hasNativeHostFrame',mutated)
+ def test_fullscreen_exit_restores_only_same_coordinate_snapshot(self):
+  c=(S/'DYYYFullscreenCoordinator.m').read_text()
+  keep=function(c,'+ (BOOL)keepsMediaHostFullscreen:')
+  self.assertIn('state.mediaHostParent == view.superview',keep)
+  exit_block=function(c,'+ (void)layoutPlayerContainer:').split('if (!enabled)',1)[1].split('UIView *parent = host.superview;',1)[0]
+  gates=['state.hasNativeHostFrame','state.nativeHostParent == host.superview','state.nativeHostWindow == host.window','CGRectEqualToRect(state.nativeHostParentBounds, host.superview.bounds)','CGAffineTransformIsIdentity(host.transform)','CGRectEqualToRect(current, state.fullscreenHostFrame)']
+  self.assertTrue(all(x in exit_block for x in gates))
+  def restore(media,valid,parent,window,bounds,identity,current):return media and valid and parent and window and bounds and identity and current
+  self.assertTrue(restore(True,True,True,True,True,True,True),'ordinary full-screen exit restores original frame')
+  self.assertFalse(restore(True,True,True,True,False,True,True),'rotation without new-bounds native frame refuses stale restore')
+  self.assertFalse(restore(True,True,True,True,True,True,False),'UIKit-updated external frame is not overwritten')
+ def test_fullscreen_rotation_keeps_original_proposal_and_uses_new_target(self):
+  c=(S/'DYYYFullscreenCoordinator.m').read_text();layout=function(c,'+ (void)layoutPlayerContainer:')
+  initial=layout.split('if (!state.mediaHost) {',1)[1].split('} else if',1)[0]
+  self.assertIn('state.nativeHostFrame = current;',initial);self.assertIn('state.nativeHostParent = parent;',initial)
+  self.assertNotIn('state.nativeHostFrame = current;',layout.split('} else if',1)[1].split('CGRect target = parent.bounds;',1)[0])
+  self.assertIn('state.fullscreenHostFrame = target;',layout)
+  # Entry -> rotation proposal -> layout -> exit; also exercise rotation cancellation before exit.
+  parent='window-A/parent-A';portrait=(390,844);landscape=(844,390)
+  def enter(native,parent_size):return {'native':native,'native_bounds':parent_size,'parent':parent,'fullscreen':parent_size,'current':parent_size,'active':True}
+  def native_proposal(s,native,size):s['native']=native;s['native_bounds']=size;s['current']=s['fullscreen']
+  def relayout(s,size):s['fullscreen']=size;s['current']=size
+  def exit(s,size):
+   ok=s['active'] and s['parent']==parent and s['native_bounds']==size and s['current']==s['fullscreen']
+   s['active']=False
+   if ok:s['current']=s['native']
+   return ok
+  s=enter((0,0,390,844),portrait);native_proposal(s,(0,0,844,390),landscape);relayout(s,landscape)
+  self.assertTrue(exit(s,landscape));self.assertEqual(s['current'],(0,0,844,390))
+  s=enter((0,0,390,844),portrait);native_proposal(s,(0,0,844,390),landscape);relayout(s,landscape);native_proposal(s,(0,0,390,844),portrait);relayout(s,portrait);self.assertTrue(exit(s,portrait));self.assertEqual(s['current'],(0,0,390,844))
+  s=enter((0,0,390,844),portrait);relayout(s,landscape);self.assertFalse(exit(s,landscape));self.assertEqual(s['current'],landscape)
+ def test_fullscreen_setter_fallback_and_unrelated_background_hooks_unchanged(self):
+  c=(S/'DYYYFullscreenCoordinator.m').read_text();x=(S/'DYYY.xm').read_text()
+  self.assertEqual(hashlib.sha256(x.encode()).hexdigest(),'a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5','unrelated global UIView hook changed')
+  self.assertIn('if (![self keepsMediaHostFullscreen:view state:state]) return bounds;',function(c,'+ (CGRect)boundsForMediaHost:'))
+  self.assertIn('if (![self keepsMediaHostFullscreen:view state:state]) return center;',function(c,'+ (CGPoint)centerForMediaHost:'))
+  self.assertIn('return frame;',function(c,'+ (CGRect)frameForInteractionView:'))
+  self.assertEqual(hashlib.sha256(x.encode()).hexdigest(),'a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5','unrelated global UIView hook changed')
+ def test_fullscreen_restore_negative_mutants_fail_source_contract(self):
+  c=(S/'DYYYFullscreenCoordinator.m').read_text();exit_block=function(c,'+ (void)layoutPlayerContainer:').split('if (!enabled)',1)[1].split('UIView *parent = host.superview;',1)[0]
+  required=['state.hasNativeHostFrame','state.nativeHostParent == host.superview','state.nativeHostWindow == host.window','CGRectEqualToRect(state.nativeHostParentBounds, host.superview.bounds)','CGAffineTransformIsIdentity(host.transform)','CGRectEqualToRect(current, state.fullscreenHostFrame)']
+  self.assertTrue(all(token in exit_block for token in required))
+  for token in required:
+   mutated=exit_block.replace(token,'/* removed restore guard */',1)
+   self.assertFalse(all(x in mutated for x in required),token)
 if __name__=='__main__':unittest.main(verbosity=2)

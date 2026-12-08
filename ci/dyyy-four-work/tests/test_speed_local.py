@@ -64,7 +64,7 @@ class SpeedContracts(unittest.TestCase):
   for sig in ['static NSArray<NSString *> *DYYYParsedSpeedOptionsFromString(', 'void updateSpeedButtonUI()', '- (void)handlePan:', '- (void)resetFadeTimer', '- (void)loadSavedPosition','- (void)stopTimers','+ (void)attachToWindow:']:
    self.assertEqual(function(old,sig),function(self.speed,sig),sig)
  def test_clear_timer_and_other_components_unchanged(self):
-  for name in ['DYYYFloatClearButton.xm','DYYYFloatClearButton.h','DYYYCommentPlaybackCoordinator.m','DYYYCommentPlaybackHooks.xm','DYYYFullscreenCoordinator.m','DYYYManager.m','DYYYLoginBypassManager.m','DYYYSettingsHelper.m']:
+  for name in ['DYYYFloatClearButton.xm','DYYYFloatClearButton.h','DYYYCommentPlaybackCoordinator.m','DYYYCommentPlaybackHooks.xm','DYYYManager.m','DYYYLoginBypassManager.m','DYYYSettingsHelper.m']:
    self.assertEqual((S/name).read_bytes(),(B/name).read_bytes(),name)
 
 if __name__=='__main__':unittest.main(verbosity=2)

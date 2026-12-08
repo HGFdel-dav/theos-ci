@@ -5,7 +5,7 @@ sys.dont_write_bytecode=True
 C=pathlib.Path(__file__).resolve().parent;ROOT=C.parents[1]
 OLD='void applyTopBarTransparency(UIView *_Nullable topBar);'
 NEW='__attribute__((visibility("hidden"))) '+OLD
-V4='2.3-1+niubi41.1.4';V5='2.3-1+niubi41.1.8'
+V4='2.3-1+niubi41.1.4';V5='2.3-1+niubi41.1.9'
 class Refused(ValueError):pass
 def require(ok,why):
  if not ok:raise Refused(why)
@@ -14,6 +14,9 @@ def validate(root):
  require(len(rows)==83 and {x.name for x in p.iterdir()}==set(rows),'product paths differ')
  for n,row in rows.items():
   f=p/n;require(f.is_file() and not f.is_symlink(),'unsafe product');b=f.read_bytes();require(f.stat().st_mode&511==row['mode'],'product mode differs')
+  if n=='DYYYFullscreenCoordinator.m':
+   require(m.get('fullscreen_snapshot_candidate_sha256')==hashlib.sha256(b).hexdigest(),'unapproved fullscreen snapshot implementation')
+   continue
   if n in ('DYYYFloatSpeedButton.m','DYYYFloatingButtonCoordinator.m'):
    hot=json.loads((C/'hotpath-baseline.json').read_text())
    require(hot['commit']=='dab2c4cf983008508e394853cb7f261db776ff7e','wrong hot-path baseline')
