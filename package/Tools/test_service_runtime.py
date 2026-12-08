@@ -32,7 +32,7 @@ def section(text, start, end):
 
 def specs():
     return [
-        ('STBootIdentity.h', 'static BOOL STBootUUIDObject(', '// End shared boot identity definitions.'),
+        ('STBootIdentity.h', 'static inline BOOL STBootUUIDObject(', '// End shared boot identity definitions.'),
         ('STProbe.m', 'typedef NS_ENUM(NSInteger, STReadMode) {', 'NSString *STKnobCanonicalName('),
         ('STProbe.m', 'BOOL STKnobRange(', 'BOOL STKnobIntegerValue('),
         ('STPaths.h', 'BOOL STPathsStrictBoolean(id _Nullable value) {', 'static NSData * _Nullable STPathsReadAt('),

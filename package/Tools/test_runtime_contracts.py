@@ -7,7 +7,7 @@ S=Path(__file__).resolve().parents[1]
 FIXTURE=S/'Tools/test_runtime_contracts.m'
 MARKER='#include "RuntimeContract.inc"'
 SPECS=[
- ('STBootIdentity.h','static BOOL STBootUUIDObject(', '// End shared boot identity definitions.'),
+ ('STBootIdentity.h','static inline BOOL STBootUUIDObject(', '// End shared boot identity definitions.'),
  ('STPaths.h','BOOL STPathsStrictBoolean(id _Nullable value) {','static NSData * _Nullable STPathsReadAt('),
  ('STPaths.h','id _Nullable STPathsReadObjectSnapshot(NSString *leaf, NSData * _Nullable * _Nullable snapshot, NSError * _Nullable * _Nullable error) {','static BOOL STPathsWriteAt('),
  ('STPolicy.m','static _Thread_local BOOL gScope,','static NSString *STIdentity('),

@@ -17,7 +17,7 @@ xcrun --sdk iphoneos clang --version
 for source in Sources/*.m; do
     xcrun --sdk iphoneos clang -target arm64e-apple-ios15.5 -isysroot "$sdk" \
         -fobjc-arc -fblocks -fsyntax-only -Wall \
-        -Werror=nullability-completeness -Werror=nullability -Werror=nonnull \
+        -Werror=nullability-completeness -Werror=nullability -Werror=nonnull -Werror=unused-function \
         -DTHEOS_PACKAGE_SCHEME_ROOTHIDE=1 -DAPELIN_BOOTSTRAP_ROOTHIDE=1 \
         -DST_STRIP_NSLOG=1 -include Tools/STBuildGuard.h \
         -ISources -I"$THEOS/include" -I"$THEOS/vendor/include" \
@@ -26,7 +26,7 @@ done
 for source in Sources/Prefs/*.m; do
     xcrun --sdk iphoneos clang -target arm64e-apple-ios15.5 -isysroot "$sdk" \
         -fobjc-arc -fblocks -fsyntax-only -Wall \
-        -Werror=nullability-completeness -Werror=nullability -Werror=nonnull \
+        -Werror=nullability-completeness -Werror=nullability -Werror=nonnull -Werror=unused-function \
         -DTHEOS_PACKAGE_SCHEME_ROOTHIDE=1 -DAPELIN_BOOTSTRAP_ROOTHIDE=1 \
         -DST_STRIP_NSLOG=1 -include Tools/STBuildGuard.h -include Tools/STPrefsSDK.h \
         -ISources -I"$THEOS/include" -I"$THEOS/vendor/include" \

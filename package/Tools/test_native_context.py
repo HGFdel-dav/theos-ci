@@ -642,4 +642,99 @@ class QuiesceMutantContractTests(unittest.TestCase):
             with self.subTest(exit=rc,label=reason),self.assertRaisesRegex(AssertionError,'service-mutant-result'):
                 require_mutant(result(rc,reason),case,label)
 
+class SharedBootHeaderContractTests(unittest.TestCase):
+    """Exact declaration-only repair; source checks are not Apple compilation."""
+    DECLARATIONS=(
+        'BOOL STBootUUIDObject(id value)', 'BOOL STBootWhole(id value)',
+        'BOOL STBootValid(id boot)', 'BOOL STBootModern(id boot)',
+        'BOOL STBootSame(id a,id b)', 'NSString *STBootStamp(id boot)',
+        'NSDictionary *STBootRead(void)',
+        'BOOL STBootLegacyNeedsHold(NSDictionary *journal,NSDictionary *current)',
+        'BOOL STBootLegacyReceiptBound(id status,id journal,NSDictionary *current)',
+    )
+    BOUNDARY=('STBootIdentity.h','static inline BOOL STBootUUIDObject(',
+              '// End shared boot identity definitions.')
+    def require_header(self,text):
+        import hashlib
+        normalized=text
+        for declaration in self.DECLARATIONS:
+            mark='static inline '+declaration+' {'
+            self.assertEqual(text.count(mark),1,'boot-header-internal-inline-required')
+            normalized=normalized.replace(mark,'static '+declaration+' {',1)
+        self.assertEqual(hashlib.sha256(normalized.encode()).hexdigest(),
+            '93a86e115f80001103e5a00e5f96e2b7e401591e60279428188f667835ac097e',
+            'boot-header-body-and-linkage-must-remain')
+
+    def require_target_gate(self,text):
+        import hashlib
+        self.assertEqual(text.count(' -Werror=unused-function'),2,'both-target-loops-must-reject-unused')
+        self.assertEqual(hashlib.sha256(text.replace(' -Werror=unused-function','').encode()).hexdigest(),
+            'b77ebfc92d7ec65718c6e96f428a7c53fb597b24bd7f50321733a121a1d7a301',
+            'target-gate-original-guards-flags-and-loops-must-remain')
+
+    def test_all_nine_definitions_are_internal_inline_with_original_bodies(self):
+        self.require_header((ROOT/'Sources/STBootIdentity.h').read_text())
+
+    def test_old_partial_external_suppressed_or_changed_header_is_rejected(self):
+        text=(ROOT/'Sources/STBootIdentity.h').read_text();self.require_header(text)
+        bad=[text.replace('static inline ','static '),
+             text.replace('static inline ','inline ',1),
+             text.replace('static inline ','static __attribute__((unused)) ',1),
+             '#pragma clang diagnostic ignored "-Wunused-function"\n'+text,
+             text.replace('!STBSSameUUID(uuid,sizeof(uuid),again,n)','NO',1)]
+        for declaration in self.DECLARATIONS:
+            bad.append(text.replace('static inline '+declaration,'static '+declaration,1))
+        for index,value in enumerate(bad):
+            with self.subTest(variant=index),self.assertRaises(AssertionError):self.require_header(value)
+
+    def test_both_exact_extractors_keep_full_header_bytes_scope_and_line(self):
+        text=(ROOT/'Sources/STBootIdentity.h').read_text();self.require_header(text)
+        a=text.index(self.BOUNDARY[1]);b=text.index(self.BOUNDARY[2]);body=text[a:b]
+        for fragments in (runtime.SPECS,service.specs()):
+            self.assertEqual([r for r in fragments if r[0]=='STBootIdentity.h'],[self.BOUNDARY],
+                             'boot-header-exact-inline-anchor-required')
+            rows=[r for r in context.pieces(ROOT,fragments) if r['source']=='STBootIdentity.h']
+            self.assertEqual(len(rows),1);row=rows[0]
+            self.assertEqual(row['body'],body);self.assertFalse(row['assume_nonnull'])
+            self.assertEqual(row['source_line'],text[:a].count('\n')+1)
+
+    def test_runtime_service_and_diagnostic_materialize_real_header_once(self):
+        import test_diagnostics_runtime as diagnostic
+        text=(ROOT/'Sources/STBootIdentity.h').read_text();self.require_header(text)
+        body=text[text.index(self.BOUNDARY[1]):text.index(self.BOUNDARY[2])]
+        entries=((context.materialize,runtime.FIXTURE,runtime.MARKER,runtime.SPECS),
+                 (service.materialize,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs()),
+                 (diagnostic.materialize,service.FIXTURE,'#include "ServiceRuntime.inc"',service.specs()))
+        with tempfile.TemporaryDirectory(prefix='st-boot-inline-') as tmp:
+            for index,(materialize,fixture,marker,fragments) in enumerate(entries):
+                folder=Path(tmp)/str(index);primary=materialize(ROOT,fixture,marker,fragments,folder)
+                files={p.name:p.read_text() for p in folder.iterdir()}
+                owners=[name for name,data in files.items() if body in data]
+                self.assertEqual(len(owners),1);self.assertNotEqual(owners[0],primary.name)
+                self.assertEqual(files[owners[0]].count(body),1)
+                self.assertEqual(files[primary.name].count('#include "'+owners[0]+'"'),1)
+                self.assertIn('#line 11 "Sources/STBootIdentity.h"',files[owners[0]])
+
+    def test_old_extraction_anchor_still_fails_closed(self):
+        old=(self.BOUNDARY[0],'static BOOL STBootUUIDObject(',self.BOUNDARY[2])
+        with self.assertRaisesRegex(AssertionError,'extraction boundary changed'):
+            context.pieces(ROOT,[old])
+
+    def test_both_target_source_loops_require_unused_errors_without_suppression(self):
+        text=(ROOT/'Tools/check_target_sdk.sh').read_text();self.require_target_gate(text)
+        for bad in (text.replace(' -Werror=unused-function',''),
+                    text.replace(' -Werror=unused-function','',1),
+                    text.replace(' -Werror=unused-function',' -Wno-unused-function',1),
+                    text.replace(' -fobjc-arc',' -w -fobjc-arc',1),
+                    text+'\n# -Werror=unused-function\n'):
+            with self.assertRaises(AssertionError):self.require_target_gate(bad)
+
+    def test_target_gate_still_refuses_unapproved_host_without_compilation(self):
+        env=os.environ.copy();env['GITHUB_ACTIONS']='false'
+        result=subprocess.run(['sh',str(ROOT/'Tools/check_target_sdk.sh')],env=env,
+                              capture_output=True,text=True,timeout=15)
+        self.assertEqual(result.returncode,2);self.assertEqual(result.stdout,'')
+        self.assertIn('TARGET_SDK_NOT_RUN:',result.stderr)
+        self.assertNotIn('TARGET_SYNTAX_PASS',result.stderr)
+
 if __name__=='__main__':unittest.main(verbosity=2)

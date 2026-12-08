@@ -8,30 +8,30 @@
 #include "STBootSessionCore.h"
 // Shared by daemon, process protection and Preferences. The time pair remains
 // observation data for legacy decoding; only a validated session UUID is identity.
-static BOOL STBootUUIDObject(id value) {
+static inline BOOL STBootUUIDObject(id value) {
     if(![value isKindOfClass:NSString.class]||[value length]!=36)return NO;
     const char *s=[value UTF8String];return s&&STBSValidUUID(s,[value lengthOfBytesUsingEncoding:NSUTF8StringEncoding]+1);
 }
-static BOOL STBootWhole(id value) {
+static inline BOOL STBootWhole(id value) {
     return [value isKindOfClass:NSNumber.class]&&CFGetTypeID((__bridge CFTypeRef)value)==CFNumberGetTypeID()&&
         strchr("cCsSiIlLqQ",[value objCType][0])&&[value compare:@([value longLongValue])]==NSOrderedSame;
 }
-static BOOL STBootValid(id boot) {
+static inline BOOL STBootValid(id boot) {
     if(![boot isKindOfClass:NSDictionary.class]||([boot count]!=2&&[boot count]!=3))return NO;
     if(!STBootWhole(boot[@"seconds"])||[boot[@"seconds"] longLongValue]<=0||
        !STBootWhole(boot[@"microseconds"])||[boot[@"microseconds"] longLongValue]<0||[boot[@"microseconds"] longLongValue]>=1000000)return NO;
     return [boot count]==2?!boot[@"sessionUUID"]:STBootUUIDObject(boot[@"sessionUUID"]);
 }
-static BOOL STBootModern(id boot) {return STBootValid(boot)&&STBootUUIDObject(boot[@"sessionUUID"]);}
-static BOOL STBootSame(id a,id b) {
+static inline BOOL STBootModern(id boot) {return STBootValid(boot)&&STBootUUIDObject(boot[@"sessionUUID"]);}
+static inline BOOL STBootSame(id a,id b) {
     return STBootModern(a)&&STBootModern(b)&&[a[@"sessionUUID"] isEqual:b[@"sessionUUID"]];
 }
-static NSString *STBootStamp(id boot) {
+static inline NSString *STBootStamp(id boot) {
     if(!STBootValid(boot))return nil;
     return STBootModern(boot)?[@"session:" stringByAppendingString:boot[@"sessionUUID"]]:
         [NSString stringWithFormat:@"%lld:%d",[boot[@"seconds"] longLongValue],[boot[@"microseconds"] intValue]];
 }
-static NSDictionary *STBootRead(void) {
+static inline NSDictionary *STBootRead(void) {
     char uuid[37]={0};size_t n=sizeof(uuid);
     if(sysctlbyname("kern.bootsessionuuid",uuid,&n,NULL,0)||!STBSValidUUID(uuid,n))return nil;
     struct timeval t={0};n=sizeof(t);
@@ -41,13 +41,13 @@ static NSDictionary *STBootRead(void) {
     if(sysctlbyname("kern.bootsessionuuid",again,&n,NULL,0)||!STBSSameUUID(uuid,sizeof(uuid),again,n))return nil;
     return @{@"seconds":@((long long)t.tv_sec),@"microseconds":@((long long)t.tv_usec),@"sessionUUID":[NSString stringWithUTF8String:uuid]};
 }
-static BOOL STBootLegacyNeedsHold(NSDictionary *journal,NSDictionary *current) {
+static inline BOOL STBootLegacyNeedsHold(NSDictionary *journal,NSDictionary *current) {
     if(!journal||STBootModern(journal[@"boot"]))return NO;
     NSString *seen=journal[@"legacyObservedSession"],*now=current[@"sessionUUID"];
     if(!STBootUUIDObject(now)|| (seen&&!STBootUUIDObject(seen)))return YES;
     return STBSLegacyHold(seen.UTF8String,seen?37:0,now.UTF8String,37);
 }
-static BOOL STBootLegacyReceiptBound(id status,id journal,NSDictionary *current) {
+static inline BOOL STBootLegacyReceiptBound(id status,id journal,NSDictionary *current) {
     if(![status isKindOfClass:NSDictionary.class]||![journal isKindOfClass:NSDictionary.class]||
        !STBootValid(journal[@"boot"])||STBootModern(journal[@"boot"])||!STBootModern(current)||
        ![journal[@"legacyObservedSession"] isEqual:current[@"sessionUUID"]])return NO;
