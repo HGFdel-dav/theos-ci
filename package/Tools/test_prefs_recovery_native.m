@@ -47,7 +47,7 @@ static void mixed(void) {
     [r removeObjectForKey:@"legacyUnbound"];
     Has(r,@"仍有参数 2 项、主App 1 项、键盘 2 项、容量 1 项记录。","mixed-capacity-true-cfboolean");
     for(id bad in @[@0,@1]) { r=R(j);r[@"remainingKnobs"]=@2;r[@"remainingMainProtection"]=@1;r[@"remainingKeyboardProtection"]=@2;r[@"remainingCapacity"]=bad;Has(r,@"容量恢复记录未知","mixed-capacity-number-rejected"); }
-    r=R(j);r[@"legacyUnbound"]=@1;Has(r,@"仍有参数 2 项","legacy-marker-strict-bool");
+    r=R(j);r[@"remainingKnobs"]=@2;r[@"remainingMainProtection"]=@1;r[@"remainingKeyboardProtection"]=@2;r[@"remainingCapacity"]=@YES;r[@"legacyUnbound"]=@1;Has(r,@"仍有参数 2 项","legacy-marker-strict-bool");
 }
 static void integers(void) {
     for(NSString *key in @[@"remainingKnobs",@"remainingMainProtection",@"remainingKeyboardProtection"]) {

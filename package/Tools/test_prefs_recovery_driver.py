@@ -6,6 +6,27 @@ from unittest.mock import patch
 import io,json,os,subprocess,tempfile,unittest
 import test_prefs_recovery as m
 class RecoveryDriver(unittest.TestCase):
+    def test_legacy_number_fixture_has_independent_matching_inputs(self):
+        # Source preparation contract, not an Objective-C/CFBoolean execution.
+        # Fixed expectations deliberately do not derive counts from the fixture.
+        fixture=m.FIXTURE.read_text()
+        start='static void mixed(void) {';end='static void integers(void) {'
+        self.assertEqual(fixture.count(start),1);self.assertEqual(fixture.count(end),1)
+        self.assertEqual(fixture.count('"legacy-marker-strict-bool"'),1)
+        mixed=fixture.split(start,1)[1].split(end,1)[0]
+        compact=lambda text:''.join(text.split())
+        journal='''NSDictionary *j=@{@"knobs":@{@"one":@{},@"two":@{}},@"protectionRecords":@[
+            @{@"origin":@"stband-v1"},@{@"origin":@"stkeyboard-v1"},@{@"origin":@"stkeyboard-v1"}],
+            @"capacity":@{@"state":@"pending"}};'''
+        self.assertEqual(compact(mixed.split('NSMutableDictionary *r=R(j);',1)[0]),
+                         compact(journal),'legacy-number-independent-journal-shape')
+        self.assertEqual(mixed.count('r=R(j);'),3,'legacy-number-rebuild-sites')
+        expected='''r[@"remainingKnobs"]=@2;r[@"remainingMainProtection"]=@1;
+            r[@"remainingKeyboardProtection"]=@2;r[@"remainingCapacity"]=@YES;
+            r[@"legacyUnbound"]=@1;Has(r,@"仍有参数 2 项","legacy-marker-strict-bool");
+        }'''
+        self.assertEqual(compact(mixed.rsplit('r=R(j);',1)[1]),compact(expected),
+                         'legacy-number-normal-fixture-inputs')
     def test_real_fragments_and_no_fake_decoder(self):
         report=m.source_check();self.assertEqual(report['Apple'],0);self.assertEqual(report['groups'],8)
         main,files=m.render();body,line=m.recovery();self.assertEqual(files[main].count(body),1)

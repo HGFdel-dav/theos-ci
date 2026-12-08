@@ -11,9 +11,9 @@
 	<key>CFBundleExecutable</key>
 	<string>SwapTunePrefs</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.6.29</string>
+	<string>0.6.30</string>
 	<key>CFBundleVersion</key>
-	<string>0.6.29</string>
+	<string>0.6.30</string>
 	<key>MinimumOSVersion</key>
 	<string>15.5</string>
 	<key>CFBundleName</key>
