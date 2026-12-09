@@ -502,7 +502,7 @@
   },
   "version": "2.3-1+niubi41.1.4",
   "candidate_version": "2.3-1+niubi41.1.11",
-  "fullscreen_snapshot_candidate_sha256": "1f12fc6ddd2817a7c70e636244983620ce2a5f6cd66c5564ad23b902b2f176b9",
-  "live_probe_xm_candidate_sha256": "5e353f88544bcca536abfd9e5b3f35944112ad4cedafc7d5cdd6377b095e1941",
-  "live_probe_header_candidate_sha256": "8e2b271d4f45ff9b6c0cde0d7265b37886c79ce671d3f4228593170f746dc307"
+  "fullscreen_snapshot_candidate_sha256": "1c54b10e2ec97c75fe72ad4d325f54abb3d18a037eceabe369b6f6a6565e8640",
+  "live_probe_xm_candidate_sha256": "f4690d5fbc546c37a23c8d6d277bf34553da62b6ca6ac7828ba21a6b6038dd08",
+  "live_probe_header_candidate_sha256": "c7cdc9dacfae9f1c84ac86e20b047926c5af60c1ed42ae4e091b4348295523bc"
 }

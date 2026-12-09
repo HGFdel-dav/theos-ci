@@ -11248,7 +11248,8 @@ static Class tabBarButtonClass = nil;
         }
     }
 
-    if (DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) {
+    if ((DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) &&
+        ![DYYYFullscreenCoordinator isInLivePlayerHierarchy:self]) {
         UIViewController *vc = nil;
         for (UIView *subview in self.subviews) {
             if (subview.hidden || !subview.backgroundColor || !CGColorEqualToColor(subview.backgroundColor.CGColor, UIColor.blackColor.CGColor)) continue;
@@ -11280,6 +11281,9 @@ static Class tabBarButtonClass = nil;
 }
 
 - (void)setFrame:(CGRect)frame {
+    // DYYYPlayerGeomProbe-BEGIN
+    [DYYYFullscreenCoordinator capturePlayerFrameProposal:self proposed:frame];
+    // DYYYPlayerGeomProbe-END
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{
           [self setFrame:frame];

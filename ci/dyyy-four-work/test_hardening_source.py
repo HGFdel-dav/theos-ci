@@ -5,15 +5,20 @@ sys.dont_write_bytecode=True
 C=pathlib.Path(__file__).resolve().parent;ROOT=C.parents[1]
 OLD='void applyTopBarTransparency(UIView *_Nullable topBar);'
 NEW='__attribute__((visibility("hidden"))) '+OLD
-V4='2.3-1+niubi41.1.4';V5='2.3-1+niubi41.1.11'
+V4='2.3-1+niubi41.1.4';V5='2.3-1+niubi41.1.12'
 MARK_A=b'// DYYYPlayerGeomProbe-BEGIN';MARK_Z=b'// DYYYPlayerGeomProbe-END'
+OLD_COND=b'    if (DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) {'
+NEW_COND=b'    if ((DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) &&\n        ![DYYYFullscreenCoordinator isInLivePlayerHierarchy:self]) {'
 def strip_marked(data):
- if MARK_A not in data:return data
- i=data.index(MARK_A);j=data.index(MARK_Z,i)+len(MARK_Z)
- if data[j:j+1]==b'\n':j+=1
- return data[:i]+data[j:]
+ while MARK_A in data:
+  i=data.index(MARK_A);ls=data.rfind(b'\n',0,i)+1
+  if not data[ls:i].strip():i=ls
+  j=data.index(MARK_Z,i)+len(MARK_Z)
+  if data[j:j+1]==b'\n':j+=1
+  data=data[:i]+data[j:]
+ return data
 def require_marked(data,why):
- require(data.count(MARK_A)==1 and data.count(MARK_Z)==1,why)
+ require(data.count(MARK_A)>=1 and data.count(MARK_A)==data.count(MARK_Z),why)
 class Refused(ValueError):pass
 def require(ok,why):
  if not ok:raise Refused(why)
@@ -25,6 +30,7 @@ def validate(root):
   if n=='DYYY.xm':
    require(m.get('live_probe_xm_candidate_sha256')==hashlib.sha256(b).hexdigest(),'unapproved live layout diagnostic hook')
    require_marked(b,'player geometry probe block missing or duplicated');b=strip_marked(b)
+   require(b.count(NEW_COND)==1,'live scan skip condition missing');b=b.replace(NEW_COND,OLD_COND,1)
    lines=b.decode().splitlines(keepends=True);marker='[DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:'
    filtered=[line for line in lines if marker not in line]
    require(sum(marker in line for line in lines)==2,'live probe call count differs')

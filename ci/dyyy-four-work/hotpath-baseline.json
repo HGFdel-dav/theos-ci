@@ -14,8 +14,8 @@
     "DYYYConstants.h": [
       {
         "label": "41.1.11 version only",
-        "old": "2.3-1+niubi41.1.10",
-        "new": "2.3-1+niubi41.1.11"
+        "old": "2.3-1+niubi41.1.11",
+        "new": "2.3-1+niubi41.1.12"
       }
     ],
     "DYYYFloatSpeedButton.m": [
@@ -55,8 +55,8 @@
     "control": [
       {
         "label": "41.1.11 version only",
-        "old": "2.3-1+niubi41.1.10",
-        "new": "2.3-1+niubi41.1.11"
+        "old": "2.3-1+niubi41.1.11",
+        "new": "2.3-1+niubi41.1.12"
       }
     ]
   },
@@ -163,7 +163,7 @@
     },
     "DYYYConstants.h": {
       "mode": 420,
-      "sha256": "e0b15c2209d810cd9cdb89987aa9c96adad44fd55eb1c3159d14e29cfad707fc"
+      "sha256": "b6c1ce8db8efde39f4d4162080fe475b69e430b19b1a490841313527ab4c1445"
     },
     "DYYYCustomInputView.h": {
       "mode": 420,
@@ -391,7 +391,7 @@
     },
     "control": {
       "mode": 420,
-      "sha256": "a52e8c610cb29dc9644e733412644b2e142494d80c63698726e6d057d429a718"
+      "sha256": "a09e6955ff150814fb675e552b50aaaffb9903d015e6e4463d3dd813faa6860a"
     }
   },
   "parser": "static NSArray<NSString *> *DYYYParsedSpeedOptionsFromString(NSString *speedConfig) {\n    NSMutableArray<NSString *> *validSpeeds = [NSMutableArray array];\n    NSCharacterSet *whitespace = [NSCharacterSet whitespaceAndNewlineCharacterSet];\n\n    for (NSString *component in [speedConfig componentsSeparatedByString:@\",\"]) {\n        NSString *trimmedValue = [component stringByTrimmingCharactersInSet:whitespace];\n        if (trimmedValue.length == 0) {\n            continue;\n        }\n\n        NSScanner *scanner = [NSScanner scannerWithString:trimmedValue];\n        double speed = 0.0;\n        if ([scanner scanDouble:&speed] && scanner.isAtEnd && isfinite(speed) && speed > 0.0) {\n            [validSpeeds addObject:DYYYFormatSpeedOption(speed)];\n        }\n    }\n    return validSpeeds;\n}",

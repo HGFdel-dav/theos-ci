@@ -2,12 +2,21 @@
 """Actual comment/live/observer source contract checks; NOT runtime evidence."""
 import pathlib,unittest,sys,os,re,hashlib
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent));from test_speed_local import function
+OLD_COND='    if (DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) {'
+NEW_COND='    if ((DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) &&\n        ![DYYYFullscreenCoordinator isInLivePlayerHierarchy:self]) {'
 def strip_marked(text):
     a='// DYYYPlayerGeomProbe-BEGIN';z='// DYYYPlayerGeomProbe-END'
-    if a not in text:return text
-    i=text.index(a);j=text.index(z,i)+len(z)
-    if text[j:j+1]=='\n':j+=1
-    return text[:i]+text[j:]
+    while a in text:
+        i=text.index(a);ls=text.rfind('\n',0,i)+1
+        if not text[ls:i].strip():i=ls
+        j=text.index(z,i)+len(z)
+        if text[j:j+1]=='\n':j+=1
+        text=text[:i]+text[j:]
+    return text
+def strip_probe_additions(text):
+    text=strip_marked(text)
+    assert text.count(NEW_COND)==1
+    return text.replace(NEW_COND,OLD_COND,1)
 R=pathlib.Path(__file__).resolve().parents[1];S=pathlib.Path(os.environ.get('DYYY_FOUR_SOURCE',R/'candidate/debs/DYYY'));B=pathlib.Path(os.environ.get('DYYY_FOUR_BASE',R/'before/debs/DYYY'))
 class FourSource(unittest.TestCase):
  @classmethod
@@ -76,7 +85,7 @@ class FourSource(unittest.TestCase):
   calls=['    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"before"];\n','    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"after"];\n']
   clean=self.x
   for call in calls:self.assertEqual(clean.count(call),1);clean=clean.replace(call,'',1)
-  clean=strip_marked(clean)
+  clean=strip_probe_additions(clean)
   self.assertEqual(hashlib.sha256(clean.encode()).hexdigest(),'a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5')
   self.assertEqual(self.x.count('%hook IESLiveAudienceViewController'),1)
  def test_lifecycle_hooks_reused_not_observers_added(self):
@@ -136,7 +145,7 @@ class FourSource(unittest.TestCase):
   calls=['    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"before"];\n','    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"after"];\n']
   clean=self.x
   for call in calls:self.assertEqual(clean.count(call),1);clean=clean.replace(call,'',1)
-  clean=strip_marked(clean)
+  clean=strip_probe_additions(clean)
   self.assertEqual(hashlib.sha256(clean.encode()).hexdigest(),'a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5','global UIView background/layout hook changed')
  def test_fullscreen_bad_restore_gate_is_rejected_by_contract(self):
   c=(S/'DYYYFullscreenCoordinator.m').read_text();exit_block=function(c,'+ (void)layoutPlayerContainer:').split('if (!enabled)',1)[1].split('UIView *parent = host.superview;',1)[0]
@@ -179,7 +188,7 @@ class FourSource(unittest.TestCase):
   calls=['    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"before"];\n','    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"after"];\n']
   clean=x
   for call in calls:self.assertEqual(clean.count(call),1);clean=clean.replace(call,'',1)
-  clean=strip_marked(clean)
+  clean=strip_probe_additions(clean)
   self.assertEqual(hashlib.sha256(clean.encode()).hexdigest(),'a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5','global UIView layout hook source changed')
   self.assertIn('if (![self keepsMediaHostFullscreen:view state:state]) return bounds;',function(c,'+ (CGRect)boundsForMediaHost:'))
   self.assertIn('if (![self keepsMediaHostFullscreen:view state:state]) return center;',function(c,'+ (CGPoint)centerForMediaHost:'))
@@ -199,9 +208,16 @@ class FourSource(unittest.TestCase):
   for forbidden in ['.frame =','.bounds =','.center =','addSubview:','removeFromSuperview','setFrame:','setBounds:','setCenter:','setOrientation:','isMuted','accessibilityLabel','roomModel','userName','commentText','UILabel.text','pasteboard']:
    self.assertNotIn(forbidden,block)
   self.assertIn('captureLivePlayerGeometryEvent:(NSString *)event view:(UIView *)view;',h)
-  xb=self.x[self.x.index('// DYYYPlayerGeomProbe-BEGIN'):self.x.index('// DYYYPlayerGeomProbe-END')]
+  t=self.x;regions=[]
+  while '// DYYYPlayerGeomProbe-BEGIN' in t:
+   i=t.index('// DYYYPlayerGeomProbe-BEGIN');j=t.index('// DYYYPlayerGeomProbe-END',i)+len('// DYYYPlayerGeomProbe-END')
+   regions.append(t[i:j]);t=t[j:]
+  xb=next(r for r in regions if '%hook TTPlayerView2' in r)
   self.assertEqual(xb.count('%hook '),2);self.assertIn('%hook TTPlayerView2',xb);self.assertIn('%hook HTSLive4LayerContainerView',xb)
   self.assertEqual(xb.count('%orig;'),5)
+  self.assertIn('capturePlayerFrameProposal:self proposed:frame',self.x)
+  self.assertIn('isInLivePlayerHierarchy:self',self.x)
+  self.assertIn(NEW_COND,self.x)
   for forbidden in ['.frame =','.bounds =','.center =','addSubview:','removeFromSuperview']:
    self.assertNotIn(forbidden,xb)
 if __name__=='__main__':unittest.main(verbosity=2)

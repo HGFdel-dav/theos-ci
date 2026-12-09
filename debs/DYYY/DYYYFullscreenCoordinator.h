@@ -6,6 +6,8 @@
 // DYYYPlayerGeomProbe-BEGIN
 + (void)captureLivePlayerGeometryEvent:(NSString *)event view:(UIView *)view;
 + (void)captureLiveContainerGeometry:(UIView *)container media:(UIView *)media phase:(NSString *)phase orientation:(NSInteger)orientation;
++ (BOOL)isInLivePlayerHierarchy:(UIView *)view;
++ (void)capturePlayerFrameProposal:(UIView *)view proposed:(CGRect)frame;
 // DYYYPlayerGeomProbe-END
 + (NSString *)buildIdentifier;
 + (BOOL)usesRecommendedLayoutForController:(UIViewController *)controller;

@@ -1132,5 +1132,37 @@ static void DYYYPlayerGeomEmit(NSString *line) {
     } @catch (__unused NSException *exception) {
     }
 }
+static NSUInteger gDYYYPlayerGeomProbeProposals;
++ (BOOL)isInLivePlayerHierarchy:(UIView *)view {
+    return view ? DYYYPlayerGeomInLiveHierarchy(view) : NO;
+}
++ (void)capturePlayerFrameProposal:(UIView *)view proposed:(CGRect)frame {
+    @try {
+        if (gDYYYPlayerGeomProbeProposals >= 32) return;
+        if (!view || !view.window) return;
+        static Class playerClass;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{ playerClass = NSClassFromString(@"TTPlayerView2"); });
+        if (!playerClass || [view class] != playerClass) return;
+        if (![NSThread isMainThread]) return;
+        if (!DYYYGetBool(@"DYYYEnableFullScreen")) return;
+        if (!DYYYPlayerGeomInLiveHierarchy(view)) return;
+        static CGRect lastFrame;
+        static NSTimeInterval lastTime;
+        NSTimeInterval now = CACurrentMediaTime();
+        if (CGRectEqualToRect(frame, lastFrame) && now - lastTime < 0.10) return;
+        lastFrame = frame;
+        lastTime = now;
+        gDYYYPlayerGeomProbeProposals++;
+        UIInterfaceOrientation orientation = UIInterfaceOrientationUnknown;
+        if (@available(iOS 13.0, *)) orientation = view.window.windowScene.interfaceOrientation;
+        NSString *line = [NSString stringWithFormat:@"v=%@ ev=setFrame cls=%@ f=%@ win=%.0fx%.0f ori=%ld",
+            DYYY_VERSION, DYYYPlayerGeomClassName(view), DYYYPlayerGeomRect(frame),
+            view.window.bounds.size.width, view.window.bounds.size.height, (long)orientation];
+        if (line.length > 240) line = [line substringToIndex:240];
+        DYYYPlayerGeomEmit(line);
+    } @catch (__unused NSException *exception) {
+    }
+}
 // DYYYPlayerGeomProbe-END
 @end
