@@ -1,9 +1,0 @@
-Package: dev.pear.swaptune
-Name: SwapTune (Smoothness Candidate)
-Version: 0.6.33
-Architecture: iphoneos-arm64e
-Description: Local iOS15.5 RootHide repair candidate. Freezer tuning requires a separate explicit selection. Installation registers and starts the watcher; saved master settings may apply capacity/protection. No automatic budget reset. Device behavior remains unvalidated.
-Author: Wei
-Maintainer: Wei
-Section: Utilities
-Depends: firmware (>= 15.5), firmware (<< 15.6), preferenceloader, dopamine-basebin-link | libjailbreak

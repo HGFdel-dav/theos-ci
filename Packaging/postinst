@@ -1,0 +1,10 @@
+#!/bin/sh
+# Load the apply daemon. The installer runs this with the bootstrap's shell.
+PLIST="/Library/LaunchDaemons/dev.pear.swaptune.apply.plist"
+LABEL="system/dev.pear.swaptune.apply"
+
+if [ -f "$PLIST" ]; then
+    launchctl bootout "$LABEL" 2>/dev/null || true
+    launchctl bootstrap system "$PLIST" 2>/dev/null || launchctl load -w "$PLIST" 2>/dev/null || true
+fi
+exit 0

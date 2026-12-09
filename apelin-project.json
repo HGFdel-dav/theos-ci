@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "projectID": "7f35cfdd-0dd1-4cb3-870f-49a04bb7aafc",
+  "kind": "cli",
+  "template": {
+    "extensionID": "wiki.qaq.apelin.dev.cli",
+    "templateID": "objc",
+    "version": "0.1.2",
+    "digest": "sha256:6f3ee8abb74d536f41721a33ed94fe83a973acb92a3d2b287ae203f023c20b24"
+  },
+  "environment": {
+    "toolchain": {
+      "id": "55b316289720f1361853ae38",
+      "digest": "sha256:3eb430df3d38d0f5e30eee32bb745465b1b33f82cb6f82f9d43c8f02f43e7854"
+    },
+    "sdk": {
+      "id": "iphoneos18.5-aa05f66b",
+      "digest": "sha256:aa05f66b4ada374e533a8bb82ed3f21d4348d3d1677a52cd024f8fb891231433"
+    }
+  },
+  "language": "objc",
+  "deploymentTarget": "15.5",
+  "architectures": {
+    "rootless": [
+      "arm64",
+      "arm64e"
+    ],
+    "roothide": [
+      "arm64e"
+    ]
+  },
+  "configurations": {
+    "Debug": {
+      "optimization": "0",
+      "debugInfo": true,
+      "defines": {
+        "DEBUG": "1"
+      }
+    },
+    "Release": {
+      "optimization": "2",
+      "debugInfo": true
+    }
+  },
+  "products": [
+    {
+      "id": "tool",
+      "type": "executable",
+      "name": "swaptune",
+      "sources": [
+        "Sources/*.m"
+      ],
+      "headerSearchPaths": [
+        "Sources"
+      ],
+      "entitlements": "Packaging/Tool.entitlements",
+      "objcARC": true,
+      "frameworks": [
+        "Foundation"
+      ]
+    },
+    {
+      "id": "prefs",
+      "type": "bundle",
+      "name": "SwapTunePrefs",
+      "sources": [
+        "Sources/Prefs/*.m"
+      ],
+      "resources": [
+        "Resources/Root.plist",
+        "Resources/icon.png",
+        "Resources/icon@2x.png",
+        "Resources/icon@3x.png"
+      ],
+      "infoPlist": "Resources/Info.plist",
+      "objcARC": true,
+      "frameworks": [
+        "Foundation",
+        "UIKit",
+        "Preferences"
+      ],
+      "extensionSupport": [
+        {
+          "extension": "wiki.qaq.apelin.dev.preferences",
+          "component": "preferences"
+        }
+      ]
+    }
+  ],
+  "build": {
+    "steps": [
+      {
+        "type": "compile",
+        "product": "tool"
+      },
+      {
+        "type": "link",
+        "product": "tool"
+      },
+      {
+        "type": "lipo",
+        "product": "tool"
+      },
+      {
+        "type": "dsym",
+        "product": "tool"
+      },
+      {
+        "type": "strip",
+        "product": "tool",
+        "style": "non-global"
+      },
+      {
+        "type": "sign",
+        "product": "tool",
+        "identity": "adhoc"
+      },
+      {
+        "type": "compile",
+        "product": "prefs"
+      },
+      {
+        "type": "link",
+        "product": "prefs"
+      },
+      {
+        "type": "bundle-resources",
+        "product": "prefs"
+      },
+      {
+        "type": "lipo",
+        "product": "prefs"
+      },
+      {
+        "type": "dsym",
+        "product": "prefs"
+      },
+      {
+        "type": "strip",
+        "product": "prefs",
+        "style": "non-global"
+      },
+      {
+        "type": "sign",
+        "product": "prefs",
+        "identity": "adhoc"
+      }
+    ]
+  },
+  "package": {
+    "id": "dev.pear.swaptune",
+    "name": "SwapTune",
+    "version": "0.6.34",
+    "description": "读写 iOS 的 memorystatus 与 swap 内核参数：能写的走 sysctl，写不动的直接改内核变量；越狱重启后由守护进程自动重新套用，并可给指定 App 提高内存优先级。",
+    "author": "Wei",
+    "section": "Utilities",
+    "layout": [
+      {
+        "path": "/usr/bin/swaptune",
+        "product": "tool",
+        "mode": "0755"
+      },
+      {
+        "path": "/Library/LaunchDaemons/dev.pear.swaptune.apply.plist",
+        "file": "Packaging/dev.pear.swaptune.apply.plist",
+        "mode": "0644",
+        "substitutePrefix": true
+      },
+      {
+        "path": "/Library/PreferenceBundles/SwapTunePrefs.bundle",
+        "product": "prefs"
+      },
+      {
+        "path": "/Library/PreferenceLoader/Preferences/SwapTunePrefs.plist",
+        "file": "Packaging/prefs-entry.plist",
+        "mode": "0644"
+      }
+    ],
+    "depends": [
+      "firmware (>= 15.5)",
+      "firmware (<< 15.6)",
+      "preferenceloader"
+    ],
+    "maintainerScripts": {
+      "postinst": "Packaging/postinst",
+      "prerm": "Packaging/prerm"
+    }
+  },
+  "displayName": "Swap 调优工具",
+  "autoName": false,
+  "active": false,
+  "buildSystem": "Theos"
+}

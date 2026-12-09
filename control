@@ -1,0 +1,9 @@
+Package: dev.pear.swaptune
+Name: SwapTune
+Version: 0.6.34
+Architecture: iphoneos-arm64e
+Description: iOS memorystatus / swap tuning (runtime-located kernel variables) for RootHide iOS 15.5. Original 0.6.6 feature set; panel, daemon, protection list and swap capacity retained.
+Author: Wei
+Maintainer: Wei
+Section: Utilities
+Depends: firmware (>= 15.5), firmware (<< 15.6), preferenceloader

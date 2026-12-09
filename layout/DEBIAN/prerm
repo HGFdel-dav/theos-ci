@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stop the apply daemon before the package's files go. The system domain is the
+# one launchd loads it in; the user domain is where a shell's own bootout lands
+# on this iOS, so both are tried and neither failing matters.
+LABEL="dev.pear.swaptune.apply"
+
+launchctl bootout "system/$LABEL" 2>/dev/null || true
+launchctl bootout "user/501/$LABEL" 2>/dev/null || true
+exit 0

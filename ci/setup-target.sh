@@ -77,5 +77,4 @@ printf 'SDK_MIRROR_COMMIT=%s SDK_TREE=%s\n' \
   "$(git -C "$sdk_repo" rev-parse HEAD)" \
   "$(git -C "$sdk_repo" rev-parse HEAD:iPhoneOS15.5.sdk)"
 shasum -a 256 "$THEOS/sdks/iPhoneOS15.5.sdk/SDKSettings.json"
-python3 package/Tools/st_package.py environment --theos "$THEOS"
 printf '%s\n' 'TARGET_TOOLS_READY; BUILD_REQUIRES_NEXT_EXPLICIT_WORKFLOW_STEP'
