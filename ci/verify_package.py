@@ -56,7 +56,7 @@ def parse_c(data):
 
 def main():
  deb=Path(sys.argv[1]).resolve(); tree=Path(sys.argv[2]).resolve(); assert deb.is_file()
- EXPECTED_VERSION=sys.argv[3] if len(sys.argv)>3 else "0.6.36"
+ EXPECTED_VERSION=sys.argv[3] if len(sys.argv)>3 else "0.6.37"
  control_required={'platform-application','com.apple.private.security.no-sandbox','com.apple.private.memorystatus','com.apple.private.jetsam.modify-priority','task_for_pid-allow'}
  expected_files={
   './Library/LaunchDaemons/dev.pear.swaptune.apply.plist',

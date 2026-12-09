@@ -35,6 +35,7 @@ Tools/mkicon.sh
 apelin-project.json
 ci/build.sh
 ci/setup-target.sh
+ci/test_verify_dsym.py
 ci/verify_dsym.py
 ci/verify_package.py
 ci/verify_source.py

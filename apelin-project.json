@@ -150,7 +150,7 @@
   "package": {
     "id": "dev.pear.swaptune",
     "name": "SwapTune",
-    "version": "0.6.36",
+    "version": "0.6.37",
     "description": "读写 iOS 的 memorystatus 与 swap 内核参数：能写的走 sysctl，写不动的直接改内核变量；越狱重启后由守护进程自动重新套用，并可给指定 App 提高内存优先级。",
     "author": "Wei",
     "section": "Utilities",

@@ -1,8 +1,8 @@
-name: SwapTune 0.6.36 original-rebase arm64e
+name: SwapTune 0.6.37 original-rebase arm64e
 on:
   push:
     branches:
-      - test/swaptune-0635-verifier-cd-fix-20261209
+      - test/swaptune-0637-dsym-map-20261209
 permissions:
   contents: read
 concurrency:
@@ -29,15 +29,16 @@ jobs:
           set -euo pipefail
           shasum -a 256 -c SOURCE-INPUTS.sha256
           git ls-files | diff - PUBLIC-FILES.txt
-          test "$(git ls-files | wc -l | tr -d ' ')" = 45
+          test "$(git ls-files | wc -l | tr -d ' ')" = 46
           test "$(git ls-files '.github/workflows/*' | wc -l | tr -d ' ')" = 1
           ! git ls-files | grep -E '(^|/)(\.git|\.theos|packages|ci-out|__pycache__)(/|$)|\.(deb|ipa|pyc|p12|mobileprovision)$'
-          python3 -m py_compile ci/verify_package.py ci/verify_source.py ci/verify_dsym.py
+          python3 -m py_compile ci/verify_package.py ci/verify_source.py ci/verify_dsym.py ci/test_verify_dsym.py
+          python3 ci/test_verify_dsym.py
           sh -n ci/setup-target.sh ci/build.sh
           sw_vers
           uname -sm
           xcodebuild -version
-          printf '%s\n' '0.6.36 original 0.6.6 feature set, 15.5 runtime-location port; no phone access.'
+          printf '%s\n' '0.6.37 original 0.6.6 feature set, 15.5 runtime-location port; no phone access.'
       - name: Prepare pinned Theos and original SDK15.5
         run: bash ci/setup-target.sh
       - name: Build once and verify the actual package and source
@@ -46,7 +47,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: SwapTune-0.6.36-build-evidence
+          name: SwapTune-0.6.37-build-evidence
           path: |
             ci-out/*.log
             ci-out/*.json
@@ -64,10 +65,10 @@ jobs:
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: SwapTune-0.6.36-arm64e-test
+          name: SwapTune-0.6.37-arm64e-test
           path: |
-            ci-out/dev.pear.swaptune_0.6.36_iphoneos-arm64e.deb
-            ci-out/SwapTune-0.6.36-Source.zip
+            ci-out/dev.pear.swaptune_0.6.37_iphoneos-arm64e.deb
+            ci-out/SwapTune-0.6.37-Source.zip
             ci-out/SHA256SUMS
             ci-out/VERIFY.json
             ci-out/SOURCE-ARCHIVE.json
