@@ -1,4 +1,4 @@
-# SwapTune 0.6.34 — only an approved GitHub macOS runner builds Apple code.
+# SwapTune 0.6.35 — only an approved GitHub macOS runner builds Apple code.
 ifneq ($(GITHUB_ACTIONS),true)
 $(error Local iOS builds are prohibited; use the local syntax checks)
 endif
@@ -18,14 +18,14 @@ override TARGET := iphone:clang:15.5:15.5
 override SDKVERSION := 15.5
 override DEBUG := 0
 override FINALPACKAGE := 1
-PACKAGE_VERSION = 0.6.34
+PACKAGE_VERSION = 0.6.35
 
 include $(THEOS)/makefiles/common.mk
 
 ST_BUILD_ID := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo source-only)
 ST_COMMON_CFLAGS = -fobjc-arc -fblocks -fvisibility=hidden -Os -ISources \
 	-Wall -Wextra -Werror -Wno-unused-parameter \
-	-DAPELIN_BOOTSTRAP_ROOTHIDE=1 -DAPELIN_PACKAGE_ID='"dev.pear.swaptune"' -DAPELIN_VERSION='"0.6.34"' \
+	-DAPELIN_BOOTSTRAP_ROOTHIDE=1 -DAPELIN_PACKAGE_ID='"dev.pear.swaptune"' -DAPELIN_VERSION='"0.6.35"' \
 	-DAPELIN_BUILD_ID='"$(ST_BUILD_ID)"' \
 	-DST_STRIP_NSLOG=1 -include $(THEOS_PROJECT_DIR)/Tools/STBuildGuard.h
 ST_COMMON_LDFLAGS = -Wl,-x -Wl,-dead_strip

@@ -1,4 +1,4 @@
-name: SwapTune 0.6.34 original-rebase arm64e
+name: SwapTune 0.6.35 original-rebase arm64e
 on:
   push:
     branches:
@@ -37,7 +37,7 @@ jobs:
           sw_vers
           uname -sm
           xcodebuild -version
-          printf '%s\n' '0.6.34 original 0.6.6 feature set, 15.5 runtime-location port; no phone access.'
+          printf '%s\n' '0.6.35 original 0.6.6 feature set, 15.5 runtime-location port; no phone access.'
       - name: Prepare pinned Theos and original SDK15.5
         run: bash ci/setup-target.sh
       - name: Build once and verify the actual package and source
@@ -46,7 +46,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: SwapTune-0.6.34-build-evidence
+          name: SwapTune-0.6.35-build-evidence
           path: |
             ci-out/*.log
             ci-out/*.json
@@ -64,10 +64,10 @@ jobs:
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: SwapTune-0.6.34-arm64e-test
+          name: SwapTune-0.6.35-arm64e-test
           path: |
-            ci-out/dev.pear.swaptune_0.6.34_iphoneos-arm64e.deb
-            ci-out/SwapTune-0.6.34-Source.zip
+            ci-out/dev.pear.swaptune_0.6.35_iphoneos-arm64e.deb
+            ci-out/SwapTune-0.6.35-Source.zip
             ci-out/SHA256SUMS
             ci-out/VERIFY.json
             ci-out/SOURCE-ARCHIVE.json
