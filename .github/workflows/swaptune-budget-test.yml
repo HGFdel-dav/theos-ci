@@ -2,7 +2,7 @@ name: SwapTune 0.6.35 original-rebase arm64e
 on:
   push:
     branches:
-      - test/swaptune-0634-original-rebase-20261209
+      - test/swaptune-0635-verifier-cd-fix-20261209
 permissions:
   contents: read
 concurrency:
