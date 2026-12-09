@@ -11359,24 +11359,26 @@ static Class tabBarButtonClass = nil;
 %end
 // DYYYPlayerGeomProbe-BEGIN
 // 只读探针：仅记录播放器与直播容器的几何/时序，不设置尺寸，不改变生命周期。
-@interface HTSLive4LayerContainerView (DYYYPlayerGeomProbe)
+@interface TTPlayerView2 : UIView
+@end
+@interface HTSLive4LayerContainerView : UIView
 - (UIView *)mediaContainer;
 @end
 
 %hook TTPlayerView2
 - (void)didMoveToSuperview {
     %orig;
-    [DYYYFullscreenCoordinator captureLivePlayerGeometryEvent:@"tt2-move-super" view:self];
+    [DYYYFullscreenCoordinator captureLivePlayerGeometryEvent:@"tt2-move-super" view:(UIView *)self];
 }
 
 - (void)didMoveToWindow {
     %orig;
-    [DYYYFullscreenCoordinator captureLivePlayerGeometryEvent:@"tt2-move-window" view:self];
+    [DYYYFullscreenCoordinator captureLivePlayerGeometryEvent:@"tt2-move-window" view:(UIView *)self];
 }
 
 - (void)layoutSubviews {
     %orig;
-    [DYYYFullscreenCoordinator captureLivePlayerGeometryEvent:@"tt2-layout" view:self];
+    [DYYYFullscreenCoordinator captureLivePlayerGeometryEvent:@"tt2-layout" view:(UIView *)self];
 }
 %end
 

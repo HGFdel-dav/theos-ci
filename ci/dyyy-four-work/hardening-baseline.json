@@ -503,6 +503,6 @@
   "version": "2.3-1+niubi41.1.4",
   "candidate_version": "2.3-1+niubi41.1.11",
   "fullscreen_snapshot_candidate_sha256": "1f12fc6ddd2817a7c70e636244983620ce2a5f6cd66c5564ad23b902b2f176b9",
-  "live_probe_xm_candidate_sha256": "4de40fee5ea503b563a9dba9cd59dfd6fc347cc4e79c611b3f850617d85246d6",
+  "live_probe_xm_candidate_sha256": "5e353f88544bcca536abfd9e5b3f35944112ad4cedafc7d5cdd6377b095e1941",
   "live_probe_header_candidate_sha256": "8e2b271d4f45ff9b6c0cde0d7265b37886c79ce671d3f4228593170f746dc307"
 }
