@@ -3,8 +3,8 @@
 import hashlib, json, os, pathlib, subprocess, sys
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 META='ci/dyyy-four-work/INPUTS.json'
-PARENT='329a9e6f1a647643005dbe88bd615a22131187e8'
-VERSION='2.3-1+niubi41.1.10'
+PARENT='dfe31378be021a80d342cdca2b131a709997af38'
+VERSION='2.3-1+niubi41.1.11'
 class Refused(ValueError): pass
 def require(ok,msg):
     if not ok: raise Refused(msg)

@@ -11357,6 +11357,43 @@ static Class tabBarButtonClass = nil;
 }
 
 %end
+// DYYYPlayerGeomProbe-BEGIN
+// 只读探针：仅记录播放器与直播容器的几何/时序，不设置尺寸，不改变生命周期。
+@interface HTSLive4LayerContainerView (DYYYPlayerGeomProbe)
+- (UIView *)mediaContainer;
+@end
+
+%hook TTPlayerView2
+- (void)didMoveToSuperview {
+    %orig;
+    [DYYYFullscreenCoordinator captureLivePlayerGeometryEvent:@"tt2-move-super" view:self];
+}
+
+- (void)didMoveToWindow {
+    %orig;
+    [DYYYFullscreenCoordinator captureLivePlayerGeometryEvent:@"tt2-move-window" view:self];
+}
+
+- (void)layoutSubviews {
+    %orig;
+    [DYYYFullscreenCoordinator captureLivePlayerGeometryEvent:@"tt2-layout" view:self];
+}
+%end
+
+%hook HTSLive4LayerContainerView
+- (void)updateDynamicLayoutWithOrientation:(NSInteger)orientation {
+    [DYYYFullscreenCoordinator captureLiveContainerGeometry:self media:self.mediaContainer phase:@"orient-before" orientation:orientation];
+    %orig;
+    [DYYYFullscreenCoordinator captureLiveContainerGeometry:self media:self.mediaContainer phase:@"orient-after" orientation:orientation];
+}
+
+- (void)refreshLayout:(NSInteger)orientation {
+    [DYYYFullscreenCoordinator captureLiveContainerGeometry:self media:self.mediaContainer phase:@"refresh-before" orientation:orientation];
+    %orig;
+    [DYYYFullscreenCoordinator captureLiveContainerGeometry:self media:self.mediaContainer phase:@"refresh-after" orientation:orientation];
+}
+%end
+// DYYYPlayerGeomProbe-END
 
 %hook AWEIMSkylightListView
 - (void)setFrame:(CGRect)frame {

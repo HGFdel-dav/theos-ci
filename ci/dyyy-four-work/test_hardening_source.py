@@ -5,7 +5,15 @@ sys.dont_write_bytecode=True
 C=pathlib.Path(__file__).resolve().parent;ROOT=C.parents[1]
 OLD='void applyTopBarTransparency(UIView *_Nullable topBar);'
 NEW='__attribute__((visibility("hidden"))) '+OLD
-V4='2.3-1+niubi41.1.4';V5='2.3-1+niubi41.1.10'
+V4='2.3-1+niubi41.1.4';V5='2.3-1+niubi41.1.11'
+MARK_A=b'// DYYYPlayerGeomProbe-BEGIN';MARK_Z=b'// DYYYPlayerGeomProbe-END'
+def strip_marked(data):
+ if MARK_A not in data:return data
+ i=data.index(MARK_A);j=data.index(MARK_Z,i)+len(MARK_Z)
+ if data[j:j+1]==b'\n':j+=1
+ return data[:i]+data[j:]
+def require_marked(data,why):
+ require(data.count(MARK_A)==1 and data.count(MARK_Z)==1,why)
 class Refused(ValueError):pass
 def require(ok,why):
  if not ok:raise Refused(why)
@@ -16,17 +24,20 @@ def validate(root):
   f=p/n;require(f.is_file() and not f.is_symlink(),'unsafe product');b=f.read_bytes();require(f.stat().st_mode&511==row['mode'],'product mode differs')
   if n=='DYYY.xm':
    require(m.get('live_probe_xm_candidate_sha256')==hashlib.sha256(b).hexdigest(),'unapproved live layout diagnostic hook')
+   require_marked(b,'player geometry probe block missing or duplicated');b=strip_marked(b)
    lines=b.decode().splitlines(keepends=True);marker='[DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:'
    filtered=[line for line in lines if marker not in line]
    require(sum(marker in line for line in lines)==2,'live probe call count differs')
    b=''.join(filtered).encode()
   if n=='DYYYFullscreenCoordinator.h':
    require(m.get('live_probe_header_candidate_sha256')==hashlib.sha256(b).hexdigest(),'unapproved live probe header API')
+   require_marked(b,'player geometry header block missing or duplicated');b=strip_marked(b)
    sig='+ (void)captureLiveLayoutDiagnosticForController:(UIViewController *)controller source:(NSString *)source phase:(NSString *)phase;\n'
    require(b.count(sig.encode())==1,'live probe header declaration count differs')
    b=b.replace(sig.encode(),b'',1)
   if n=='DYYYFullscreenCoordinator.m':
    want=m.get('fullscreen_snapshot_candidate_sha256');require(want and hashlib.sha256(b).hexdigest()==want,'unapproved live diagnostic coordinator')
+   require_marked(b,'player geometry implementation block missing or duplicated');b=strip_marked(b)
    start=b.index(b'+ (void)captureLiveLayoutDiagnosticForController:');end=b.index(b'+ (BOOL)keepsMediaHostFullscreen:',start)
    b=b[:start]+b[end:]
    for line in [b'@property(nonatomic, assign) NSUInteger liveDiagnosticSampleCount;\n',b'@property(nonatomic, assign) NSUInteger liveDiagnosticAttemptCount;\n',b'@property(nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *liveDiagnosticSignatures;\n',b'static NSUInteger gDYYYLiveLayoutDiagnosticSamples;\n',b'static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;\n']:
@@ -87,4 +98,6 @@ class HardeningSourceTests(unittest.TestCase):
   with patch.object(pathlib.Path,'read_bytes',side_effect=KeyboardInterrupt) as call:
    with self.assertRaises(KeyboardInterrupt):validate(self.root)
    self.assertEqual(call.call_count,1)
+ def test_14_player_geometry_probe_mutation_rejected(self):
+  self.reject('DYYYFullscreenCoordinator.m',b'static NSUInteger gDYYYPlayerGeomAttempts;',b'static NSUInteger gDYYYPlayerGeomAttempts;\nstatic CGRect gDYYYPlayerGeomForbidden;','unapproved live diagnostic coordinator')
 if __name__=='__main__':unittest.main(verbosity=2)

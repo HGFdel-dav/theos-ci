@@ -1034,4 +1034,103 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         for (UIView *image in [self images].allObjects) if (image.window) [image setNeedsLayout];
     });
 }
+// DYYYPlayerGeomProbe-BEGIN
+// 只读几何采样：仅在主线程、直播层级、明确开关与配额内记录，不做任何几何或生命周期决策。
+static NSUInteger gDYYYPlayerGeomSamples;
+static NSUInteger gDYYYPlayerGeomAttempts;
+static NSTimeInterval gDYYYPlayerGeomLastAccepted;
+static NSString *gDYYYPlayerGeomLastEvent;
+static CGRect gDYYYPlayerGeomLastFrame;
+static CGRect gDYYYPlayerGeomLastBounds;
+
+static NSString *DYYYPlayerGeomClassName(UIView *view) {
+    if (!view) return @"-";
+    NSString *name = NSStringFromClass(view.class);
+    if (!name.length) return @"?";
+    return name.length > 56 ? [name substringToIndex:56] : name;
+}
+static NSString *DYYYPlayerGeomRect(CGRect rect) {
+    return [NSString stringWithFormat:@"%.0f,%.0f,%.0f,%.0f", rect.origin.x, rect.origin.y, rect.size.width, rect.size.height];
+}
+static BOOL DYYYPlayerGeomInLiveHierarchy(UIView *view) {
+    static Class containerClass;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ containerClass = NSClassFromString(@"HTSLive4LayerContainerView"); });
+    if (!containerClass) return NO;
+    UIView *current = view;
+    for (NSUInteger depth = 0; depth < 10 && current; depth++) {
+        if ([current class] == containerClass) return YES;
+        current = current.superview;
+    }
+    return NO;
+}
+static void DYYYPlayerGeomEmit(NSString *line) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("com.dyyy.live-geometry-probe", DISPATCH_QUEUE_SERIAL); });
+    dispatch_async(queue, ^{
+        @try {
+            DYYYNSLog(@"[DYYYPlayerGeomProbe] %@", line);
+        } @catch (__unused NSException *exception) {
+        }
+    });
+}
++ (BOOL)dyyy_playerGeomGate {
+    if (gDYYYPlayerGeomAttempts >= 128 || gDYYYPlayerGeomSamples >= 96) return NO;
+    if (![NSThread isMainThread]) return NO;
+    return DYYYGetBool(@"DYYYEnableFullScreen") && DYYYGetBool(@"DYYYUserAgreementAccepted");
+}
++ (void)captureLivePlayerGeometryEvent:(NSString *)event view:(UIView *)view {
+    @try {
+        if (!event || !view || !view.window) return;
+        if (gDYYYPlayerGeomAttempts >= 128 || gDYYYPlayerGeomSamples >= 96) return;
+        if (![NSThread isMainThread]) return;
+        if (!DYYYPlayerGeomInLiveHierarchy(view)) return;
+        if (![self dyyy_playerGeomGate]) return;
+        CGRect frame = view.frame, bounds = view.bounds;
+        NSTimeInterval now = CACurrentMediaTime();
+        if (gDYYYPlayerGeomLastEvent == event && CGRectEqualToRect(frame, gDYYYPlayerGeomLastFrame) &&
+            CGRectEqualToRect(bounds, gDYYYPlayerGeomLastBounds) && now - gDYYYPlayerGeomLastAccepted < 0.20) return;
+        gDYYYPlayerGeomAttempts++;
+        gDYYYPlayerGeomLastEvent = event;
+        gDYYYPlayerGeomLastFrame = frame;
+        gDYYYPlayerGeomLastBounds = bounds;
+        gDYYYPlayerGeomLastAccepted = now;
+        UIView *superview = view.superview, *grandSuperview = superview.superview;
+        UIInterfaceOrientation orientation = UIInterfaceOrientationUnknown;
+        if (@available(iOS 13.0, *)) orientation = view.window.windowScene.interfaceOrientation;
+        NSString *line = [NSString stringWithFormat:
+            @"v=%@ ev=%@ cls=%@ f=%@ b=%@ sup=%@ sf=%@ sup2=%@ sf2=%@ win=%.0fx%.0f ori=%ld",
+            DYYY_VERSION, event, DYYYPlayerGeomClassName(view),
+            DYYYPlayerGeomRect(frame), DYYYPlayerGeomRect(bounds),
+            DYYYPlayerGeomClassName(superview), DYYYPlayerGeomRect(superview.frame),
+            DYYYPlayerGeomClassName(grandSuperview), DYYYPlayerGeomRect(grandSuperview.frame),
+            view.window.bounds.size.width, view.window.bounds.size.height, (long)orientation];
+        if (line.length > 240) line = [line substringToIndex:240];
+        gDYYYPlayerGeomSamples++;
+        DYYYPlayerGeomEmit(line);
+    } @catch (__unused NSException *exception) {
+    }
+}
++ (void)captureLiveContainerGeometry:(UIView *)container media:(UIView *)media phase:(NSString *)phase orientation:(NSInteger)orientation {
+    @try {
+        if (!container || !container.window || !phase) return;
+        if (gDYYYPlayerGeomAttempts >= 128 || gDYYYPlayerGeomSamples >= 96) return;
+        if (![NSThread isMainThread]) return;
+        if (!DYYYPlayerGeomInLiveHierarchy(container)) return;
+        if (![self dyyy_playerGeomGate]) return;
+        gDYYYPlayerGeomAttempts++;
+        NSString *line = [NSString stringWithFormat:
+            @"v=%@ ev=%@ ori=%ld cont=%@ cf=%@ cb=%@ media=%@ mf=%@ mb=%@ win=%.0fx%.0f",
+            DYYY_VERSION, phase, (long)orientation, DYYYPlayerGeomClassName(container),
+            DYYYPlayerGeomRect(container.frame), DYYYPlayerGeomRect(container.bounds),
+            DYYYPlayerGeomClassName(media), DYYYPlayerGeomRect(media.frame), DYYYPlayerGeomRect(media.bounds),
+            container.window.bounds.size.width, container.window.bounds.size.height];
+        if (line.length > 240) line = [line substringToIndex:240];
+        gDYYYPlayerGeomSamples++;
+        DYYYPlayerGeomEmit(line);
+    } @catch (__unused NSException *exception) {
+    }
+}
+// DYYYPlayerGeomProbe-END
 @end

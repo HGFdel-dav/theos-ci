@@ -3,6 +3,10 @@
 /// 按播放页承载结构协调全屏、底栏与评论避让，保留来源例外；不修改 Metal 渲染视图。
 @interface DYYYFullscreenCoordinator : NSObject
 + (void)captureLiveLayoutDiagnosticForController:(UIViewController *)controller source:(NSString *)source phase:(NSString *)phase;
+// DYYYPlayerGeomProbe-BEGIN
++ (void)captureLivePlayerGeometryEvent:(NSString *)event view:(UIView *)view;
++ (void)captureLiveContainerGeometry:(UIView *)container media:(UIView *)media phase:(NSString *)phase orientation:(NSInteger)orientation;
+// DYYYPlayerGeomProbe-END
 + (NSString *)buildIdentifier;
 + (BOOL)usesRecommendedLayoutForController:(UIViewController *)controller;
 + (BOOL)usesDetailLayoutForController:(UIViewController *)controller;

@@ -13,10 +13,9 @@
   "edits": {
     "DYYYConstants.h": [
       {
-        "label": "runtime-version-only",
-        "new": "#define DYYY_VERSION @\"2.3-1+niubi41.1.10\"",
-        "new_sha256": "a883408354f3f2a28fa81e117ffc63acb19678b08e64684a9fab6e5497ed2ca6",
-        "old": "#define DYYY_VERSION @\"2.3-1+niubi41.1.5\""
+        "label": "41.1.11 version only",
+        "old": "2.3-1+niubi41.1.10",
+        "new": "2.3-1+niubi41.1.11"
       }
     ],
     "DYYYFloatSpeedButton.m": [
@@ -55,10 +54,9 @@
     ],
     "control": [
       {
-        "label": "package-version-only",
-        "new": "Version: 2.3-1+niubi41.1.10",
-        "new_sha256": "6d8eb302ac2b9a23d279a8df330d7279713f8217ef4e1aa8681539b005463326",
-        "old": "Version: 2.3-1+niubi41.1.5"
+        "label": "41.1.11 version only",
+        "old": "2.3-1+niubi41.1.10",
+        "new": "2.3-1+niubi41.1.11"
       }
     ]
   },
@@ -165,7 +163,7 @@
     },
     "DYYYConstants.h": {
       "mode": 420,
-      "sha256": "302df1f88bf6582702597920b50a8822f6c91c0322c6f1af0ce55e9ee0bd1c42"
+      "sha256": "e0b15c2209d810cd9cdb89987aa9c96adad44fd55eb1c3159d14e29cfad707fc"
     },
     "DYYYCustomInputView.h": {
       "mode": 420,
@@ -393,7 +391,7 @@
     },
     "control": {
       "mode": 420,
-      "sha256": "a3d8cd9c6ffa2cd4d7db4de5ba7df274f809d9d65ec550b2cc0fca49bec10c26"
+      "sha256": "a52e8c610cb29dc9644e733412644b2e142494d80c63698726e6d057d429a718"
     }
   },
   "parser": "static NSArray<NSString *> *DYYYParsedSpeedOptionsFromString(NSString *speedConfig) {\n    NSMutableArray<NSString *> *validSpeeds = [NSMutableArray array];\n    NSCharacterSet *whitespace = [NSCharacterSet whitespaceAndNewlineCharacterSet];\n\n    for (NSString *component in [speedConfig componentsSeparatedByString:@\",\"]) {\n        NSString *trimmedValue = [component stringByTrimmingCharactersInSet:whitespace];\n        if (trimmedValue.length == 0) {\n            continue;\n        }\n\n        NSScanner *scanner = [NSScanner scannerWithString:trimmedValue];\n        double speed = 0.0;\n        if ([scanner scanDouble:&speed] && scanner.isAtEnd && isfinite(speed) && speed > 0.0) {\n            [validSpeeds addObject:DYYYFormatSpeedOption(speed)];\n        }\n    }\n    return validSpeeds;\n}",
