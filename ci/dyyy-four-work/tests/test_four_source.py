@@ -54,6 +54,24 @@ class FourSource(unittest.TestCase):
  def test_live_layout_no_second_update(self):
   block=self.x.split('%hook IESLiveAudienceViewController\n',1)[1].split('%end',1)[0];b=function(block,'- (void)viewDidLayoutSubviews')
   self.assertEqual(b.count('DYYYLiveDurationInstallOnView('),1);self.assertNotIn('DYYYLiveDurationUpdateView',b)
+ def test_live_probe_is_bounded_and_structural_only(self):
+  c=(S/'DYYYFullscreenCoordinator.m').read_text();b=function(c,'+ (void)captureLiveLayoutDiagnosticForController:')
+  for token in ['NSClassFromString(@"IESLiveAudienceViewController")','DYYYEnableFullScreen','DYYYUserAgreementAccepted','audience-controller-layout','gDYYYLiveLayoutDiagnosticAttempts >= 24','gDYYYLiveLayoutDiagnosticSamples >= 12','state.liveDiagnosticAttemptCount >= 8','state.liveDiagnosticSampleCount >= 8','UIInterfaceOrientationUnknown','nodeLimit = 16','depth >= 4','recordData.length <= 4096','DYYYLiveLayoutProbe']:
+   self.assertIn(token,b)
+  for forbidden in ['accessibilityLabel','roomModel','userName','commentText','UIImage','pasteboard','UILabel.text','textField.text']:
+   self.assertNotIn(forbidden,b)
+  for mutation in ['.frame =','.bounds =','.hidden =','addSubview:','removeFromSuperview','setOrientation:','isMuted']:
+   self.assertNotIn(mutation,b)
+  self.assertIn('dispatch_async(diagnosticQueue',b)
+ def test_probe_wraps_only_existing_live_layout_and_original_behavior(self):
+  hook=self.x.split('%hook IESLiveAudienceViewController\n',1)[1].split('%end',1)[0];b=function(hook,'- (void)viewDidLayoutSubviews')
+  self.assertEqual(b.count('%orig;'),1);self.assertEqual(b.count('captureLiveLayoutDiagnosticForController:'),2)
+  self.assertLess(b.index('phase:@"before"'),b.index('%orig;'));self.assertLess(b.index('%orig;'),b.index('phase:@"after"'))
+  calls=['    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"before"];\n','    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"after"];\n']
+  clean=self.x
+  for call in calls:self.assertEqual(clean.count(call),1);clean=clean.replace(call,'',1)
+  self.assertEqual(hashlib.sha256(clean.encode()).hexdigest(),'a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5')
+  self.assertEqual(self.x.count('%hook IESLiveAudienceViewController'),1)
  def test_lifecycle_hooks_reused_not_observers_added(self):
   self.assertEqual(self.x.count('addObserverForName:'),(B/'DYYY.xm').read_text().count('addObserverForName:'))
   self.assertIn('DYYYLiveDurationSetApplicationActive(YES);',self.x);self.assertIn('DYYYLiveDurationSetApplicationActive(NO);',self.x)
@@ -108,8 +126,10 @@ class FourSource(unittest.TestCase):
   self.assertIn('state.nativeHostParentBounds = view.superview.bounds;',center)
   self.assertIn('state.nativeHostFrame = frame;',frame)
  def test_fullscreen_dark_background_guard_unchanged_from_delivered_source(self):
-  expected='a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5'
-  self.assertEqual(hashlib.sha256((S/'DYYY.xm').read_bytes()).hexdigest(),expected,'global UIView background/layout hook changed')
+  calls=['    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"before"];\n','    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"after"];\n']
+  clean=self.x
+  for call in calls:self.assertEqual(clean.count(call),1);clean=clean.replace(call,'',1)
+  self.assertEqual(hashlib.sha256(clean.encode()).hexdigest(),'a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5','global UIView background/layout hook changed')
  def test_fullscreen_bad_restore_gate_is_rejected_by_contract(self):
   c=(S/'DYYYFullscreenCoordinator.m').read_text();exit_block=function(c,'+ (void)layoutPlayerContainer:').split('if (!enabled)',1)[1].split('UIView *parent = host.superview;',1)[0]
   self.assertIn('state.hasNativeHostFrame',exit_block)
@@ -147,12 +167,14 @@ class FourSource(unittest.TestCase):
   s=enter((0,0,390,844),portrait);native_proposal(s,(0,0,844,390),landscape);relayout(s,landscape);native_proposal(s,(0,0,390,844),portrait);relayout(s,portrait);self.assertTrue(exit(s,portrait));self.assertEqual(s['current'],(0,0,390,844))
   s=enter((0,0,390,844),portrait);relayout(s,landscape);self.assertFalse(exit(s,landscape));self.assertEqual(s['current'],landscape)
  def test_fullscreen_setter_fallback_and_unrelated_background_hooks_unchanged(self):
-  c=(S/'DYYYFullscreenCoordinator.m').read_text();x=(S/'DYYY.xm').read_text()
-  self.assertEqual(hashlib.sha256(x.encode()).hexdigest(),'a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5','unrelated global UIView hook changed')
+  c=(S/'DYYYFullscreenCoordinator.m').read_text();x=self.x
+  calls=['    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"before"];\n','    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"after"];\n']
+  clean=x
+  for call in calls:self.assertEqual(clean.count(call),1);clean=clean.replace(call,'',1)
+  self.assertEqual(hashlib.sha256(clean.encode()).hexdigest(),'a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5','global UIView layout hook source changed')
   self.assertIn('if (![self keepsMediaHostFullscreen:view state:state]) return bounds;',function(c,'+ (CGRect)boundsForMediaHost:'))
   self.assertIn('if (![self keepsMediaHostFullscreen:view state:state]) return center;',function(c,'+ (CGPoint)centerForMediaHost:'))
   self.assertIn('return frame;',function(c,'+ (CGRect)frameForInteractionView:'))
-  self.assertEqual(hashlib.sha256(x.encode()).hexdigest(),'a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5','unrelated global UIView hook changed')
  def test_fullscreen_restore_negative_mutants_fail_source_contract(self):
   c=(S/'DYYYFullscreenCoordinator.m').read_text();exit_block=function(c,'+ (void)layoutPlayerContainer:').split('if (!enabled)',1)[1].split('UIView *parent = host.superview;',1)[0]
   required=['state.hasNativeHostFrame','state.nativeHostParent == host.superview','state.nativeHostWindow == host.window','CGRectEqualToRect(state.nativeHostParentBounds, host.superview.bounds)','CGAffineTransformIsIdentity(host.transform)','CGRectEqualToRect(current, state.fullscreenHostFrame)']

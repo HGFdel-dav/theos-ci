@@ -1,5 +1,6 @@
 #import "DYYYFullscreenCoordinator.h"
 #import "DYYYFullscreenGeometry.h"
+#import "DYYYConstants.h"
 #import "DYYYUtils.h"
 #import "DYYYFloatingButtonCoordinator.h"
 #import "AwemeHeaders.h"
@@ -46,9 +47,15 @@
 @property(nonatomic, weak) UIView *transparentBottomBar;
 @property(nonatomic, assign) BOOL applyingBottomBackground;
 @property(nonatomic, assign) BOOL updatingBottomBar;
+@property(nonatomic, assign) NSUInteger liveDiagnosticSampleCount;
+@property(nonatomic, assign) NSUInteger liveDiagnosticAttemptCount;
+@property(nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *liveDiagnosticSignatures;
 @end
 @implementation DYYYFullscreenPlayerState
 @end
+
+static NSUInteger gDYYYLiveLayoutDiagnosticSamples;
+static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 
 @implementation DYYYFullscreenCoordinator
 + (NSString *)buildIdentifier { return @"fullscreen-creator-native-20261024.2"; }
@@ -471,6 +478,101 @@
     state.owner = controller;
     state.closedInteractionSize = view.frame.size;
     state.normalWindow = view.window;
+}
++ (void)captureLiveLayoutDiagnosticForController:(UIViewController *)controller source:(NSString *)source phase:(NSString *)phase {
+    @try {
+        if (![NSThread isMainThread] || !controller) return;
+        Class liveClass = NSClassFromString(@"IESLiveAudienceViewController");
+        if (!liveClass || ![controller isKindOfClass:liveClass]) return;
+        if (![source isEqualToString:@"audience-controller-layout"] ||
+            (![phase isEqualToString:@"before"] && ![phase isEqualToString:@"after"])) return;
+        if (!DYYYGetBool(@"DYYYEnableFullScreen") || !DYYYGetBool(@"DYYYUserAgreementAccepted")) return;
+        if (gDYYYLiveLayoutDiagnosticSamples >= 12 || gDYYYLiveLayoutDiagnosticAttempts >= 24) return;
+        UIView *root = controller.viewIfLoaded;
+        UIWindow *window = root.window;
+        if (!root || !window) return;
+
+        DYYYFullscreenPlayerState *state = objc_getAssociatedObject(controller, @selector(captureLiveLayoutDiagnosticForController:source:phase:));
+        if (!state) {
+            state = [DYYYFullscreenPlayerState new];
+            objc_setAssociatedObject(controller, @selector(captureLiveLayoutDiagnosticForController:source:phase:), state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (state.liveDiagnosticSampleCount >= 8 || state.liveDiagnosticAttemptCount >= 8) return;
+        UIInterfaceOrientation orientation = UIInterfaceOrientationUnknown;
+        if (@available(iOS 13.0, *)) orientation = window.windowScene.interfaceOrientation;
+        BOOL wide = root.bounds.size.width > root.bounds.size.height;
+        NSString *slot = [NSString stringWithFormat:@"%ld-%d-%@", (long)orientation, (int)wide, phase];
+        if (!state.liveDiagnosticSignatures) state.liveDiagnosticSignatures = [NSMutableDictionary dictionary];
+        if (state.liveDiagnosticSignatures[slot]) return;
+        // Reserve before traversal, including failed samples, so repeated layouts do no further work.
+        state.liveDiagnosticSignatures[slot] = @"reserved";
+        state.liveDiagnosticAttemptCount++;
+        gDYYYLiveLayoutDiagnosticAttempts++;
+
+        NSMutableArray<UIView *> *views = [NSMutableArray arrayWithObject:root];
+        NSMutableArray<NSNumber *> *parents = [NSMutableArray arrayWithObject:@(-1)];
+        NSMutableArray<NSNumber *> *depths = [NSMutableArray arrayWithObject:@0];
+        NSMutableArray<NSDictionary *> *nodes = [NSMutableArray array];
+        const NSUInteger nodeLimit = 16;
+        BOOL truncated = NO;
+        for (NSUInteger index = 0; index < views.count && index < nodeLimit; index++) {
+            UIView *view = views[index];
+            NSUInteger depth = depths[index].unsignedIntegerValue;
+            NSString *className = NSStringFromClass(view.class) ?: @"unknown";
+            if (className.length > 128) className = [className substringToIndex:128];
+            NSArray<UIView *> *children = view.subviews;
+            [nodes addObject:@{@"index":@(index), @"parent":parents[index], @"depth":@(depth), @"class":className,
+                @"frame":NSStringFromCGRect(view.frame), @"bounds":NSStringFromCGRect(view.bounds),
+                @"transform":NSStringFromCGAffineTransform(view.transform), @"hidden":@(view.hidden),
+                @"alpha":@(view.alpha), @"subviews":@(children.count)}];
+            if (depth >= 4) { if (children.count) truncated = YES; continue; }
+            for (UIView *child in children) {
+                if (views.count >= nodeLimit) { truncated = YES; break; }
+                [views addObject:child];
+                [parents addObject:@(index)];
+                [depths addObject:@(depth + 1)];
+            }
+        }
+
+        NSString *controllerClass = NSStringFromClass(controller.class) ?: @"unknown";
+        if (controllerClass.length > 128) controllerClass = [controllerClass substringToIndex:128];
+        NSMutableDictionary *record = [@{@"version":DYYY_VERSION, @"controllerClass":controllerClass,
+            @"source":@"audience-controller-layout", @"phase":phase, @"orientation":@(orientation),
+            @"rootFrame":NSStringFromCGRect(root.frame), @"rootBounds":NSStringFromCGRect(root.bounds),
+            @"windowBounds":NSStringFromCGRect(window.bounds), @"safeArea":NSStringFromUIEdgeInsets(window.safeAreaInsets),
+            @"nodes":nodes, @"truncated":@(truncated), @"sample":@(gDYYYLiveLayoutDiagnosticSamples + 1)} mutableCopy];
+        NSData *recordData = nil;
+        // Keep the root and its ancestors' indices valid when trimming the breadth-first tail.
+        for (NSUInteger pass = 0; pass <= nodeLimit; pass++) {
+            NSError *error = nil;
+            recordData = [NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingSortedKeys error:&error];
+            if (!recordData || error) return;
+            if (recordData.length <= 4096) break;
+            if (nodes.count <= 1) return;
+            [nodes removeLastObject];
+            record[@"truncated"] = @YES;
+        }
+        if (recordData.length > 4096) return;
+        NSString *line = [[NSString alloc] initWithData:recordData encoding:NSUTF8StringEncoding];
+        if (!line) return;
+        state.liveDiagnosticSampleCount++;
+        gDYYYLiveLayoutDiagnosticSamples++;
+        // Keep before/after order; only bounded, reference-free text reaches the logger.
+        static dispatch_queue_t diagnosticQueue;
+        static dispatch_once_t diagnosticQueueOnce;
+        dispatch_once(&diagnosticQueueOnce, ^{
+            diagnosticQueue = dispatch_queue_create("com.dyyy.live-layout-diagnostic", DISPATCH_QUEUE_SERIAL);
+        });
+        dispatch_async(diagnosticQueue, ^{
+            @try {
+                DYYYNSLog(@"[DYYYLiveLayoutProbe] %@", line);
+            } @catch (__unused NSException *exception) {
+                // Suppress logger exceptions on the diagnostics queue.
+            }
+        });
+    } @catch (__unused NSException *exception) {
+        // Diagnostic failure must not prevent the original layout call or expose exception contents.
+    }
 }
 + (BOOL)keepsMediaHostFullscreen:(UIView *)view state:(DYYYFullscreenPlayerState *)state {
     return view.superview && state.mediaHost && !state.applying && state.normalWindow == view.window &&

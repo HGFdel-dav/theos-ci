@@ -7207,7 +7207,9 @@ static void DYYYLiveDurationInstallFromInnerFeedCell(id cell) {
 }
 
 - (void)viewDidLayoutSubviews {
+    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"before"];
     %orig;
+    [DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:self source:@"audience-controller-layout" phase:@"after"];
     DYYYLiveDurationInstallOnView(DYYYLiveDurationRootForController(self), self);
 }
 
