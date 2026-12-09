@@ -2,7 +2,7 @@
 """Verify the source archive against the exact checked-out Git blobs."""
 from pathlib import Path
 import hashlib,json,subprocess,sys,zipfile
-archive=Path(sys.argv[1]).resolve();tree=Path(sys.argv[2]).resolve();prefix='SwapTune-0.6.35-Source/'
+archive=Path(sys.argv[1]).resolve();tree=Path(sys.argv[2]).resolve();prefix='SwapTune-0.6.36-Source/'
 public=[x for x in (tree/'PUBLIC-FILES.txt').read_text().splitlines() if x]
 assert len(public)==45 and len(public)==len(set(public))
 with zipfile.ZipFile(archive) as z:

@@ -8,6 +8,13 @@ def sha(p):
   for b in iter(lambda:f.read(65536),b''):h.update(b)
  return h.hexdigest()
 def run(*args):return subprocess.run(args,check=True,capture_output=True).stdout
+def resolve_tool(name,which=None,run=subprocess.run):
+ which=which or shutil.which
+ xcrun=which('xcrun') or '/usr/bin/xcrun'
+ r=run([xcrun,'--find',name],capture_output=True,text=True)
+ tool=(r.stdout or '').strip()
+ assert r.returncode==0 and tool and os.access(tool,os.X_OK),(name,xcrun,r.returncode,tool)
+ return tool
 def parse_c(data):
  assert data[:4]==b'\xcf\xfa\xed\xfe', 'not little-endian 64-bit Mach-O'
  cputype,subtype=struct.unpack_from('<II',data,4)
@@ -49,7 +56,7 @@ def parse_c(data):
 
 def main():
  deb=Path(sys.argv[1]).resolve(); tree=Path(sys.argv[2]).resolve(); assert deb.is_file()
- EXPECTED_VERSION=sys.argv[3] if len(sys.argv)>3 else "0.6.35"
+ EXPECTED_VERSION=sys.argv[3] if len(sys.argv)>3 else "0.6.36"
  control_required={'platform-application','com.apple.private.security.no-sandbox','com.apple.private.memorystatus','com.apple.private.jetsam.modify-priority','task_for_pid-allow'}
  expected_files={
   './Library/LaunchDaemons/dev.pear.swaptune.apply.plist',
@@ -97,7 +104,7 @@ def main():
   ents=plistlib.loads(run('ldid','-e',str(tool)))
   assert control_required<=set(ents),'missing tool entitlement'
   for p in (tool,prefs):
-   nm=run('llvm-nm','-g',str(p)).decode()
+   nm=run(resolve_tool('llvm-nm'),'-g',str(p)).decode()
    assert not re.search(r'\b(alias|hook|restore)[A-Za-z]*',nm,re.I),nm
   # UUIDs from both binaries and any dSYM present in ci-out.
   def uuid(p):
