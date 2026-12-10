@@ -8,6 +8,12 @@
 + (void)captureLiveContainerGeometry:(UIView *)container media:(UIView *)media phase:(NSString *)phase orientation:(NSInteger)orientation;
 + (BOOL)isInLivePlayerHierarchy:(UIView *)view;
 + (void)capturePlayerFrameProposal:(UIView *)view proposed:(CGRect)frame;
++ (BOOL)liveProbeSetterView:(UIView *)view;
++ (void)recordLiveBlackScanSkipped;
++ (NSUInteger)beginPlayerBoundsSetter:(UIView *)view proposed:(CGRect)proposed forwarded:(CGRect)forwarded;
++ (void)endPlayerBoundsSetter:(UIView *)view ticket:(NSUInteger)ticket;
++ (NSUInteger)beginPlayerCenterSetter:(UIView *)view proposed:(CGPoint)proposed forwarded:(CGPoint)forwarded;
++ (void)endPlayerCenterSetter:(UIView *)view ticket:(NSUInteger)ticket;
 // DYYYPlayerGeomProbe-END
 + (NSString *)buildIdentifier;
 + (BOOL)usesRecommendedLayoutForController:(UIViewController *)controller;

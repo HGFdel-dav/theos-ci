@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Actual comment/live/observer source contract checks; NOT runtime evidence."""
-import pathlib,unittest,sys,os,re,hashlib
-sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent));from test_speed_local import function
+import pathlib,unittest,sys,os,re,hashlib,functools
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent))
+import test_speed_local as _source_parser
+# Test-only per-process memoization, keyed by exact source text; mutated sources cannot reuse a good-source entry.
+_source_parser.mask=functools.lru_cache(maxsize=16)(_source_parser.mask)
+function=functools.lru_cache(maxsize=128)(_source_parser.function);mask=_source_parser.mask
 OLD_COND='    if (DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) {'
-NEW_COND='    if ((DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) &&\n        ![DYYYFullscreenCoordinator isInLivePlayerHierarchy:self]) {'
+NEW_COND='    if (blackScanEnabled && !skipLiveBlackScan) {'
 def strip_marked(text):
     a='// DYYYPlayerGeomProbe-BEGIN';z='// DYYYPlayerGeomProbe-END'
     while a in text:
@@ -14,13 +18,24 @@ def strip_marked(text):
         text=text[:i]+text[j:]
     return text
 def strip_probe_additions(text):
-    text=strip_marked(text)
-    assert text.count(NEW_COND)==1
-    return text.replace(NEW_COND,OLD_COND,1)
+    a='// DYYYPlayerGeom41113-BEGIN';z='// DYYYPlayerGeom41113-END'
+    while a in text:
+        i=text.index(a);ls=text.rfind('\n',0,i)+1
+        if not text[ls:i].strip():i=ls
+        j=text.index(z,i)+len(z)
+        if text[j:j+1]=='\n':j+=1
+        text=text[:i]+text[j:]
+    new='    if (blackScanEnabled && !skipLiveBlackScan) {'
+    old='    if ((DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) &&\n        ![DYYYFullscreenCoordinator isInLivePlayerHierarchy:self]) {'
+    assert text.count(new)==1;text=text.replace(new,old,1)
+    text=text.replace('CGRect forwarded = [DYYYFullscreenCoordinator boundsForMediaHost:self proposed:bounds];\n    %orig(forwarded);','%orig([DYYYFullscreenCoordinator boundsForMediaHost:self proposed:bounds]);',1)
+    text=text.replace('CGPoint forwarded = [DYYYFullscreenCoordinator centerForMediaHost:self proposed:center];\n    %orig(forwarded);','%orig([DYYYFullscreenCoordinator centerForMediaHost:self proposed:center]);',1)
+    return text
 R=pathlib.Path(__file__).resolve().parents[1];S=pathlib.Path(os.environ.get('DYYY_FOUR_SOURCE',R/'candidate/debs/DYYY'));B=pathlib.Path(os.environ.get('DYYY_FOUR_BASE',R/'before/debs/DYYY'))
 class FourSource(unittest.TestCase):
  @classmethod
- def setUpClass(cls):cls.x=(S/'DYYY.xm').read_text();cls.u=(S/'DYYYUtils.m').read_text();cls.settings=(S/'DYYYSettings.xm').read_text()
+ def setUpClass(cls):
+  cls.x=(S/'DYYY.xm').read_text();cls.u=(S/'DYYYUtils.m').read_text();cls.settings=(S/'DYYYSettings.xm').read_text()
  def test_comment_one_multiclass_discovery(self):
   block=self.x[self.x.index('Class containerViewClass = NSClassFromString(@"AWECommentInputViewSwiftImpl.CommentInputContainerView")'):self.x.index('Class containerViewClass = NSClassFromString(@"AWECommentInputViewSwiftImpl.CommentInputContainerView")')+4500]
   self.assertEqual(block.count('findAllSubviewsOfClasses:inputClasses inContainer:self.view'),1)
@@ -86,7 +101,7 @@ class FourSource(unittest.TestCase):
   clean=self.x
   for call in calls:self.assertEqual(clean.count(call),1);clean=clean.replace(call,'',1)
   clean=strip_probe_additions(clean)
-  self.assertEqual(hashlib.sha256(clean.encode()).hexdigest(),'a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5')
+  self.assertEqual(hashlib.sha256(clean.encode()).hexdigest(),'d6def3de0f86fe34f1115b8cc5f50f79e8e4297b150ed466648a9cfcf6b376a4')
   self.assertEqual(self.x.count('%hook IESLiveAudienceViewController'),1)
  def test_lifecycle_hooks_reused_not_observers_added(self):
   self.assertEqual(self.x.count('addObserverForName:'),(B/'DYYY.xm').read_text().count('addObserverForName:'))
@@ -146,7 +161,7 @@ class FourSource(unittest.TestCase):
   clean=self.x
   for call in calls:self.assertEqual(clean.count(call),1);clean=clean.replace(call,'',1)
   clean=strip_probe_additions(clean)
-  self.assertEqual(hashlib.sha256(clean.encode()).hexdigest(),'a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5','global UIView background/layout hook changed')
+  self.assertEqual(hashlib.sha256(clean.encode()).hexdigest(),'d6def3de0f86fe34f1115b8cc5f50f79e8e4297b150ed466648a9cfcf6b376a4','global UIView background/layout hook changed')
  def test_fullscreen_bad_restore_gate_is_rejected_by_contract(self):
   c=(S/'DYYYFullscreenCoordinator.m').read_text();exit_block=function(c,'+ (void)layoutPlayerContainer:').split('if (!enabled)',1)[1].split('UIView *parent = host.superview;',1)[0]
   self.assertIn('state.hasNativeHostFrame',exit_block)
@@ -189,7 +204,7 @@ class FourSource(unittest.TestCase):
   clean=x
   for call in calls:self.assertEqual(clean.count(call),1);clean=clean.replace(call,'',1)
   clean=strip_probe_additions(clean)
-  self.assertEqual(hashlib.sha256(clean.encode()).hexdigest(),'a37be4ed925ddb8fabaf6cf4c1847c27403ca265b1bc0313c06db1e9863294e5','global UIView layout hook source changed')
+  self.assertEqual(hashlib.sha256(clean.encode()).hexdigest(),'d6def3de0f86fe34f1115b8cc5f50f79e8e4297b150ed466648a9cfcf6b376a4','global UIView layout hook source changed')
   self.assertIn('if (![self keepsMediaHostFullscreen:view state:state]) return bounds;',function(c,'+ (CGRect)boundsForMediaHost:'))
   self.assertIn('if (![self keepsMediaHostFullscreen:view state:state]) return center;',function(c,'+ (CGPoint)centerForMediaHost:'))
   self.assertIn('return frame;',function(c,'+ (CGRect)frameForInteractionView:'))
@@ -203,11 +218,59 @@ class FourSource(unittest.TestCase):
  def test_player_geometry_probe_is_bounded_and_read_only(self):
   c=(S/'DYYYFullscreenCoordinator.m').read_text();h=(S/'DYYYFullscreenCoordinator.h').read_text()
   block=c[c.index('// DYYYPlayerGeomProbe-BEGIN'):c.index('// DYYYPlayerGeomProbe-END')]
-  for token in ['captureLivePlayerGeometryEvent:','captureLiveContainerGeometry:','gDYYYPlayerGeomAttempts >= 128','gDYYYPlayerGeomSamples >= 96','line.length > 240','DYYYPlayerGeomInLiveHierarchy','DYYYUserAgreementAccepted','DYYYPlayerGeomEmit','DISPATCH_QUEUE_SERIAL']:
+  for token in ['captureLivePlayerGeometryEvent:','captureLiveContainerGeometry:','gDYYYPlayerGeomAttempts >= 128','gDYYYPlayerGeomSamples + gDYYYPlayerGeomReservedPairSamples >= 96','DYYYPlayerGeomWriteLine','DYYYPlayerGeomInLiveHierarchy','DYYYUserAgreementAccepted','DYYYPlayerGeomEmitPair','DISPATCH_QUEUE_SERIAL','gDYYYPlayerGeomSkippedScans','gDYYYPlayerGeomNextTicket >= 24','gDYYYPlayerGeomSamples + gDYYYPlayerGeomReservedPairSamples + 2 > 96']:
    self.assertIn(token,block)
-  for forbidden in ['.frame =','.bounds =','.center =','addSubview:','removeFromSuperview','setFrame:','setBounds:','setCenter:','setOrientation:','isMuted','accessibilityLabel','roomModel','userName','commentText','UILabel.text','pasteboard']:
+  self.assertEqual(block.count('gDYYYPlayerGeomSamples++;'),1)
+  self.assertEqual(block.count('gDYYYPlayerGeomSkippedScans++'),0)
+  self.assertEqual(block.count('__atomic_add_fetch(&gDYYYPlayerGeomSkippedScans, 1, __ATOMIC_RELAXED)'),1)
+  self.assertIn('scanRows >= 8',block)
+  self.assertIn('now - lastScanTime < 0.25',block)
+  self.assertIn('q=%lu ms=%llu skip=%llu',block)
+  self.assertIn('length] <= 240',block)
+  gate=function(c,'+ (BOOL)dyyy_playerGeomGate {')
+  self.assertIn('DYYYGetBool(@"DYYYEnableFullScreen")',gate);self.assertIn('DYYYGetBool(@"DYYYUserAgreementAccepted")',gate)
+  self.assertIn('gDYYYPlayerGeomSamples + gDYYYPlayerGeomReservedPairSamples >= 96',gate)
+  # Lightweight delimiter sanity for edited Objective-C/Logos units; not a compiler substitute.
+  for source in [self.x,c]:
+   code=mask(source);stack=[];pairs={')':'(',']':'[','}':'{'}
+   for token in re.finditer(r'[()\[\]{}]',code):
+    pos=token.start();ch=token.group()
+    if ch in '([{':stack.append((ch,pos))
+    else:
+     self.assertTrue(stack and stack[-1][0]==pairs[ch],('unexpected closer',ch,pos))
+     stack.pop()
+   self.assertFalse(stack,'unclosed delimiter in source')
+  setter_pos=self.x.index('- (void)setBounds:(CGRect)bounds {')
+  hook_start=self.x.rfind('%hook UIView\n',0,setter_pos);hook_end=self.x.index('%end',setter_pos)
+  setters=self.x[hook_start:hook_end]
+  bounds=function(setters,'- (void)setBounds:(CGRect)bounds {')
+  center=function(setters,'- (void)setCenter:(CGPoint)center {')
+  for body,begin,end in [(bounds,'beginPlayerBoundsSetter:','endPlayerBoundsSetter:'),(center,'beginPlayerCenterSetter:','endPlayerCenterSetter:')]:
+   self.assertEqual(body.count('%orig(forwarded);'),1)
+   self.assertEqual(body.count(begin),1);self.assertEqual(body.count(end),1)
+   self.assertLess(body.index(begin),body.index('%orig(forwarded);'));self.assertLess(body.index('%orig(forwarded);'),body.index(end))
+   self.assertLess(body.index('if (![NSThread isMainThread])'),body.index(begin))
+   self.assertNotIn('@try',body);self.assertNotIn('@catch',body);self.assertNotIn('@finally',body)
+  self.assertEqual(block.count('gDYYYPlayerGeomSkippedScans++'),0)
+  for forbidden in ['.frame =','.bounds =','.center =','addSubview:','removeFromSuperview','setOrientation:','isMuted','accessibilityLabel','roomModel','userName','commentText','UILabel.text','pasteboard']:
    self.assertNotIn(forbidden,block)
   self.assertIn('captureLivePlayerGeometryEvent:(NSString *)event view:(UIView *)view;',h)
+  skipped=function(c,'+ (void)recordLiveBlackScanSkipped {')
+  self.assertIn('__atomic_add_fetch(&gDYYYPlayerGeomSkippedScans, 1, __ATOMIC_RELAXED)',skipped)
+  self.assertLess(skipped.index('__atomic_add_fetch'),skipped.index('DYYYUserAgreementAccepted'))
+  self.assertIn('count != 1 && (count % 16) != 0',skipped)
+  self.assertIn('DYYYEnableCommentBlur',skipped)
+  self.assertEqual(self.x.count('[DYYYFullscreenCoordinator recordLiveBlackScanSkipped];'),1)
+  skip_branch=self.x[self.x.index('BOOL blackScanEnabled ='):self.x.index('// 只调整协调器注册的两个媒体承载视图')]
+  self.assertIn('if (blackScanEnabled && !skipLiveBlackScan)',skip_branch)
+  self.assertIn('else if (skipLiveBlackScan)',skip_branch)
+  self.assertLess(skip_branch.index('subview.hidden = YES;'),skip_branch.index('recordLiveBlackScanSkipped'))
+  self.assertIn('for (NSUInteger depth = 0; depth < 10 && current; depth++)',block)
+  setter_gate=function(c,'+ (BOOL)liveProbeSetterView:(UIView *)view {')
+  self.assertLess(setter_gate.index('![NSThread isMainThread]'),setter_gate.index('NSClassFromString(@"TTPlayerView2")'))
+  self.assertLess(setter_gate.index('[view class] != cls'),setter_gate.index('DYYYGetBool(@"DYYYEnableFullScreen")'))
+  self.assertLess(setter_gate.index('DYYYGetBool(@"DYYYEnableFullScreen")'),setter_gate.index('DYYYPlayerGeomInLiveHierarchy(view)'))
+  self.assertIn('return view.window && DYYYPlayerGeomInLiveHierarchy(view);',setter_gate)
   t=self.x;regions=[]
   while '// DYYYPlayerGeomProbe-BEGIN' in t:
    i=t.index('// DYYYPlayerGeomProbe-BEGIN');j=t.index('// DYYYPlayerGeomProbe-END',i)+len('// DYYYPlayerGeomProbe-END')
@@ -220,4 +283,45 @@ class FourSource(unittest.TestCase):
   self.assertIn(NEW_COND,self.x)
   for forbidden in ['.frame =','.bounds =','.center =','addSubview:','removeFromSuperview']:
    self.assertNotIn(forbidden,xb)
+ def test_probe_helper_definitions_and_detach_readback(self):
+  c=(S/'DYYYFullscreenCoordinator.m').read_text();h=(S/'DYYYFullscreenCoordinator.h').read_text()
+  code=mask(c)
+  calls=set(re.findall(r'\b(DYYYPlayer\w*)\s*\(',code))
+  definitions=set(re.findall(r'\b(DYYYPlayer\w*)\s*\([^;{}]*\)\s*\{',code))
+  self.assertEqual(calls,definitions,'undefined diagnostic C helper')
+  end=function(c,'static void DYYYPlayerSetterEnd(')
+  self.assertIn('if (!ticket) return;',end)
+  self.assertNotIn('liveProbeSetterView:',end,'after records must survive reparent/detach during orig')
+  self.assertIn('CGFloat windowWidth = window ? window.bounds.size.width : 0.0;',end)
+  self.assertIn('CGFloat windowHeight = window ? window.bounds.size.height : 0.0;',end)
+  self.assertIn('CGRect actualBounds = view.bounds',end);self.assertIn('actualCenter = view.center',end)
+  for kind,arg in [('Bounds','CGRect'),('Center','CGPoint')]:
+   self.assertIn('+ (NSUInteger)beginPlayer'+kind+'Setter:(UIView *)view proposed:('+arg+')proposed forwarded:('+arg+')forwarded;',h)
+   for sig in ['+ (NSUInteger)beginPlayer'+kind+'Setter:', '+ (void)endPlayer'+kind+'Setter:']:
+    body=function(c,sig);self.assertIn('@try',body);self.assertIn('@catch',body)
+ def test_probe_reservation_model_nested_and_abandoned(self):
+  # Abstract accounting model tied to production guards, not execution of Objective-C.
+  c=(S/'DYYYFullscreenCoordinator.m').read_text()
+  for token in ['gDYYYPlayerGeomReservedPairSamples += 2','gDYYYPlayerGeomReservedPairSamples--;','gDYYYPlayerGeomNextTicket >= 24','gDYYYPlayerGeomSamples + gDYYYPlayerGeomReservedPairSamples + 2 > 96']:
+   self.assertIn(token,c)
+  def reserve(s):
+   n,r,t=s
+   if t>=24 or n+r+2>96:return s,False
+   return (n+1,r+1,t+1),True # reserved pair, then before emitted
+  def ordinary(s):
+   n,r,t=s
+   return (n+1,r,t) if n+r<96 else s
+  def finish(s):
+   n,r,t=s
+   return (n+1,r-1,t) if r else s
+  s=(0,0,0)
+  for _ in range(24):s,ok=reserve(s);self.assertTrue(ok)
+  self.assertEqual(s,(24,24,24));s,ok=reserve(s);self.assertFalse(ok)
+  for _ in range(120):s=ordinary(s);self.assertLessEqual(s[0]+s[1],96)
+  self.assertEqual(s,(72,24,24))
+  for _ in range(24):s=finish(s);self.assertLessEqual(s[0]+s[1],96)
+  self.assertEqual(s,(96,0,24))
+  s,ok=reserve((95,0,0));self.assertFalse(ok);self.assertEqual(s,(95,0,0))
+  s,ok=reserve((94,0,0));self.assertTrue(ok);self.assertEqual(s,(95,1,1))
+  self.assertEqual(ordinary(s),s,'an abandoned/throwing setter cannot overspend reserved capacity')
 if __name__=='__main__':unittest.main(verbosity=2)

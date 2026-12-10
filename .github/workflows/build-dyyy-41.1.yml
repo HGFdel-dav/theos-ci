@@ -65,7 +65,7 @@ jobs:
         run: |
           set -euxo pipefail
           cd debs/DYYY
-          PACKAGE_VERSION='2.3-1+niubi41.1.12'
+          PACKAGE_VERSION='2.3-1+niubi41.1.13'
           DEB=$(find packages -maxdepth 1 -type f -name '*.deb' -print -quit)
           test -n "$DEB"
           test "$(dpkg-deb -f "$DEB" Version)" = "$PACKAGE_VERSION"
@@ -101,7 +101,7 @@ jobs:
       - name: Upload package-backed DYYY artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DYYY-41.1.12-${{ matrix.scheme }}
+          name: DYYY-41.1.13-${{ matrix.scheme }}
           if-no-files-found: error
           path: artifacts/${{ matrix.scheme }}/
 
@@ -109,7 +109,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: DYYY-41.1.12-evidence-${{ matrix.scheme }}
+          name: DYYY-41.1.13-evidence-${{ matrix.scheme }}
           if-no-files-found: warn
           path: test-evidence/${{ matrix.scheme }}/
 
@@ -127,12 +127,12 @@ jobs:
       - name: Download rootless artifact
         uses: actions/download-artifact@v4
         with:
-          name: DYYY-41.1.12-rootless
+          name: DYYY-41.1.13-rootless
           path: artifacts/rootless
       - name: Download roothide artifact
         uses: actions/download-artifact@v4
         with:
-          name: DYYY-41.1.12-roothide
+          name: DYYY-41.1.13-roothide
           path: artifacts/roothide
       - name: Recheck hashes, architectures, version and DEB payload identity
         shell: bash
@@ -147,14 +147,14 @@ jobs:
             lipo "$DIR/DYYY.dylib" -verify_arch arm64 arm64e
             DEB=$(find "$DIR" -maxdepth 1 -type f -name '*.deb' -print -quit)
             test -n "$DEB"
-            test "$(dpkg-deb -f "$DEB" Version)" = '2.3-1+niubi41.1.12'
+            test "$(dpkg-deb -f "$DEB" Version)" = '2.3-1+niubi41.1.13'
             TMP=$(mktemp -d "$RUNNER_TEMP/dyyy-final.XXXXXX")
             trap 'rm -rf "$TMP"' EXIT
             dpkg-deb -x "$DEB" "$TMP/root"
             PAYLOAD=$(find "$TMP/root" -type f -name DYYY.dylib -print -quit)
             test -n "$PAYLOAD"
             cmp "$DIR/DYYY.dylib" "$PAYLOAD"
-            python3 -S ci/dyyy-regex-cache/verify_package.py --deb "$DEB" --scheme "$scheme" --source debs/DYYY --version '2.3-1+niubi41.1.12' --built-dylib "$DIR/DYYY.dylib" --output "final-verify/$scheme"
+            python3 -S ci/dyyy-regex-cache/verify_package.py --deb "$DEB" --scheme "$scheme" --source debs/DYYY --version '2.3-1+niubi41.1.13' --built-dylib "$DIR/DYYY.dylib" --output "final-verify/$scheme"
             python3 -S ci/dyyy-four-work/verify_symbols.py --image "$PAYLOAD" --output "final-verify/$scheme/symbol-gate"
             rm -rf "$TMP"
             echo "PASS: $scheme versioned DEB, dual-slice dylib, SHA256, and payload identity"
@@ -162,7 +162,7 @@ jobs:
       - name: Upload final static verification
         uses: actions/upload-artifact@v4
         with:
-          name: DYYY-41.1.12-final-verification
+          name: DYYY-41.1.13-final-verification
           if-no-files-found: error
           path: final-verify/
       - name: Record verified build summary

@@ -1042,6 +1042,11 @@ static NSTimeInterval gDYYYPlayerGeomLastAccepted;
 static NSString *gDYYYPlayerGeomLastEvent;
 static CGRect gDYYYPlayerGeomLastFrame;
 static CGRect gDYYYPlayerGeomLastBounds;
+static NSUInteger gDYYYPlayerGeomSequence;
+static unsigned long long gDYYYPlayerGeomSkippedScans;
+static NSUInteger gDYYYPlayerGeomPairAttempts;
+static NSUInteger gDYYYPlayerGeomNextTicket;
+static NSUInteger gDYYYPlayerGeomReservedPairSamples;
 
 static NSString *DYYYPlayerGeomClassName(UIView *view) {
     if (!view) return @"-";
@@ -1064,19 +1069,31 @@ static BOOL DYYYPlayerGeomInLiveHierarchy(UIView *view) {
     }
     return NO;
 }
-static void DYYYPlayerGeomEmit(NSString *line) {
+static void DYYYPlayerGeomWriteLine(NSString *payload, BOOL pairReservation) {
+    if (![NSThread isMainThread] || !payload) return;
+    if (pairReservation) { if (!gDYYYPlayerGeomReservedPairSamples) return; gDYYYPlayerGeomReservedPairSamples--; }
+    else if (gDYYYPlayerGeomSamples + gDYYYPlayerGeomReservedPairSamples >= 96) return;
+    NSUInteger sequence = ++gDYYYPlayerGeomSequence;
+    unsigned long long millis = (unsigned long long)(CACurrentMediaTime() * 1000.0);
+    unsigned long long skipped = __atomic_load_n(&gDYYYPlayerGeomSkippedScans, __ATOMIC_RELAXED);
+    NSString *prefix = [NSString stringWithFormat:@"q=%lu ms=%llu skip=%llu ", (unsigned long)sequence, millis, skipped];
+    NSString *line = nil;
+    for (NSUInteger cap = 220; cap > 0; cap--) {
+        NSString *part = payload.length > cap ? [payload substringToIndex:cap] : payload;
+        NSString *candidate = [prefix stringByAppendingString:part];
+        if ([[candidate dataUsingEncoding:NSUTF8StringEncoding] length] <= 240) { line = candidate; break; }
+    }
+    if (!line) return;
+    gDYYYPlayerGeomSamples++;
     static dispatch_queue_t queue;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ queue = dispatch_queue_create("com.dyyy.live-geometry-probe", DISPATCH_QUEUE_SERIAL); });
-    dispatch_async(queue, ^{
-        @try {
-            DYYYNSLog(@"[DYYYPlayerGeomProbe] %@", line);
-        } @catch (__unused NSException *exception) {
-        }
-    });
+    dispatch_async(queue, ^{ @try { DYYYNSLog(@"[DYYYPlayerGeomProbe] %@", line); } @catch (__unused NSException *exception) {} });
 }
+static void DYYYPlayerGeomEmit(NSString *payload) { DYYYPlayerGeomWriteLine(payload, NO); }
+static void DYYYPlayerGeomEmitPair(NSString *payload) { DYYYPlayerGeomWriteLine(payload, YES); }
 + (BOOL)dyyy_playerGeomGate {
-    if (gDYYYPlayerGeomAttempts >= 128 || gDYYYPlayerGeomSamples >= 96) return NO;
+    if (gDYYYPlayerGeomAttempts >= 128 || gDYYYPlayerGeomSamples + gDYYYPlayerGeomReservedPairSamples >= 96) return NO;
     if (![NSThread isMainThread]) return NO;
     return DYYYGetBool(@"DYYYEnableFullScreen") && DYYYGetBool(@"DYYYUserAgreementAccepted");
 }
@@ -1107,7 +1124,6 @@ static void DYYYPlayerGeomEmit(NSString *line) {
             DYYYPlayerGeomClassName(grandSuperview), DYYYPlayerGeomRect(grandSuperview.frame),
             view.window.bounds.size.width, view.window.bounds.size.height, (long)orientation];
         if (line.length > 240) line = [line substringToIndex:240];
-        gDYYYPlayerGeomSamples++;
         DYYYPlayerGeomEmit(line);
     } @catch (__unused NSException *exception) {
     }
@@ -1127,7 +1143,6 @@ static void DYYYPlayerGeomEmit(NSString *line) {
             DYYYPlayerGeomClassName(media), DYYYPlayerGeomRect(media.frame), DYYYPlayerGeomRect(media.bounds),
             container.window.bounds.size.width, container.window.bounds.size.height];
         if (line.length > 240) line = [line substringToIndex:240];
-        gDYYYPlayerGeomSamples++;
         DYYYPlayerGeomEmit(line);
     } @catch (__unused NSException *exception) {
     }
@@ -1145,8 +1160,8 @@ static NSUInteger gDYYYPlayerGeomProbeProposals;
         dispatch_once(&once, ^{ playerClass = NSClassFromString(@"TTPlayerView2"); });
         if (!playerClass || [view class] != playerClass) return;
         if (![NSThread isMainThread]) return;
-        if (!DYYYGetBool(@"DYYYEnableFullScreen")) return;
-        if (!DYYYPlayerGeomInLiveHierarchy(view)) return;
+        if (!DYYYGetBool(@"DYYYEnableFullScreen") || !DYYYGetBool(@"DYYYUserAgreementAccepted")) return;
+        if (!DYYYPlayerGeomInLiveHierarchy(view) || gDYYYPlayerGeomSamples + gDYYYPlayerGeomReservedPairSamples >= 96) return;
         static CGRect lastFrame;
         static NSTimeInterval lastTime;
         NSTimeInterval now = CACurrentMediaTime();
@@ -1163,6 +1178,77 @@ static NSUInteger gDYYYPlayerGeomProbeProposals;
         DYYYPlayerGeomEmit(line);
     } @catch (__unused NSException *exception) {
     }
+}
++ (void)recordLiveBlackScanSkipped {
+    // This method is called only from the exact existing skip branch; count every actual skip.
+    unsigned long long count = __atomic_add_fetch(&gDYYYPlayerGeomSkippedScans, 1, __ATOMIC_RELAXED);
+    // Emit only the first and each sixteenth cumulative sample; never let scan rows consume the setter budget.
+    if (count != 1 && (count % 16) != 0) return;
+    @try {
+        if (![NSThread isMainThread] || !DYYYGetBool(@"DYYYUserAgreementAccepted") ||
+            (!DYYYGetBool(@"DYYYEnableFullScreen") && !DYYYGetBool(@"DYYYEnableCommentBlur"))) return;
+        static NSUInteger scanRows; static NSTimeInterval lastScanTime;
+        NSTimeInterval now = CACurrentMediaTime();
+        if (scanRows >= 8 || (scanRows && now - lastScanTime < 0.25) ||
+            gDYYYPlayerGeomSamples + gDYYYPlayerGeomReservedPairSamples >= 96) return;
+        scanRows++; lastScanTime = now;
+        DYYYPlayerGeomEmit([NSString stringWithFormat:@"v=%@ ev=black-scan-skip n=%llu", DYYY_VERSION, count]);
+    } @catch (__unused NSException *exception) {
+    }
+}
++ (BOOL)liveProbeSetterView:(UIView *)view {
+    // Never inspect UIKit objects from a background setter callback.
+    if (![NSThread isMainThread] || !view) return NO;
+    static Class cls; static dispatch_once_t once;
+    dispatch_once(&once, ^{ cls = NSClassFromString(@"TTPlayerView2"); });
+    // Reject almost all process-wide UIView setters before preference reads or hierarchy traversal.
+    if (!cls || [view class] != cls) return NO;
+    if (!DYYYGetBool(@"DYYYEnableFullScreen") || !DYYYGetBool(@"DYYYUserAgreementAccepted")) return NO;
+    return view.window && DYYYPlayerGeomInLiveHierarchy(view);
+}
+static NSString *DYYYPlayerPoint(CGPoint point) { return [NSString stringWithFormat:@"%.2f,%.2f", point.x, point.y]; }
+static NSUInteger DYYYPlayerSetterBegin(UIView *view, BOOL center, CGRect proposed, CGRect forwarded) {
+    if (![DYYYFullscreenCoordinator liveProbeSetterView:view]) return 0;
+    if (gDYYYPlayerGeomPairAttempts >= 128 || gDYYYPlayerGeomNextTicket >= 24 || gDYYYPlayerGeomSamples + gDYYYPlayerGeomReservedPairSamples + 2 > 96) return 0;
+    static const void *lastViewIdentity[2]; static CGRect lastProposed[2], lastForwarded[2]; static NSTimeInterval lastTime[2];
+    // Raw identity is comparison-only: never dereferenced, logged, or retained.
+    NSUInteger slot = center ? 1 : 0; NSTimeInterval now = CACurrentMediaTime();
+    const void *identity = (__bridge const void *)view;
+    if (lastViewIdentity[slot] == identity && CGRectEqualToRect(lastProposed[slot], proposed) && CGRectEqualToRect(lastForwarded[slot], forwarded) && now-lastTime[slot] < 0.10) return 0;
+    lastViewIdentity[slot] = identity; lastProposed[slot] = proposed; lastForwarded[slot] = forwarded; lastTime[slot] = now;
+    NSUInteger ticket = ++gDYYYPlayerGeomNextTicket; gDYYYPlayerGeomPairAttempts++; gDYYYPlayerGeomReservedPairSamples += 2;
+    NSString *req = center ? DYYYPlayerPoint(proposed.origin) : DYYYPlayerGeomRect(proposed);
+    NSString *out = center ? DYYYPlayerPoint(forwarded.origin) : DYYYPlayerGeomRect(forwarded);
+    DYYYPlayerGeomEmitPair([NSString stringWithFormat:@"ev=%@-before id=%lu req=%@ out=%@", center ? @"setCenter" : @"setBounds", (unsigned long)ticket, req, out]);
+    return ticket;
+}
+static void DYYYPlayerSetterEnd(UIView *view, BOOL center, NSUInteger ticket) {
+    if (!ticket) return;
+    // The ticket proves the view passed the probe gate before %orig; observe even if UIKit reparents it during the call.
+    CGRect actualBounds = view.bounds, frame = view.frame; CGPoint actualCenter = view.center;
+    UIWindow *window = view.window;
+    UIInterfaceOrientation orientation = UIInterfaceOrientationUnknown;
+    if (@available(iOS 13.0, *)) orientation = window.windowScene.interfaceOrientation;
+    CGFloat windowWidth = window ? window.bounds.size.width : 0.0;
+    CGFloat windowHeight = window ? window.bounds.size.height : 0.0;
+    NSString *actual = center ? DYYYPlayerPoint(actualCenter) : DYYYPlayerGeomRect(actualBounds);
+    DYYYPlayerGeomEmitPair([NSString stringWithFormat:@"ev=%@-after id=%lu actual=%@ frame=%@ ori=%ld win=%.0fx%.0f", center ? @"setCenter" : @"setBounds", (unsigned long)ticket, actual, DYYYPlayerGeomRect(frame), (long)orientation, windowWidth, windowHeight]);
+}
++ (NSUInteger)beginPlayerBoundsSetter:(UIView *)view proposed:(CGRect)proposed forwarded:(CGRect)forwarded {
+    @try { return DYYYPlayerSetterBegin(view, NO, proposed, forwarded); }
+    @catch (__unused NSException *exception) { return 0; }
+}
++ (void)endPlayerBoundsSetter:(UIView *)view ticket:(NSUInteger)ticket {
+    @try { DYYYPlayerSetterEnd(view, NO, ticket); }
+    @catch (__unused NSException *exception) { /* diagnostic failures never alter UIKit's completed setter */ }
+}
++ (NSUInteger)beginPlayerCenterSetter:(UIView *)view proposed:(CGPoint)proposed forwarded:(CGPoint)forwarded {
+    @try { return DYYYPlayerSetterBegin(view, YES, (CGRect){proposed, CGSizeZero}, (CGRect){forwarded, CGSizeZero}); }
+    @catch (__unused NSException *exception) { return 0; }
+}
++ (void)endPlayerCenterSetter:(UIView *)view ticket:(NSUInteger)ticket {
+    @try { DYYYPlayerSetterEnd(view, YES, ticket); }
+    @catch (__unused NSException *exception) { /* diagnostic failures never alter UIKit's completed setter */ }
 }
 // DYYYPlayerGeomProbe-END
 @end

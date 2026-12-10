@@ -11248,8 +11248,11 @@ static Class tabBarButtonClass = nil;
         }
     }
 
-    if ((DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) &&
-        ![DYYYFullscreenCoordinator isInLivePlayerHierarchy:self]) {
+    // DYYYPlayerGeom41113-BEGIN
+    BOOL blackScanEnabled = DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur");
+    BOOL skipLiveBlackScan = blackScanEnabled && [DYYYFullscreenCoordinator isInLivePlayerHierarchy:self];
+    // DYYYPlayerGeom41113-END
+    if (blackScanEnabled && !skipLiveBlackScan) {
         UIViewController *vc = nil;
         for (UIView *subview in self.subviews) {
             if (subview.hidden || !subview.backgroundColor || !CGColorEqualToColor(subview.backgroundColor.CGColor, UIColor.blackColor.CGColor)) continue;
@@ -11258,6 +11261,11 @@ static Class tabBarButtonClass = nil;
             subview.hidden = YES;
         }
     }
+    // DYYYPlayerGeom41113-BEGIN
+    else if (skipLiveBlackScan) {
+        [DYYYFullscreenCoordinator recordLiveBlackScanSkipped];
+    }
+    // DYYYPlayerGeom41113-END
 }
 
 
@@ -11268,7 +11276,14 @@ static Class tabBarButtonClass = nil;
         dispatch_async(dispatch_get_main_queue(), ^{ weakView.bounds = bounds; });
         return;
     }
-    %orig([DYYYFullscreenCoordinator boundsForMediaHost:self proposed:bounds]);
+    CGRect forwarded = [DYYYFullscreenCoordinator boundsForMediaHost:self proposed:bounds];
+    // DYYYPlayerGeom41113-BEGIN
+    NSUInteger ticket = [DYYYFullscreenCoordinator beginPlayerBoundsSetter:self proposed:bounds forwarded:forwarded];
+    // DYYYPlayerGeom41113-END
+    %orig(forwarded);
+    // DYYYPlayerGeom41113-BEGIN
+    [DYYYFullscreenCoordinator endPlayerBoundsSetter:self ticket:ticket];
+    // DYYYPlayerGeom41113-END
 }
 
 - (void)setCenter:(CGPoint)center {
@@ -11277,7 +11292,14 @@ static Class tabBarButtonClass = nil;
         dispatch_async(dispatch_get_main_queue(), ^{ weakView.center = center; });
         return;
     }
-    %orig([DYYYFullscreenCoordinator centerForMediaHost:self proposed:center]);
+    CGPoint forwarded = [DYYYFullscreenCoordinator centerForMediaHost:self proposed:center];
+    // DYYYPlayerGeom41113-BEGIN
+    NSUInteger ticket = [DYYYFullscreenCoordinator beginPlayerCenterSetter:self proposed:center forwarded:forwarded];
+    // DYYYPlayerGeom41113-END
+    %orig(forwarded);
+    // DYYYPlayerGeom41113-BEGIN
+    [DYYYFullscreenCoordinator endPlayerCenterSetter:self ticket:ticket];
+    // DYYYPlayerGeom41113-END
 }
 
 - (void)setFrame:(CGRect)frame {
