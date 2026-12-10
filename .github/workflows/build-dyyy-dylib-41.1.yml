@@ -1,0 +1,77 @@
+name: DYYY arm64e dylib
+
+on:
+  push:
+    branches: [dyyy-dylib-41.1-local-20261211]
+    paths:
+      - '.github/workflows/build-dyyy-dylib-41.1.yml'
+      - 'ci/dyyy-dylib/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  SOURCE_COMMIT: 1c5318b232e233bd6920601623d0808232d3fac1
+  PRODUCT_VERSION: 2.3-1+niubi41.1.13
+
+jobs:
+  build:
+    name: DYYY arm64e thin dylib only
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - name: Checkout configuration
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout exact approved DYYY source
+        uses: actions/checkout@v4
+        with:
+          ref: 1c5318b232e233bd6920601623d0808232d3fac1
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate source identity and new workflow contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p test-evidence
+          python3 -S -m unittest discover -s ci/dyyy-dylib -p 'test_*.py' -v
+          python3 -S ci/dyyy-dylib/check_source.py --source source
+
+      - name: Preserve full source and native regression gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p test-evidence/source
+          python3 -S ci/dyyy-dylib/check_source.py --source source > test-evidence/source/PINNED-SOURCE.json
+          ( cd source && python3 -S ci/dyyy-four-work/check_inputs.py && python3 -S ci/dyyy-four-work/test_symbols.py ) > test-evidence/source/input-gates.log 2>&1
+          ( cd source && python3 -S ci/dyyy-four-work/run_ci.py --output "$GITHUB_WORKSPACE/test-evidence/source/regressions" )
+
+      - name: Prepare pinned Theos, iOS 15.5 SDK and prebuilt signer
+        shell: bash
+        run: bash ci/dyyy-dylib/setup.sh
+
+      - name: Build and verify the signed arm64e dylib
+        shell: bash
+        run: bash ci/dyyy-dylib/build.sh
+
+      - name: Upload verified dylib delivery
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.13-arm64e-dylib-${{ github.sha }}
+          if-no-files-found: error
+          path: artifacts/
+
+      - name: Upload bounded diagnostics even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-dylib-evidence-${{ github.sha }}
+          if-no-files-found: warn
+          path: test-evidence/
