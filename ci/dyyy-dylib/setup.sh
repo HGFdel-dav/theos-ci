@@ -5,6 +5,12 @@ if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != x86_64 ]; then
   echo 'This script requires an Intel macOS CI runner' >&2; exit 2
 fi
 : "${GITHUB_WORKSPACE:?}" "${RUNNER_TEMP:?}" "${GITHUB_ENV:?}"
+# xtrace is intentional: the previous one-off run exited during setup before Theos.
+# Never pass credentials to this script; command traces contain only pinned public URLs.
+PS4='+setup:${LINENO}: '
+set -x
+setup_failed() { local rc=$?; printf 'SETUP_FAILED rc=%s line=%s command=%s\n' "$rc" "${BASH_LINENO[0]:-?}" "$BASH_COMMAND" >&2; }
+trap setup_failed ERR
 ROOT="$GITHUB_WORKSPACE"
 mkdir -p "$ROOT/test-evidence"
 THEOS_COMMIT=958fea4f779943505b15b93c88bb4db8d97b346d
@@ -19,15 +25,15 @@ fi
 curl --fail --location --max-time 120 https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64 --output "$LDID"
 echo "$LDID_SHA  $LDID" | shasum -a 256 -c -
 chmod 755 "$LDID"
-xcrun --find clang >/dev/null
-xcrun --find dsymutil >/dev/null
-xcrun --find nm >/dev/null
-xcrun --find dyld_info >/dev/null
-file -b "$LDID" | grep -q 'Mach-O 64-bit x86_64 executable'
-otool -L "$LDID" > "$ROOT/test-evidence/ldid-dependencies.log"
-# This pinned signer must not depend on a mutable Homebrew installation.
+bash "$ROOT/ci/dyyy-dylib/resolve_xcrun_tools.sh" "$ROOT/test-evidence" clang dsymutil nm dyld_info
+lipo -verify_arch x86_64 "$LDID" > "$ROOT/test-evidence/ldid-lipo.log" 2>"$ROOT/test-evidence/ldid-lipo.stderr" || { echo 'LDID_ARCH_VERIFY_FAILED' >&2; cat "$ROOT/test-evidence/ldid-lipo.stderr" >&2; exit 13; }
+file_info="$(file -b "$LDID" 2>"$ROOT/test-evidence/ldid-file.stderr")" || { cat "$ROOT/test-evidence/ldid-file.stderr" >&2; exit 12; }
+printf 'LDID_FILE %s\n' "$file_info" | tee "$ROOT/test-evidence/ldid-file.log"
+if ! otool -L "$LDID" > "$ROOT/test-evidence/ldid-dependencies.log" 2>"$ROOT/test-evidence/ldid-otool.stderr"; then
+  echo 'LDID_OTOOL_FAILED' >&2; cat "$ROOT/test-evidence/ldid-otool.stderr" >&2; exit 14
+fi
 if grep -E '/usr/local/|/opt/homebrew/' "$ROOT/test-evidence/ldid-dependencies.log"; then
-  echo 'Unexpected external signer dependency' >&2; exit 1
+  echo 'LDID_HAS_NON_SYSTEM_DYNAMIC_DEPENDENCY' >&2; exit 15
 fi
 
 git init "$THEOS"
