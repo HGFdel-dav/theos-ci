@@ -20,8 +20,9 @@ def validate(w,b,s):
  require(b.index('check_source.py')<b.index('mkdir "$ROOT/artifacts"'),'source check before delivery')
  for t in ['make package','make stage','make install','make do','make clean','dpkg','brew install','apt-get install','git push','ssh ','scp ']:
   require(t not in code(w+'\n'+b+'\n'+s),'forbidden: '+t)
- for t in ['958fea4f779943505b15b93c88bb4db8d97b346d','4a48e5409f8ea6ac422c44d91b86fa0f8ae010ff','d15baf446b7908b202210f3d852e8ba794c6fba4d7f83fe55f9db89b2a2ff9f6','iPhoneOS15.5.sdk','shasum -a 256 -c -','submodule update --init --recursive','SETUP_FAILED','BASH_COMMAND','resolve_xcrun_tools.sh','lipo -verify_arch x86_64','LDID_ARCH_VERIFY_FAILED']:
+ for t in ['958fea4f779943505b15b93c88bb4db8d97b346d','4a48e5409f8ea6ac422c44d91b86fa0f8ae010ff','d15baf446b7908b202210f3d852e8ba794c6fba4d7f83fe55f9db89b2a2ff9f6','iPhoneOS15.5.sdk','shasum -a 256 -c -','submodule update --init --recursive','SETUP_FAILED','BASH_COMMAND','resolve_xcrun_tools.sh','lipo "$LDID" -verify_arch x86_64','LDID_ARCH_VERIFY_FAILED']:
   require(t in s,'setup pin/diagnostic: '+t)
+ require('lipo -verify_arch x86_64 "$LDID"' not in s,'lipo input must precede operation')
  for text in [b,s]:require('requires an Intel macOS CI runner' in text and 'exit 2' in text,'host fail-closed gate')
  require('"$LDID" -h' not in s,'ldid -h is not help')
  require('--source-only' not in w,'native CI regression retained')

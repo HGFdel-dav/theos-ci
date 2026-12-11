@@ -26,7 +26,7 @@ curl --fail --location --max-time 120 https://github.com/ProcursusTeam/ldid/rele
 echo "$LDID_SHA  $LDID" | shasum -a 256 -c -
 chmod 755 "$LDID"
 bash "$ROOT/ci/dyyy-dylib/resolve_xcrun_tools.sh" "$ROOT/test-evidence" clang dsymutil nm dyld_info
-lipo -verify_arch x86_64 "$LDID" > "$ROOT/test-evidence/ldid-lipo.log" 2>"$ROOT/test-evidence/ldid-lipo.stderr" || { echo 'LDID_ARCH_VERIFY_FAILED' >&2; cat "$ROOT/test-evidence/ldid-lipo.stderr" >&2; exit 13; }
+lipo "$LDID" -verify_arch x86_64 > "$ROOT/test-evidence/ldid-lipo.log" 2>"$ROOT/test-evidence/ldid-lipo.stderr" || { echo 'LDID_ARCH_VERIFY_FAILED' >&2; cat "$ROOT/test-evidence/ldid-lipo.stderr" >&2; exit 13; }
 file_info="$(file -b "$LDID" 2>"$ROOT/test-evidence/ldid-file.stderr")" || { cat "$ROOT/test-evidence/ldid-file.stderr" >&2; exit 12; }
 printf 'LDID_FILE %s\n' "$file_info" | tee "$ROOT/test-evidence/ldid-file.log"
 if ! otool -L "$LDID" > "$ROOT/test-evidence/ldid-dependencies.log" 2>"$ROOT/test-evidence/ldid-otool.stderr"; then
