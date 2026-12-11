@@ -1,0 +1,76 @@
+apply plugin: 'com.android.application'
+apply plugin: 'kotlin-android'
+
+android {
+    namespace 'dev.magpie.gateway'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'dev.magpie.gateway'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.5336'
+        ndk {
+            // 只打 arm64：Go 二进制是 GOARCH=arm64，x86 模拟器装不上也无所谓，
+            // 少一份 abi 就少一份被误装到不兼容设备的可能。
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    signingConfigs {
+        release {
+            def kp = new Properties()
+            def kf = rootProject.file('keystore.properties')
+            if (kf.exists()) {
+                kf.withInputStream { kp.load(it) }
+                storeFile rootProject.file(kp['storeFile'])
+                storePassword kp['storePassword']
+                keyAlias kp['keyAlias']
+                keyPassword kp['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // R8：dex 2.04MB → 约 0.6MB。这里敢开，是因为工程接触面很小：
+            // 无反射、无 JNI（libmagpie.so 是被 ProcessBuilder exec 的子进程，
+            // 不走 System.loadLibrary）、无 addJavascriptInterface。
+            // 规则见 app/proguard-rules.pro。
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
+                          'proguard-rules.pro'
+            signingConfig signingConfigs.release
+        }
+        debug {
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    // Go 二进制以 libmagpie.so 的名字塞进 jniLibs：只有 lib*.so 才会被打进
+    // APK 的 lib/<abi>/ 并解压到 nativeLibraryDir。useLegacyPackaging 让它在
+    // 安装时就解压落盘（Android 6+ 默认从 APK 内 mmap，exec 不了），
+    // 拿到一个真实路径才能复制出去执行。
+    packagingOptions {
+        jniLibs {
+            // 安装时解压到 nativeLibraryDir，拿到真实路径才能 exec。
+            // 同时让 AGP 用 deflate 压 .so：Go 二进制压得动，93.7MB → 约 40MB。
+            // （先前这里配了 noCompress 'so'，等于强制 Stored，包肥到 94MB）
+            useLegacyPackaging true
+        }
+    }
+}
+
+dependencies {
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+}
