@@ -1042,6 +1042,7 @@ static NSTimeInterval gDYYYPlayerGeomLastAccepted;
 static NSString *gDYYYPlayerGeomLastEvent;
 static CGRect gDYYYPlayerGeomLastFrame;
 static CGRect gDYYYPlayerGeomLastBounds;
+static NSUInteger gDYYYPlayerGeomSequence;
 
 static NSString *DYYYPlayerGeomClassName(UIView *view) {
     if (!view) return @"-";
@@ -1064,7 +1065,19 @@ static BOOL DYYYPlayerGeomInLiveHierarchy(UIView *view) {
     }
     return NO;
 }
-static void DYYYPlayerGeomEmit(NSString *line) {
+static void DYYYPlayerGeomEmit(NSString *payload) {
+    if (![NSThread isMainThread] || !payload || gDYYYPlayerGeomSamples >= 96) return;
+    NSUInteger sequence = ++gDYYYPlayerGeomSequence;
+    unsigned long long millis = (unsigned long long)(CACurrentMediaTime() * 1000.0);
+    NSString *prefix = [NSString stringWithFormat:@"q=%lu ms=%llu ", (unsigned long)sequence, millis];
+    NSString *line = nil;
+    for (NSUInteger cap = 220; cap > 0; cap--) {
+        NSString *part = payload.length > cap ? [payload substringToIndex:cap] : payload;
+        NSString *candidate = [prefix stringByAppendingString:part];
+        if ([[candidate dataUsingEncoding:NSUTF8StringEncoding] length] <= 240) { line = candidate; break; }
+    }
+    if (!line) return;
+    gDYYYPlayerGeomSamples++;
     static dispatch_queue_t queue;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ queue = dispatch_queue_create("com.dyyy.live-geometry-probe", DISPATCH_QUEUE_SERIAL); });
@@ -1107,7 +1120,6 @@ static void DYYYPlayerGeomEmit(NSString *line) {
             DYYYPlayerGeomClassName(grandSuperview), DYYYPlayerGeomRect(grandSuperview.frame),
             view.window.bounds.size.width, view.window.bounds.size.height, (long)orientation];
         if (line.length > 240) line = [line substringToIndex:240];
-        gDYYYPlayerGeomSamples++;
         DYYYPlayerGeomEmit(line);
     } @catch (__unused NSException *exception) {
     }
@@ -1127,7 +1139,6 @@ static void DYYYPlayerGeomEmit(NSString *line) {
             DYYYPlayerGeomClassName(media), DYYYPlayerGeomRect(media.frame), DYYYPlayerGeomRect(media.bounds),
             container.window.bounds.size.width, container.window.bounds.size.height];
         if (line.length > 240) line = [line substringToIndex:240];
-        gDYYYPlayerGeomSamples++;
         DYYYPlayerGeomEmit(line);
     } @catch (__unused NSException *exception) {
     }
@@ -1145,8 +1156,8 @@ static NSUInteger gDYYYPlayerGeomProbeProposals;
         dispatch_once(&once, ^{ playerClass = NSClassFromString(@"TTPlayerView2"); });
         if (!playerClass || [view class] != playerClass) return;
         if (![NSThread isMainThread]) return;
-        if (!DYYYGetBool(@"DYYYEnableFullScreen")) return;
-        if (!DYYYPlayerGeomInLiveHierarchy(view)) return;
+        if (!DYYYGetBool(@"DYYYEnableFullScreen") || !DYYYGetBool(@"DYYYUserAgreementAccepted")) return;
+        if (!DYYYPlayerGeomInLiveHierarchy(view) || gDYYYPlayerGeomSamples >= 96) return;
         static CGRect lastFrame;
         static NSTimeInterval lastTime;
         NSTimeInterval now = CACurrentMediaTime();
