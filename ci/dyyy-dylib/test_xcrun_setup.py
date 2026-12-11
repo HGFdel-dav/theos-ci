@@ -6,7 +6,8 @@ HERE=Path(__file__).resolve().parent
 class XcrunTests(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory(prefix='dyyy-xcrun-');self.root=Path(self.tmp.name);self.bin=self.root/'bin';self.bin.mkdir();self.evidence=self.root/'evidence';self.paths=self.root/'tool-paths';self.paths.mkdir()
-  for tool in ('clang','dsymutil','nm','dyld_info'):(self.paths/tool).write_text('tool fixture')
+  for tool in ('clang','dsymutil','nm','dyld_info'):
+   p=self.paths/tool;p.write_text('tool fixture');p.chmod(0o755)
   x=self.bin/'xcrun';x.write_text('#!/bin/bash\nif [[ "$1" != --find ]]; then exit 91; fi\nt="$2"\necho "$t" >> "$CALL_LOG"\nif [[ "$t" == "$FAIL_TOOL" ]]; then echo missing-$t >&2; exit 42; fi\nprintf "%s\\n" "$TOOL_DIR/$t"\n');x.chmod(0o755)
   self.env=dict(os.environ,PATH=str(self.bin)+os.pathsep+os.environ['PATH'],CALL_LOG=str(self.root/'calls.log'),TOOL_DIR=str(self.paths),FAIL_TOOL='')
  def tearDown(self):self.tmp.cleanup()

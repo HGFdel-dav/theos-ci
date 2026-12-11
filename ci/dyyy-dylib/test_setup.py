@@ -27,8 +27,9 @@ class SetupTests(unittest.TestCase):
   self.env=base
  def tearDown(self):self.tmp.cleanup()
  def run_script(self,script=None,extra=None):
-  env=dict(self.env);env.update(extra or {});p=self.workspace/'ci/dyyy-dylib';p.mkdir(parents=True,exist_ok=True)
-  for stale in [self.runner/'dyyy-ldid',self.runner/'dyyy-theos',self.runner/'dyyy-sdks']:shutil.rmtree(stale,ignore_errors=True) if stale.is_dir() else stale.unlink(missing_ok=True)
+  env=dict(self.env);env.update(extra or {});p=self.workspace/'ci/dyyy-dylib';shutil.rmtree(p,ignore_errors=True);p.mkdir(parents=True)
+  for stale in [self.runner/'dyyy-ldid',self.runner/'dyyy-theos',self.runner/'dyyy-sdks']:
+   shutil.rmtree(stale,ignore_errors=True) if stale.is_dir() else stale.unlink(missing_ok=True)
   shutil.rmtree(self.workspace/'test-evidence',ignore_errors=True);self.calls.write_text('')
   for name in ['setup.sh','resolve_xcrun_tools.sh']:shutil.copyfile(HERE/name,p/name)
   f=p/'setup.sh'
