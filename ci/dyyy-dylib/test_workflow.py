@@ -9,7 +9,7 @@ def code(text):return '\n'.join(l for l in text.splitlines() if not l.lstrip().s
 def require(ok,why):
  if not ok:raise ValueError(why)
 def validate(w,b,s):
- for t in ['bash ci/dyyy-dylib/setup.sh','bash ci/dyyy-dylib/build.sh','ref: 6acf595180d47a3aea04cc9ba18e0eb6d3effb88','path: source','fetch-depth: 0','persist-credentials: false','timeout-minutes: 25','if: always()','contents: read']:
+ for t in ['bash ci/dyyy-dylib/setup.sh','bash ci/dyyy-dylib/build.sh','ref: e74c322e3e341ed97f55f0a81a1dbf27df9fc8b5','path: source','fetch-depth: 0','persist-credentials: false','timeout-minutes: 25','if: always()','contents: read']:
   require(t in w,'workflow: '+t)
  require('branches: [dyyy-dylib-41.1.14-hotpath-20261211]' in w,'wrong branch')
  require("'debs/DYYY/**'" not in w,'source push must not trigger pinned unrelated source')
@@ -39,7 +39,7 @@ class WorkflowTests(unittest.TestCase):
  def test_05_dependency_regression(self):
   with self.assertRaises(ValueError):validate(self.w,self.b,self.s+'\nbrew install ldid dpkg\n')
  def test_06_source_pin_removed(self):
-  with self.assertRaises(ValueError):validate(self.w.replace('ref: 6acf595180d47a3aea04cc9ba18e0eb6d3effb88','ref: main'),self.b,self.s)
+  with self.assertRaises(ValueError):validate(self.w.replace('ref: e74c322e3e341ed97f55f0a81a1dbf27df9fc8b5','ref: main'),self.b,self.s)
  def test_07_intermediate_collection(self):
   with self.assertRaises(ValueError):validate(self.w,self.b.replace('selected="$OBJECTS/obj/dyyy-dylib-only/DYYY.dylib"','selected="arm64e/DYYY.dylib"'),self.s)
  def test_08_signer_hash_changed(self):
