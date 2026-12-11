@@ -25,13 +25,13 @@ python3 -S "$ROOT/ci/dyyy-dylib/verify_thin.py" --image "$selected" --output "$R
 # Verify original source again before a delivery directory is created.
 python3 -S "$ROOT/ci/dyyy-dylib/check_source.py" --source "$ROOT/source" > "$ROOT/test-evidence/SOURCE-AFTER.json"
 mkdir "$ROOT/artifacts"
-name="DYYY-2.3-1+niubi41.1.13-arm64e-thin.dylib"
+name="DYYY-2.3-1+niubi41.1.14-arm64e-thin.dylib"
 cp "$selected" "$ROOT/artifacts/$name"
 cp DYYY.plist "$ROOT/artifacts/DYYY.plist"
 cp -R "$ROOT/test-evidence/built-image" "$ROOT/artifacts/verification"
 cd "$ROOT/artifacts"
 cp "$ROOT/test-evidence/SOURCE-AFTER.json" SOURCE.json
-printf 'Config commit: %s\nSource commit: %s\nNot installed or device-tested.\n' "$GITHUB_SHA" 1c5318b232e233bd6920601623d0808232d3fac1 > BUILD-INFO.txt
+printf 'Config commit: %s\nSource commit: %s\nNot installed or device-tested.\n' "$GITHUB_SHA" 6acf595180d47a3aea04cc9ba18e0eb6d3effb88 > BUILD-INFO.txt
 # Compare copied bytes and seal all delivery files using relative paths.
 cmp "$selected" "$ROOT/artifacts/$name"
 python3 -S "$ROOT/ci/dyyy-dylib/seal_delivery.py" .

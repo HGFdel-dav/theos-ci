@@ -7,7 +7,7 @@ class SealTests(unittest.TestCase):
  def setUp(self):self.t=tempfile.TemporaryDirectory(prefix='dyyy-dylib-seal-');self.r=Path(self.t.name)
  def tearDown(self):self.t.cleanup()
  def base(self):
-  (self.r/'DYYY-2.3-1+niubi41.1.13-arm64e-thin.dylib').write_bytes(b'FAKE DUMMY')
+  (self.r/'DYYY-2.3-1+niubi41.1.14-arm64e-thin.dylib').write_bytes(b'FAKE DUMMY')
   (self.r/'DYYY.plist').write_text('filter fixture')
   (self.r/'BUILD-INFO.txt').write_text('provenance')
   (self.r/'SOURCE.json').write_text('{}')
