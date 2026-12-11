@@ -11690,7 +11690,10 @@ static Class tabBarButtonClass = nil;
 - (void)layoutSubviews {
     %orig;
 
-    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
+    // 只有底栏确实会变透明时才允许内容铺到底栏之下；否则按底栏让位的高度排，
+    // 避免底部对齐的标题/描述被不透明的底栏盖住（直播发现预览页即此类）。
+    if (DYYYGetBool(@"DYYYEnableFullScreen") &&
+        [DYYYFullscreenCoordinator contentExtendsUnderTabBarInWindow:self.window]) {
         CGRect frame = self.frame;
         frame.size.height = self.superview.frame.size.height;
         self.frame = frame;

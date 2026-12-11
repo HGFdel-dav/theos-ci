@@ -18,6 +18,8 @@
 + (void)reconcileDetailPaging:(UIViewController *)controller;
 + (CGFloat)heightForDetailRow:(CGFloat)height table:(UITableView *)table controller:(UIViewController *)controller;
 + (BOOL)layoutNativeInteraction:(UIViewController *)controller;
+/// 与底栏透明判定保持同一口径：只有底栏会变透明时，内容才允许铺到底栏之下。
++ (BOOL)contentExtendsUnderTabBarInWindow:(UIWindow *)window;
 + (BOOL)isImageContentController:(UIViewController *)controller;
 + (void)registerTabBar:(UIView *)tabBar;
 + (void)invalidateGuides;

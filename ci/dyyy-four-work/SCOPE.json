@@ -1,14 +1,14 @@
 {
-  "parent": "1684c62a4c097fea0ea80dbc2179118246c0a777",
+  "parent": "ccb1b29b2165d081bdbf33892ce37a5687454364",
   "changed": {
     "DYYY.xm": {
       "before_sha256": "9641edaa239d6a5912465204eb5ae028fe7b5793c434ca47474ae988f780ab0a",
-      "candidate_sha256": "f4690d5fbc546c37a23c8d6d277bf34553da62b6ca6ac7828ba21a6b6038dd08",
+      "candidate_sha256": "8c4533cf6b3a5cf8cb14b7dea737a84d7176fef7a3bf321972fe4275e02ec879",
       "mode": 420
     },
     "DYYYConstants.h": {
       "before_sha256": "558dafba49e3c059840679130205eaa145389d1ab774120a8098971721af909e",
-      "candidate_sha256": "2085e3edfc55871dbcb770a31322d3c6d63833881b50e684b9d41455d76fcd15",
+      "candidate_sha256": "a444727dffd9dd16e9887e08d7a29c2bb877f6c3e1a0c5e5d2f91ec2ea8a5f16",
       "mode": 420
     },
     "DYYYFloatSpeedButton.m": {
@@ -28,12 +28,12 @@
     },
     "DYYYFullscreenCoordinator.h": {
       "before_sha256": "69d5ce31a558c593984a2c96114cf7a24ec739f6747dd12a7a59f67a297b3adf",
-      "candidate_sha256": "c7cdc9dacfae9f1c84ac86e20b047926c5af60c1ed42ae4e091b4348295523bc",
+      "candidate_sha256": "7a893cf3cf6c751c8d7113e0c0153be0935c7b43c53d29571ea95c2a40608228",
       "mode": 420
     },
     "DYYYFullscreenCoordinator.m": {
       "before_sha256": "fa3ecbb3ef2f1594304fcd3eea4e06a726940261a356bd56c111dfa25b5c705c",
-      "candidate_sha256": "1c54b10e2ec97c75fe72ad4d325f54abb3d18a037eceabe369b6f6a6565e8640",
+      "candidate_sha256": "40417ee910ee10725233382783b316286a7988c3018627907ee9393dae272d78",
       "mode": 420
     },
     "DYYYSettings.xm": {
@@ -53,10 +53,11 @@
     },
     "control": {
       "before_sha256": "d069cea44b5531d5031732d400e42df130548d425b1a545fb1e4de89f32b177b",
-      "candidate_sha256": "824810800e6146cd45cbd22c763cfc6a11bcd82c71cf8a14f07962af2e20e849",
+      "candidate_sha256": "af97f4781cd73fe056b5c30cb48f401a461be1c240c90752f8a11554bffce6df",
       "mode": 420
     }
   },
   "unchanged": 72,
-  "scope": "Bounded, opt-in, redacted structural snapshots around the existing IESLiveAudienceViewController layout callback only; no media sizing, transforms, comments, audio, lifecycle or unrelated hook changes."
+  "scope": "Diagnostic hot-path rollback only: restore exact 41.1.12 global UIView bounds/center forwarding and black-scan gate; remove setter pairs and skip counters; preserve TT2/HTSLive4 targeted probes and TT2 setFrame proposals, existing q/ms log prefix and caps. Version 41.1.14 only; no geometry, lifecycle, comment/audio or setting behavior changes.",
+  "comparison_baseline": "1af76b69347d0dab7162f290ae74eb6325c2dfe2"
 }

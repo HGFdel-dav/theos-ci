@@ -501,8 +501,34 @@
     }
   },
   "version": "2.3-1+niubi41.1.4",
-  "candidate_version": "2.3-1+niubi41.1.11",
-  "fullscreen_snapshot_candidate_sha256": "1c54b10e2ec97c75fe72ad4d325f54abb3d18a037eceabe369b6f6a6565e8640",
-  "live_probe_xm_candidate_sha256": "f4690d5fbc546c37a23c8d6d277bf34553da62b6ca6ac7828ba21a6b6038dd08",
-  "live_probe_header_candidate_sha256": "c7cdc9dacfae9f1c84ac86e20b047926c5af60c1ed42ae4e091b4348295523bc"
+  "candidate_version": "2.3-1+niubi41.1.14",
+  "fullscreen_snapshot_candidate_sha256": "40417ee910ee10725233382783b316286a7988c3018627907ee9393dae272d78",
+  "live_probe_xm_candidate_sha256": "8c4533cf6b3a5cf8cb14b7dea737a84d7176fef7a3bf321972fe4275e02ec879",
+  "live_probe_header_candidate_sha256": "7a893cf3cf6c751c8d7113e0c0153be0935c7b43c53d29571ea95c2a40608228",
+  "tabbar_extension_edits": {
+    "DYYY.xm": [
+      {
+        "label": "feed-content-above-opaque-tab-bar",
+        "old": "    if (DYYYGetBool(@\"DYYYEnableFullScreen\")) {\n        CGRect frame = self.frame;",
+        "new": "    // 只有底栏确实会变透明时才允许内容铺到底栏之下；否则按底栏让位的高度排，\n    // 避免底部对齐的标题/描述被不透明的底栏盖住（直播发现预览页即此类）。\n    if (DYYYGetBool(@\"DYYYEnableFullScreen\") &&\n        [DYYYFullscreenCoordinator contentExtendsUnderTabBarInWindow:self.window]) {\n        CGRect frame = self.frame;",
+        "new_sha256": "d22fbb34da2d923441faaef06700ce9515e12a90e457d567867b8a0f7c20c75a"
+      }
+    ],
+    "DYYYFullscreenCoordinator.h": [
+      {
+        "label": "tab-bar-extension-declaration",
+        "old": "+ (BOOL)layoutNativeInteraction:(UIViewController *)controller;",
+        "new": "+ (BOOL)layoutNativeInteraction:(UIViewController *)controller;\n/// 与底栏透明判定保持同一口径：只有底栏会变透明时，内容才允许铺到底栏之下。\n+ (BOOL)contentExtendsUnderTabBarInWindow:(UIWindow *)window;",
+        "new_sha256": "623e3abc0af7621caa95efaf345748c2ef46b9ed77b3d44793f13801338b5bc4"
+      }
+    ],
+    "DYYYFullscreenCoordinator.m": [
+      {
+        "label": "tab-bar-extension-implementation",
+        "old": "",
+        "new": "+ (BOOL)contentExtendsUnderTabBarInWindow:(UIWindow *)window {\n    if (DYYYGetBool(@\"DYYYHideBottomBg\")) return YES;\n    if (!DYYYGetBool(@\"DYYYEnableFullScreen\")) return NO;\n    if (!window) return NO;\n    for (UIViewController *controller in [self interactions].allObjects) {\n        UIView *view = controller.viewIfLoaded;\n        if (!view || view.window != window) continue;\n        if (![self usesFullscreenLayoutForController:controller]) continue;\n        if (![DYYYFloatingButtonCoordinator isControllerVisible:controller]) continue;\n        return YES;\n    }\n    return NO;\n}\n\n",
+        "new_sha256": "e244d34713495d4eefb61a404bef3e77e6bdb8db51ab919f72357e5debe8ae7f"
+      }
+    ]
+  }
 }
