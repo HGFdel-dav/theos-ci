@@ -13,7 +13,7 @@ permissions:
 
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  SOURCE_COMMIT: e74c322e3e341ed97f55f0a81a1dbf27df9fc8b5
+  SOURCE_COMMIT: bc496eaf915970090d99362b37c8f778f50e7386
   PRODUCT_VERSION: 2.3-1+niubi41.1.14
 
 jobs:
@@ -31,7 +31,7 @@ jobs:
       - name: Checkout exact approved DYYY source
         uses: actions/checkout@v4
         with:
-          ref: e74c322e3e341ed97f55f0a81a1dbf27df9fc8b5
+          ref: bc496eaf915970090d99362b37c8f778f50e7386
           path: source
           fetch-depth: 0
           persist-credentials: false
