@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Source-only scope proof and rejection tests. Not a link/ABI/runtime proof."""
-import hashlib,json,pathlib,shutil,sys,tempfile,unittest
+import hashlib,json,pathlib,shutil,sys,tempfile,unittest,subprocess
 sys.dont_write_bytecode=True
 C=pathlib.Path(__file__).resolve().parent;ROOT=C.parents[1]
 OLD='void applyTopBarTransparency(UIView *_Nullable topBar);'
 NEW='__attribute__((visibility("hidden"))) '+OLD
-V4='2.3-1+niubi41.1.4';V5='2.3-1+niubi41.1.12'
+V4='2.3-1+niubi41.1.4';V5='2.3-1+niubi41.1.14'
 MARK_A=b'// DYYYPlayerGeomProbe-BEGIN';MARK_Z=b'// DYYYPlayerGeomProbe-END'
-OLD_COND=b'    if (DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) {'
-NEW_COND=b'    if ((DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) &&\n        ![DYYYFullscreenCoordinator isInLivePlayerHierarchy:self]) {'
+NEW_A=b'// DYYYPlayerGeom41113-BEGIN';NEW_Z=b'// DYYYPlayerGeom41113-END'
+PARENT='ccb1b29b2165d081bdbf33892ce37a5687454364'
+OLD_COND=b'    if ((DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) &&\n        ![DYYYFullscreenCoordinator isInLivePlayerHierarchy:self]) {'
+NEW_COND=b'    if (blackScanEnabled && !skipLiveBlackScan) {'
 def strip_marked(data):
  while MARK_A in data:
   i=data.index(MARK_A);ls=data.rfind(b'\n',0,i)+1
@@ -19,6 +21,32 @@ def strip_marked(data):
  return data
 def require_marked(data,why):
  require(data.count(MARK_A)>=1 and data.count(MARK_A)==data.count(MARK_Z),why)
+def strip_new_marked(data):
+ while NEW_A in data:
+  i=data.index(NEW_A);ls=data.rfind(b'\n',0,i)+1
+  if not data[ls:i].strip():i=ls
+  j=data.index(NEW_Z,i)+len(NEW_Z)
+  if data[j:j+1]==b'\n':j+=1
+  data=data[:i]+data[j:]
+ return data
+def parent_blob(name):
+ rel='debs/DYYY/'+name
+ return subprocess.check_output(['git','-C',str(ROOT),'show',PARENT+':'+rel],stderr=subprocess.PIPE,timeout=30)
+def inverse_xm(data):
+ # 41.1.14 restores the original global UIView hot path byte-for-byte.
+ require(NEW_A not in data and NEW_Z not in data,'global setter diagnostics forbidden')
+ require(data.count(OLD_COND)==1 and NEW_COND not in data,'original black scan gate required')
+ bounds=b'    %orig([DYYYFullscreenCoordinator boundsForMediaHost:self proposed:bounds]);'
+ center=b'    %orig([DYYYFullscreenCoordinator centerForMediaHost:self proposed:center]);'
+ require(data.count(bounds)==1 and data.count(center)==1,'original setter forwarding required')
+ return data
+def inverse_marked_section(data,base,why):
+ a=b'// DYYYPlayerGeomProbe-BEGIN';z=b'// DYYYPlayerGeomProbe-END'
+ require(data.count(a)==data.count(z)==1,why+' candidate section count')
+ require(base.count(a)==base.count(z)==1,why+' parent section count')
+ i=data.index(a);j=data.index(z,i)+len(z)
+ bi=base.index(a);bj=base.index(z,bi)+len(z)
+ return data[:i]+base[bi:bj]+data[j:]
 class Refused(ValueError):pass
 def require(ok,why):
  if not ok:raise Refused(why)
@@ -27,30 +55,16 @@ def validate(root):
  require(len(rows)==83 and {x.name for x in p.iterdir()}==set(rows),'product paths differ')
  for n,row in rows.items():
   f=p/n;require(f.is_file() and not f.is_symlink(),'unsafe product');b=f.read_bytes();require(f.stat().st_mode&511==row['mode'],'product mode differs')
-  if n=='DYYY.xm':
-   require(m.get('live_probe_xm_candidate_sha256')==hashlib.sha256(b).hexdigest(),'unapproved live layout diagnostic hook')
-   require_marked(b,'player geometry probe block missing or duplicated');b=strip_marked(b)
-   require(b.count(NEW_COND)==1,'live scan skip condition missing');b=b.replace(NEW_COND,OLD_COND,1)
-   lines=b.decode().splitlines(keepends=True);marker='[DYYYFullscreenCoordinator captureLiveLayoutDiagnosticForController:'
-   filtered=[line for line in lines if marker not in line]
-   require(sum(marker in line for line in lines)==2,'live probe call count differs')
-   b=''.join(filtered).encode()
-  if n=='DYYYFullscreenCoordinator.h':
-   require(m.get('live_probe_header_candidate_sha256')==hashlib.sha256(b).hexdigest(),'unapproved live probe header API')
-   require_marked(b,'player geometry header block missing or duplicated');b=strip_marked(b)
-   sig='+ (void)captureLiveLayoutDiagnosticForController:(UIViewController *)controller source:(NSString *)source phase:(NSString *)phase;\n'
-   require(b.count(sig.encode())==1,'live probe header declaration count differs')
-   b=b.replace(sig.encode(),b'',1)
-  if n=='DYYYFullscreenCoordinator.m':
-   want=m.get('fullscreen_snapshot_candidate_sha256');require(want and hashlib.sha256(b).hexdigest()==want,'unapproved live diagnostic coordinator')
-   require_marked(b,'player geometry implementation block missing or duplicated');b=strip_marked(b)
-   start=b.index(b'+ (void)captureLiveLayoutDiagnosticForController:');end=b.index(b'+ (BOOL)keepsMediaHostFullscreen:',start)
-   b=b[:start]+b[end:]
-   for line in [b'@property(nonatomic, assign) NSUInteger liveDiagnosticSampleCount;\n',b'@property(nonatomic, assign) NSUInteger liveDiagnosticAttemptCount;\n',b'@property(nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *liveDiagnosticSignatures;\n',b'static NSUInteger gDYYYLiveLayoutDiagnosticSamples;\n',b'static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;\n']:
-    require(b.count(line)==1,'diagnostic state field missing or duplicated');b=b.replace(line,b'',1)
-   b=b.replace(b'@implementation DYYYFullscreenPlayerState\n@end\n\n\n@implementation DYYYFullscreenCoordinator',b'@implementation DYYYFullscreenPlayerState\n@end\n\n@implementation DYYYFullscreenCoordinator',1)
-   b=b.replace(b'#import "DYYYConstants.h"\n',b'',1)
-   require(hashlib.sha256(b).hexdigest()=='d8119a24886455a571f7410ede852548d32ac5fe17d4a0aad0a92ff147f09378','diagnostic inverse differs from delivered coordinator')
+  if n in ('DYYY.xm','DYYYFullscreenCoordinator.h','DYYYFullscreenCoordinator.m'):
+   key={'DYYY.xm':'live_probe_xm_candidate_sha256','DYYYFullscreenCoordinator.h':'live_probe_header_candidate_sha256','DYYYFullscreenCoordinator.m':'fullscreen_snapshot_candidate_sha256'}[n]
+   require(m.get(key)==hashlib.sha256(b).hexdigest(),{'DYYY.xm':'unapproved live layout diagnostic hook','DYYYFullscreenCoordinator.h':'unapproved live probe header API','DYYYFullscreenCoordinator.m':'unapproved live diagnostic coordinator'}[n])
+   base=parent_blob(n)
+   if n=='DYYY.xm':
+    require_marked(b,'existing 41.1.12 diagnostic block missing')
+    b=inverse_xm(b)
+   else:
+    b=inverse_marked_section(b,base,'41.1.13 '+n)
+   require(b==base,'41.1.13 inverse differs from exact 41.1.12 parent: '+n)
    continue
   if n in ('DYYYFloatSpeedButton.m','DYYYFloatingButtonCoordinator.m'):
    hot=json.loads((C/'hotpath-baseline.json').read_text())
