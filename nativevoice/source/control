@@ -1,0 +1,9 @@
+Package: com.local.nativevoice
+Name: 原生语音
+Version: 0.1.0
+Architecture: iphoneos-arm64e
+Description: 系统键盘原地微信语音最小候选（未验证）
+Maintainer: Local
+Author: Local
+Section: Tweaks
+Depends: mobilesubstrate

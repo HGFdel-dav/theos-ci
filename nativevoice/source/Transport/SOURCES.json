@@ -1,0 +1,51 @@
+{
+  "commit": "c906e53d0b32c195f87afbd965313f6d3f3b71cb",
+  "sources": [
+    {
+      "path": "vendor/upstream/wetype.rs",
+      "url": "https://raw.githubusercontent.com/J3n5en/voicekey/c906e53d0b32c195f87afbd965313f6d3f3b71cb/crates/core/src/wetype.rs",
+      "sha256": "168b4b1e7acdcfd41db9b37995d60af1f5d9bce612b95351f39378ca8c0664be"
+    },
+    {
+      "path": "vendor/upstream/pb.rs",
+      "url": "https://raw.githubusercontent.com/J3n5en/voicekey/c906e53d0b32c195f87afbd965313f6d3f3b71cb/crates/core/src/pb.rs",
+      "sha256": "4fe6a06fe0670b4557704c85c5a664d21a1c77c48e3bdd8e4fcd02c31e941adf"
+    },
+    {
+      "path": "vendor/upstream/ws.rs",
+      "url": "https://raw.githubusercontent.com/J3n5en/voicekey/c906e53d0b32c195f87afbd965313f6d3f3b71cb/crates/core/src/ws.rs",
+      "sha256": "0b62cb186b08086400564032d6190dc3086aa629a5e43e67e9ebb30d5a86d5d4"
+    },
+    {
+      "path": "vendor/upstream/opus.rs",
+      "url": "https://raw.githubusercontent.com/J3n5en/voicekey/c906e53d0b32c195f87afbd965313f6d3f3b71cb/crates/core/src/opus.rs",
+      "sha256": "0435e79aec694c17e09e913220f3e8e67df1c984d657465fb648c3afb0e9acaa"
+    },
+    {
+      "path": "vendor/upstream/util.rs",
+      "url": "https://raw.githubusercontent.com/J3n5en/voicekey/c906e53d0b32c195f87afbd965313f6d3f3b71cb/crates/core/src/util.rs",
+      "sha256": "c4ee222f2fd9fdfb39e4cc05598a5cc869e37dc1abd8775a47cdc3ed5270f2c1"
+    },
+    {
+      "path": "vendor/upstream/Cargo.lock",
+      "url": "https://raw.githubusercontent.com/J3n5en/voicekey/c906e53d0b32c195f87afbd965313f6d3f3b71cb/Cargo.lock",
+      "sha256": "72d122d2c231c73cce1413a1ee390cc7b37473682774e9073df0fdecc30f3aa8"
+    },
+    {
+      "path": "vendor/upstream/LICENSE",
+      "url": "https://raw.githubusercontent.com/J3n5en/voicekey/c906e53d0b32c195f87afbd965313f6d3f3b71cb/LICENSE",
+      "sha256": "04a17cdb8abdc4a771600d3618d97fe039cd0d63f08da7e885a431f2e48556d3"
+    },
+    {
+      "path": "vendor/upstream/core-Cargo.toml",
+      "url": "https://raw.githubusercontent.com/J3n5en/voicekey/c906e53d0b32c195f87afbd965313f6d3f3b71cb/crates/core/Cargo.toml",
+      "sha256": "07bd42f38eb4612e93055f1e9f4384b24377ba1dc174626a6b452dc72a16c6b9"
+    },
+    {
+      "path": "vendor/audiopus_sys-0.2.2.crate",
+      "url": "https://static.crates.io/crates/audiopus_sys/audiopus_sys-0.2.2.crate",
+      "sha256": "62314a1546a2064e033665d658e88c620a62904be945f8147e6b16c3db9f8651",
+      "note": "Existing archive, extracted as data only; checksum checked against fixed upstream Cargo.lock by offline contract test."
+    }
+  ]
+}
