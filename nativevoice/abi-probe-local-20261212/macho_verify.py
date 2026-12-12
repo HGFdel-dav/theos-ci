@@ -84,15 +84,17 @@ def archive_members(data):
         at = hi + (size & 1)
         require(at <= len(data), "missing ar alignment byte")
         normalized_name = raw_name.rstrip("/")
-        if raw_name in ("/", "//") or normalized_name.startswith("__.SYMDEF"):
+        if raw_name in ("/", "//", "/SYM64/") or normalized_name.startswith("__.SYMDEF"):
             continue
         if raw_name.startswith("#1/"):
             nlen = int(raw_name[3:])
             require(nlen <= len(payload), "bad BSD extended ar name")
             name = payload[:nlen].decode("utf-8", "replace").rstrip("\0")
             payload = payload[nlen:]
+            if name.startswith("__.SYMDEF"):
+                continue
         else:
-            name = raw_name.rstrip("/")
+            name = normalized_name
         require(payload, f"empty ar member {name}")
         members.append((name, payload))
     require(members, "archive contains no object members")

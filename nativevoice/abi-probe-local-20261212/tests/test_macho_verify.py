@@ -31,6 +31,17 @@ def ar_member(name, data):
     return body
 
 
+def bsd_ar_member(name, data):
+    payload = name.encode("ascii") + b"\x00" + data
+    fields = ["#1/%d" % len(name + "\x00"), "0", "0", "0", "100644", str(len(payload))]
+    widths = [16, 12, 6, 6, 8, 10]
+    head = "".join(str(v).ljust(w)[:w] for v, w in zip(fields, widths)) + "`\n"
+    body = head.encode("ascii") + payload
+    if len(payload) & 1:
+        body += b"\n"
+    return body
+
+
 def archive(*members):
     return macho_verify.AR_MAGIC + b"".join(ar_member(n, d) for n, d in members)
 
@@ -43,6 +54,15 @@ class MachOProbeTests(unittest.TestCase):
 
     def test_archive_ignores_bsd_symbol_table(self):
         data = archive(("__.SYMDEF SORTED", b"\x00\x01\x02\x03"), ("probe.o", thin()))
+        result = macho_verify.parse_file(data, "x.a", 2, False, None)
+        self.assertEqual(len(result["members"]), 1)
+        self.assertEqual(result["members"][0]["name"], "x.a(probe.o)")
+
+    def test_archive_ignores_extended_name_symbol_table(self):
+        # LLVM ar on macOS stores long member names BSD-style as "#1/<len>".
+        data = (macho_verify.AR_MAGIC
+                + bsd_ar_member("__.SYMDEF SORTED", b"\x00\x01\x02\x03")
+                + bsd_ar_member("probe.o", thin()))
         result = macho_verify.parse_file(data, "x.a", 2, False, None)
         self.assertEqual(len(result["members"]), 1)
         self.assertEqual(result["members"][0]["name"], "x.a(probe.o)")
