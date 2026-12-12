@@ -5,7 +5,7 @@ sys.dont_write_bytecode=True
 C=pathlib.Path(__file__).resolve().parent;ROOT=C.parents[1]
 OLD='void applyTopBarTransparency(UIView *_Nullable topBar);'
 NEW='__attribute__((visibility("hidden"))) '+OLD
-V4='2.3-1+niubi41.1.4';V5='2.3-1+niubi41.1.14'
+V4='2.3-1+niubi41.1.4';V5='41.1.19'
 MARK_A=b'// DYYYPlayerGeomProbe-BEGIN';MARK_Z=b'// DYYYPlayerGeomProbe-END'
 NEW_A=b'// DYYYPlayerGeom41113-BEGIN';NEW_Z=b'// DYYYPlayerGeom41113-END'
 PARENT='ccb1b29b2165d081bdbf33892ce37a5687454364'
