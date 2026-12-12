@@ -10,4 +10,4 @@
 
 离线检查：`verify_sources.py` 通过；7 个合成 Mach-O/ar 测试通过；SHA256SUMS 覆盖本分支目录文件。没有调用 Rust/C 编译器、没有真实 Mach-O、没有生成包或执行程序，也没有设备、录音、网络/ASR请求。
 
-该分支用于专用后续实验准备；它不包含可执行 CI workflow。macOS CI workflow 的添加/dispatch 及工具链实验仍须单独完成并遵守 `probe-ci-preparation/toolchain-review.md` 的硬停条件，包括完整 SDK 下载物可信 SHA256 未闭合时不得启动实验。
+该分支用于专用后续实验准备；它不包含可执行 CI workflow。macOS CI workflow 的添加/dispatch 及工具链实验仍须另行完成并遵守 `TOOLCHAIN-GATE.md` 的硬停条件，包括完整 SDK 下载物可信 SHA256 未闭合时不得启动实验。

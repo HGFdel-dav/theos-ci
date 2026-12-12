@@ -22,6 +22,6 @@
 - 没有生成目标 Rust std、项目 Cargo锁、真实 `.a`、iOS可执行文件或包；没有实际探测完整 subtype 数值。
 - macOS/Xcode、固定15.5 SDK、Rust源码/stdlib和PAC ABI的具体配对仍未验证；`rustc`在当前环境缺失。没有编译脚本，因为Tier3工具链/stdlib获取路线尚未闭合，避免给出一个看似可跑、实则无证据的命令。
 - 只有后续另行批准并确定工具链后，才能在CI/macOS做真实编译/链接；要验证 PAC 运行行为还须另外授权设备验收。
-- 生产 `source/build.sh` 的 `exit 3` 硬停、Cargo配置、Makefile、架构声明均未修改。0 push / CI / iOS构建 / 安装 / 设备MCP / 录音 / 服务请求。
+- 生产 `source/build.sh` 的 `exit 3` 硬停、Cargo配置、Makefile、架构声明均未修改。在最初本地源准备阶段，尚未推送、启动 CI、构建、安装或操作设备；之后的分支状态见 `BRANCH-CONTENTS.md`。
 
 明细见同目录 `README.md`、`BASELINE.json` 和 `SHA256SUMS`。
