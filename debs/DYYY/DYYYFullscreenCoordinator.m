@@ -1164,5 +1164,77 @@ static NSUInteger gDYYYPlayerGeomProbeProposals;
     } @catch (__unused NSException *exception) {
     }
 }
++ (void)capturePlayerBoundsProposal:(UIView *)view proposed:(CGRect)bounds {
+    @try {
+        if (gDYYYPlayerGeomProbeProposals >= 32) return;
+        if (!view || !view.window) return;
+        static Class playerClass;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{ playerClass = NSClassFromString(@"TTPlayerView2"); });
+        if (!playerClass || [view class] != playerClass) return;
+        if (![NSThread isMainThread]) return;
+        if (!DYYYGetBool(@"DYYYEnableFullScreen") || !DYYYGetBool(@"DYYYUserAgreementAccepted")) return;
+        if (!DYYYPlayerGeomInLiveHierarchy(view) || gDYYYPlayerGeomSamples >= 96) return;
+        gDYYYPlayerGeomProbeProposals++;
+        UIInterfaceOrientation orientation = UIInterfaceOrientationUnknown;
+        if (@available(iOS 13.0, *)) orientation = view.window.windowScene.interfaceOrientation;
+        NSString *line = [NSString stringWithFormat:@"v=%@ ev=setBounds cls=%@ b=%@ f=%@ win=%.0fx%.0f ori=%ld",
+            DYYY_VERSION, DYYYPlayerGeomClassName(view), DYYYPlayerGeomRect(bounds), DYYYPlayerGeomRect(view.frame),
+            view.window.bounds.size.width, view.window.bounds.size.height, (long)orientation];
+        if (line.length > 240) line = [line substringToIndex:240];
+        DYYYPlayerGeomEmit(line);
+    } @catch (__unused NSException *exception) {
+    }
+}
+
++ (void)capturePlayerCenterProposal:(UIView *)view proposed:(CGPoint)center {
+    @try {
+        if (gDYYYPlayerGeomProbeProposals >= 32) return;
+        if (!view || !view.window) return;
+        static Class playerClass;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{ playerClass = NSClassFromString(@"TTPlayerView2"); });
+        if (!playerClass || [view class] != playerClass) return;
+        if (![NSThread isMainThread]) return;
+        if (!DYYYGetBool(@"DYYYEnableFullScreen") || !DYYYGetBool(@"DYYYUserAgreementAccepted")) return;
+        if (!DYYYPlayerGeomInLiveHierarchy(view) || gDYYYPlayerGeomSamples >= 96) return;
+        gDYYYPlayerGeomProbeProposals++;
+        UIInterfaceOrientation orientation = UIInterfaceOrientationUnknown;
+        if (@available(iOS 13.0, *)) orientation = view.window.windowScene.interfaceOrientation;
+        NSString *line = [NSString stringWithFormat:@"v=%@ ev=setCenter cls=%@ c=%.1f,%.1f f=%@ win=%.0fx%.0f ori=%ld",
+            DYYY_VERSION, DYYYPlayerGeomClassName(view), center.x, center.y, DYYYPlayerGeomRect(view.frame),
+            view.window.bounds.size.width, view.window.bounds.size.height, (long)orientation];
+        if (line.length > 240) line = [line substringToIndex:240];
+        DYYYPlayerGeomEmit(line);
+    } @catch (__unused NSException *exception) {
+    }
+}
++ (void)captureLiveControllerCapability:(UIViewController *)controller {
+    @try {
+        if (!controller) return;
+        if (gDYYYPlayerGeomSamples >= 96) return;
+        if (![NSThread isMainThread]) return;
+        if (!DYYYGetBool(@"DYYYEnableFullScreen") || !DYYYGetBool(@"DYYYUserAgreementAccepted")) return;
+        static NSTimeInterval lastEmit;
+        NSTimeInterval now = CACurrentMediaTime();
+        if (now - lastEmit < 0.20) return;
+        lastEmit = now;
+        BOOL hasContentView = [controller respondsToSelector:@selector(contentView)];
+        NSString *contentRect = @"-";
+        if (hasContentView) {
+            UIView *v = [(id)controller contentView];
+            if ([v isKindOfClass:[UIView class]]) contentRect = DYYYPlayerGeomRect(v.frame);
+        }
+        UIView *root = controller.viewIfLoaded;
+        NSString *line = [NSString stringWithFormat:
+            @"v=%@ ev=live-cap cls=%@ contentView=%d cf=%@ root=%@ win=%.0fx%.0f",
+            DYYY_VERSION, NSStringFromClass(controller.class), hasContentView ? 1 : 0, contentRect,
+            root ? DYYYPlayerGeomRect(root.frame) : @"-",
+            root.window.bounds.size.width, root.window.bounds.size.height];
+        if (line.length > 240) line = [line substringToIndex:240];
+        DYYYPlayerGeomEmit(line);
+    } @catch (__unused NSException *exception) {
+    }
+}
 // DYYYPlayerGeomProbe-END
 @end

@@ -8,6 +8,9 @@
 + (void)captureLiveContainerGeometry:(UIView *)container media:(UIView *)media phase:(NSString *)phase orientation:(NSInteger)orientation;
 + (BOOL)isInLivePlayerHierarchy:(UIView *)view;
 + (void)capturePlayerFrameProposal:(UIView *)view proposed:(CGRect)frame;
++ (void)capturePlayerBoundsProposal:(UIView *)view proposed:(CGRect)bounds;
++ (void)capturePlayerCenterProposal:(UIView *)view proposed:(CGPoint)center;
++ (void)captureLiveControllerCapability:(UIViewController *)controller;
 // DYYYPlayerGeomProbe-END
 + (NSString *)buildIdentifier;
 + (BOOL)usesRecommendedLayoutForController:(UIViewController *)controller;
