@@ -26,13 +26,13 @@ python3 -S "$ROOT/ci/dyyy-dylib/verify_thin.py" --image "$selected" --output "$R
 python3 -S "$ROOT/ci/dyyy-dylib/check_source.py" --source "$ROOT/source" > "$ROOT/test-evidence/SOURCE-AFTER.json"
 python3 -S "$ROOT/ci/dyyy-dylib/check_release.py" --image "$selected" --source "$ROOT/test-evidence/SOURCE-AFTER.json" > "$ROOT/test-evidence/RELEASE-VERSION.json"
 mkdir "$ROOT/artifacts"
-name="DYYY-41.1.20.dylib"
+name="DYYY-41.1.21.dylib"
 cp "$selected" "$ROOT/artifacts/$name"
 cp DYYY.plist "$ROOT/artifacts/DYYY.plist"
 cp -R "$ROOT/test-evidence/built-image" "$ROOT/artifacts/verification"
 cd "$ROOT/artifacts"
 cp "$ROOT/test-evidence/SOURCE-AFTER.json" SOURCE.json
-printf 'Config commit: %s\nSource commit: %s\nNot installed or device-tested.\n' "$GITHUB_SHA" db92c41a123921bbd6ec9dbcf7462fa66e98dfa4 > BUILD-INFO.txt
+printf 'Config commit: %s\nSource commit: %s\nNot installed or device-tested.\n' "$GITHUB_SHA" 48fdf6be3ece49f0d27b31695505c1ba671f894a > BUILD-INFO.txt
 # Compare copied bytes and seal all delivery files using relative paths.
 cmp "$selected" "$ROOT/artifacts/$name"
 python3 -S "$ROOT/ci/dyyy-dylib/seal_delivery.py" .

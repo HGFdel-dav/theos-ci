@@ -2,8 +2,8 @@
 """Reuse the approved committed-input gate on the separately pinned source checkout."""
 from pathlib import Path
 import argparse,hashlib,json,subprocess,sys
-COMMIT='db92c41a123921bbd6ec9dbcf7462fa66e98dfa4'
-VERSION='41.1.20'
+COMMIT='48fdf6be3ece49f0d27b31695505c1ba671f894a'
+VERSION='41.1.21'
 def check(root):
  root=Path(root).resolve()
  def git(*args):return subprocess.check_output(['git','-C',str(root),*args],stderr=subprocess.PIPE,timeout=60)
@@ -13,7 +13,7 @@ def check(root):
  r=subprocess.run([sys.executable,'-S',str(gate)],cwd=root,capture_output=True,timeout=120)
  if r.returncode:raise ValueError('approved input gate failed: '+r.stderr.decode(errors='replace')[-500:])
  result=json.loads(r.stdout)
- if result['status']!='EXACT_COMMITTED_INPUTS_PASS' or result['version']!=VERSION or result['files']!=160:raise ValueError('unexpected source gate result')
+ if result['status']!='EXACT_COMMITTED_INPUTS_PASS' or result['version']!=VERSION or result['files']!=180:raise ValueError('unexpected source gate result')
  plist=root/'debs/DYYY/DYYY.plist'
  if plist.is_symlink() or plist.read_bytes()!=git('show',COMMIT+':debs/DYYY/DYYY.plist'):raise ValueError('injection filter changed')
  return {'status':'PINNED_DYYY_SOURCE_PASS','commit':COMMIT,'version':VERSION,'exact_inputs':result,'plist_sha256':hashlib.sha256(plist.read_bytes()).hexdigest()}
