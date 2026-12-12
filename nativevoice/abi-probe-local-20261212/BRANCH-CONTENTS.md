@@ -8,4 +8,4 @@
 
 workflow 固定 SDK Git commit 和完整 SDK 目录 Git tree ID，并校验选择的 SDK 文件 SHA；Rust nightly 组件来源由固定官方日期 manifest 和每个压缩包 SHA 校验。完整 SDK tar 归档 SHA-256 未知且未声称已核验；实验使用不可变 Git 内容身份作为来源固定方式。实际 ABI subtype 未有可信预批准值，workflow 只把同次 Xcode 输出的 C 对象和 Rust 产物作实验一致性比较。
 
-推送初始源分支时尚未包含 workflow，故当时未触发构建。新 workflow 的提交推送会触发本分支探针任务。离线源测试 7/7 夹具通过；实际 GitHub run 状态与编译/链接结果须以后续远端回执为准。设备 PAC、安装、音频/ASR、生产插件构建均不在任务内。
+推送初始源分支时尚未包含 workflow，故当时未触发构建。新 workflow 的提交推送会触发本分支探针任务。离线源测试 8/8 夹具通过；实际 GitHub run 状态与编译/链接结果须以后续远端回执为准。设备 PAC、安装、音频/ASR、生产插件构建均不在任务内。

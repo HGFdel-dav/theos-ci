@@ -14,7 +14,7 @@
 ## 实际检查
 
 - `verify_sources.py`：`probe_source_errors=0`，4项生产文件基线匹配。
-- `python3 -m unittest discover -s tests -v`：7个**合成 Mach-O / ar 解析器夹具**通过，覆盖正确 arm64e、普通 arm64拒绝、混合完整 subtype拒绝、非iOS平台、部署版本不符、归档平台参数误用拒绝及截断归档。
+- `python3 -m unittest discover -s tests -v`：8个**合成 Mach-O / ar 解析器夹具**通过，覆盖正确 arm64e、普通 arm64拒绝、混合完整 subtype拒绝、非iOS平台、部署版本不符、归档平台参数误用拒绝及截断归档。
 - 上述测试没有编译或执行任何C/Rust对象。测试用合成字节不能证明Apple工具链产物、真实静态库结构、PAC、链接或iOS运行。
 
 ## 后续 CI 计划与边界

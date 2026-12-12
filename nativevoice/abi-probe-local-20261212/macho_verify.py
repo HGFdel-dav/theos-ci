@@ -83,7 +83,8 @@ def archive_members(data):
         payload = data[lo:hi]
         at = hi + (size & 1)
         require(at <= len(data), "missing ar alignment byte")
-        if raw_name in ("/", "//") or raw_name.startswith("__.SYMDEF"):
+        normalized_name = raw_name.rstrip("/")
+        if raw_name in ("/", "//") or normalized_name.startswith("__.SYMDEF"):
             continue
         if raw_name.startswith("#1/"):
             nlen = int(raw_name[3:])

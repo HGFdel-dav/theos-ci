@@ -41,6 +41,12 @@ class MachOProbeTests(unittest.TestCase):
         self.assertEqual(result["kind"], "static_archive")
         self.assertEqual(result["members"][0]["cpu_subtype_full"], "0x00000002")
 
+    def test_archive_ignores_bsd_symbol_table(self):
+        data = archive(("__.SYMDEF SORTED", b"\x00\x01\x02\x03"), ("probe.o", thin()))
+        result = macho_verify.parse_file(data, "x.a", 2, False, None)
+        self.assertEqual(len(result["members"]), 1)
+        self.assertEqual(result["members"][0]["name"], "x.a(probe.o)")
+
     def test_archive_rejects_plain_arm64_member(self):
         with self.assertRaises(macho_verify.VerifyError):
             macho_verify.parse_file(archive(("wrong.o", thin(subtype=0))), "x.a", 2, False, None)
