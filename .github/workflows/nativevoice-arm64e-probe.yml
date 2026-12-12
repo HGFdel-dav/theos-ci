@@ -83,9 +83,9 @@ jobs:
           test "$SDK_TREE" = "9ed26fdef09a5185a8d3fb4ebb35c79c749dac6c"
           printf 'SDK_TREE=%s\n' "$SDK_TREE" >> "$GITHUB_ENV"
           export SDK_TREE
-          SDKROOT="$SDK_GIT/iPhoneOS15.5.sdk"
-          test -d "$SDKROOT"
-          python3 - "$SDKROOT" <<'PY'
+          IOS_SDKROOT="$SDK_GIT/iPhoneOS15.5.sdk"
+          test -d "$IOS_SDKROOT"
+          python3 - "$IOS_SDKROOT" <<'PY'
           import hashlib, json, os, pathlib, sys
           root = pathlib.Path(sys.argv[1])
           expected = {
@@ -111,10 +111,10 @@ jobs:
           print("sdk_tree=" + os.environ["SDK_TREE"])
           print("sdk_file_hashes=PASS")
           PY
-          printf 'SDKROOT=%s\n' "$SDKROOT" >> "$GITHUB_ENV"
+          printf 'IOS_SDKROOT=%s\n' "$IOS_SDKROOT" >> "$GITHUB_ENV"
           git -C "$SDK_GIT" rev-parse HEAD > "$PROBE_DIR/out/sdk-commit.txt"
-          shasum -a 256 "$SDKROOT/SDKSettings.json" "$SDKROOT/usr/lib/libSystem.tbd" \
-            "$SDKROOT/usr/lib/libiconv.tbd" "$SDKROOT/usr/lib/libresolv.tbd" \
+          shasum -a 256 "$IOS_SDKROOT/SDKSettings.json" "$IOS_SDKROOT/usr/lib/libSystem.tbd" \
+            "$IOS_SDKROOT/usr/lib/libiconv.tbd" "$IOS_SDKROOT/usr/lib/libresolv.tbd" \
             > "$PROBE_DIR/out/sdk-files.sha256"
 
       - name: Download and verify pinned Rust components
@@ -208,13 +208,13 @@ jobs:
           cat > "$CARGO_HOME/config.toml" <<EOF
           [target.arm64e-apple-ios]
           linker = "$CLANG"
-          rustflags = ["-C", "link-arg=-target", "-C", "link-arg=arm64e-apple-ios15.5", "-C", "link-arg=-isysroot", "-C", "link-arg=$SDKROOT", "-C", "link-arg=-miphoneos-version-min=15.5", "-C", "lto=off", "-C", "embed-bitcode=no"]
+          rustflags = ["-C", "link-arg=-target", "-C", "link-arg=arm64e-apple-ios15.5", "-C", "link-arg=-isysroot", "-C", "link-arg=$IOS_SDKROOT", "-C", "link-arg=-miphoneos-version-min=15.5", "-C", "lto=off", "-C", "embed-bitcode=no"]
           EOF
           cat "$CARGO_HOME/config.toml" | tee out/cargo-config.toml
           export CC_arm64e_apple_ios="$CLANG"
           export AR_arm64e_apple_ios="$AR"
-          export CFLAGS_arm64e_apple_ios="-target arm64e-apple-ios15.5 -isysroot $SDKROOT -miphoneos-version-min=15.5 -fno-lto"
-          "$CLANG" -target arm64e-apple-ios15.5 -isysroot "$SDKROOT" \
+          export CFLAGS_arm64e_apple_ios="-target arm64e-apple-ios15.5 -isysroot $IOS_SDKROOT -miphoneos-version-min=15.5 -fno-lto"
+          "$CLANG" -target arm64e-apple-ios15.5 -isysroot "$IOS_SDKROOT" \
             -miphoneos-version-min=15.5 -std=c11 -O0 -fno-inline -fno-lto \
             -Wall -Wextra -Werror -c probe.c -o out/probe-c.o
           ABI_SUBTYPE="$(python3 - out/probe-c.o <<'PY'
@@ -266,7 +266,7 @@ jobs:
           if [[ ! " ${TEST_LINK_FLAGS[*]} " =~ [[:space:]]-lSystem[[:space:]] ]]; then
             TEST_LINK_FLAGS+=("-lSystem")
           fi
-          "$CLANG" -target arm64e-apple-ios15.5 -isysroot "$SDKROOT" \
+          "$CLANG" -target arm64e-apple-ios15.5 -isysroot "$IOS_SDKROOT" \
             -miphoneos-version-min=15.5 -fno-lto out/probe-c.o "$LIB" \
             "${TEST_LINK_FLAGS[@]}" -Wl,-e,_main -Wl,-fatal_warnings \
             -Wl,-map,out/probe-link.map -o out/nativevoice-arm64e-probe
