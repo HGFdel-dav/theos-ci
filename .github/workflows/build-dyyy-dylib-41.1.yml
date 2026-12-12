@@ -2,7 +2,7 @@ name: DYYY arm64e dylib
 
 on:
   push:
-    branches: [dyyy-dylib-41.1.19-20261212]
+    branches: [dyyy-dylib-41.1.20-20261213]
     paths:
       - '.github/workflows/build-dyyy-dylib-41.1.yml'
       - 'ci/dyyy-dylib/**'
@@ -13,8 +13,8 @@ permissions:
 
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  SOURCE_COMMIT: ded0a3d79e86c20b9390b13524e73c97169496bc
-  PRODUCT_VERSION: 41.1.19
+  SOURCE_COMMIT: db92c41a123921bbd6ec9dbcf7462fa66e98dfa4
+  PRODUCT_VERSION: 41.1.20
 
 jobs:
   build:
@@ -31,7 +31,7 @@ jobs:
       - name: Checkout exact approved DYYY source
         uses: actions/checkout@v4
         with:
-          ref: ded0a3d79e86c20b9390b13524e73c97169496bc
+          ref: db92c41a123921bbd6ec9dbcf7462fa66e98dfa4
           path: source
           fetch-depth: 0
           persist-credentials: false
@@ -64,7 +64,7 @@ jobs:
       - name: Upload verified dylib delivery
         uses: actions/upload-artifact@v4
         with:
-          name: DYYY-41.1.19
+          name: DYYY-41.1.20
           if-no-files-found: error
           path: artifacts/
 
