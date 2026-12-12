@@ -32,6 +32,7 @@
 #import "DYYYToast.h"
 #import "DYYYUtils.h"
 #import "DYYYFullscreenCoordinator.h"
+#import "DYYYRotationTrace.h"
 #import "DYYYCommentBlurCoordinator.h"
 #import "DYYYFloatingButtonCoordinator.h"
 
@@ -7182,6 +7183,25 @@ static void DYYYLiveDurationInstallFromInnerFeedCell(id cell) {
 
 // 直播状态栏
 %hook IESLiveAudienceViewController
+// DYYYRotationTrace-BEGIN: observe only this already-verified live controller.
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    uint64_t epoch=DYYYRotationTraceBegin(self,size,coordinator);
+    if (epoch) {
+        @try {
+            __weak UIViewController *weakController=self;
+            BOOL accepted=[coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+                @try { DYYYRotationTraceEnd(weakController,epoch,context.isCancelled); } @catch (__unused NSException *e) {}
+            }];
+            DYYYRotationTraceBound(self,epoch,accepted);
+        } @catch (__unused NSException *e) { DYYYRotationTraceBound(self,epoch,NO); }
+    }
+    %orig(size,coordinator);
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    %orig(animated);
+    DYYYRotationTraceLeave(self);
+}
+// DYYYRotationTrace-END
 - (BOOL)prefersStatusBarHidden {
     if (DYYYGetBool(@"DYYYHideStatusbar")) {
         return YES;
@@ -11274,7 +11294,9 @@ static Class tabBarButtonClass = nil;
         dispatch_async(dispatch_get_main_queue(), ^{ weakView.bounds = bounds; });
         return;
     }
-    %orig([DYYYFullscreenCoordinator boundsForMediaHost:self proposed:bounds]);
+    CGRect outgoing=[DYYYFullscreenCoordinator boundsForMediaHost:self proposed:bounds];
+    DYYYRotationTraceForward(self,@"bounds",outgoing,@"orig-call");
+    %orig(outgoing);
 }
 
 - (void)setCenter:(CGPoint)center {
@@ -11286,7 +11308,9 @@ static Class tabBarButtonClass = nil;
         dispatch_async(dispatch_get_main_queue(), ^{ weakView.center = center; });
         return;
     }
-    %orig([DYYYFullscreenCoordinator centerForMediaHost:self proposed:center]);
+    CGPoint outgoing=[DYYYFullscreenCoordinator centerForMediaHost:self proposed:center];
+    DYYYRotationTraceForward(self,@"center",(CGRect){outgoing,CGSizeZero},@"orig-call");
+    %orig(outgoing);
 }
 
 - (void)setFrame:(CGRect)frame {
@@ -11303,6 +11327,7 @@ static Class tabBarButtonClass = nil;
     BOOL enableBlur = DYYYGetBool(@"DYYYEnableCommentBlur");
     BOOL enableFS = DYYYGetBool(@"DYYYEnableFullScreen");
     if (!enableFS && (!enableBlur || frame.origin.x == 0)) {
+        DYYYRotationTraceForward(self,@"frame",frame,@"orig-call");
         %orig(frame);
         return;
     }
@@ -11310,6 +11335,7 @@ static Class tabBarButtonClass = nil;
     frame = [DYYYFullscreenCoordinator frameForInteractionView:self proposed:frame];
 
     if (!enableBlur || frame.origin.x == 0) {
+        DYYYRotationTraceForward(self,@"frame",frame,@"orig-call");
         %orig(frame);
         return;
     }
@@ -11327,7 +11353,10 @@ static Class tabBarButtonClass = nil;
                      (PlayVCClass2 && [vc isKindOfClass:PlayVCClass2]) ||
                      (PlayVCClass3 && [vc isKindOfClass:PlayVCClass3]));
 
-    if (isPlayVC && ![DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:self controller:vc]) return;
+    if (isPlayVC && ![DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:self controller:vc]) {
+        DYYYRotationTraceForward(self,@"frame",frame,@"suppressed-original");return;
+    }
+    DYYYRotationTraceForward(self,@"frame",frame,@"orig-call");
     %orig(frame);
 }
 
@@ -11379,6 +11408,29 @@ static Class tabBarButtonClass = nil;
 @end
 
 %hook TTPlayerView2
+// DYYYRotationTrace-BEGIN: scoped to the player; no global per-view ticket allocation.
+- (void)setFrame:(CGRect)frame {
+    uint64_t ticket=DYYYRotationTraceBefore((UIView *)self,@"frame",frame);
+    if (!ticket) { %orig(frame); return; }
+    BOOL returned=NO;
+    @try { %orig(frame); returned=YES; }
+    @finally { DYYYRotationTraceAfter((UIView *)self,ticket,returned); }
+}
+- (void)setBounds:(CGRect)bounds {
+    uint64_t ticket=DYYYRotationTraceBefore((UIView *)self,@"bounds",bounds);
+    if (!ticket) { %orig(bounds); return; }
+    BOOL returned=NO;
+    @try { %orig(bounds); returned=YES; }
+    @finally { DYYYRotationTraceAfter((UIView *)self,ticket,returned); }
+}
+- (void)setCenter:(CGPoint)center {
+    uint64_t ticket=DYYYRotationTraceBefore((UIView *)self,@"center",(CGRect){center,CGSizeZero});
+    if (!ticket) { %orig(center); return; }
+    BOOL returned=NO;
+    @try { %orig(center); returned=YES; }
+    @finally { DYYYRotationTraceAfter((UIView *)self,ticket,returned); }
+}
+// DYYYRotationTrace-END
 - (void)didMoveToSuperview {
     %orig;
     [DYYYFullscreenCoordinator captureLivePlayerGeometryEvent:@"tt2-move-super" view:(UIView *)self];
@@ -11397,15 +11449,19 @@ static Class tabBarButtonClass = nil;
 
 %hook HTSLive4LayerContainerView
 - (void)updateDynamicLayoutWithOrientation:(NSInteger)orientation {
+    if (DYYYRotationTraceEnabled()) { @try { DYYYRotationTraceContainer((UIView *)self,self.mediaContainer,@"orient-before",orientation); } @catch (__unused NSException *e) {} }
     [DYYYFullscreenCoordinator captureLiveContainerGeometry:self media:self.mediaContainer phase:@"orient-before" orientation:orientation];
     %orig;
     [DYYYFullscreenCoordinator captureLiveContainerGeometry:self media:self.mediaContainer phase:@"orient-after" orientation:orientation];
+    if (DYYYRotationTraceActive()) { @try { DYYYRotationTraceContainer((UIView *)self,self.mediaContainer,@"orient-after",orientation); } @catch (__unused NSException *e) {} }
 }
 
 - (void)refreshLayout:(NSInteger)orientation {
+    if (DYYYRotationTraceEnabled()) { @try { DYYYRotationTraceContainer((UIView *)self,self.mediaContainer,@"refresh-before",orientation); } @catch (__unused NSException *e) {} }
     [DYYYFullscreenCoordinator captureLiveContainerGeometry:self media:self.mediaContainer phase:@"refresh-before" orientation:orientation];
     %orig;
     [DYYYFullscreenCoordinator captureLiveContainerGeometry:self media:self.mediaContainer phase:@"refresh-after" orientation:orientation];
+    if (DYYYRotationTraceActive()) { @try { DYYYRotationTraceContainer((UIView *)self,self.mediaContainer,@"refresh-after",orientation); } @catch (__unused NSException *e) {} }
 }
 %end
 // DYYYPlayerGeomProbe-END

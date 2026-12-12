@@ -1,4 +1,5 @@
 #import "DYYYFullscreenCoordinator.h"
+#import "DYYYRotationTrace.h"
 #import "DYYYFullscreenGeometry.h"
 #import "DYYYConstants.h"
 #import "DYYYUtils.h"
@@ -681,11 +682,11 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 }
 + (CGRect)boundsForMediaHost:(UIView *)view proposed:(CGRect)bounds {
     DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));
-    if (!state.mediaHost || state.applying || ![NSThread isMainThread]) return bounds;
+    if (!state.mediaHost || state.applying || ![NSThread isMainThread]) return DYYYRotationTraceRect(view,@"bounds",bounds,@"unregistered-or-applying");
     if (![DYYYFullscreenGeometry isFiniteLayoutRect:bounds] || [self shouldYieldNativeGeometryForView:view controller:state.owner]) {
         state.mediaHostSuspended = YES;
         state.hasNativeHostFrame = NO;
-        return bounds;
+        return DYYYRotationTraceRect(view,@"bounds",bounds,@"yield-or-invalid");
     }
     // 单个 bounds/center 不能把旧方向的另一半几何认证为新快照。
     if ([self hasCurrentNativeHostForView:view state:state]) {
@@ -697,16 +698,16 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     } else {
         state.hasNativeHostFrame = NO;
     }
-    if (![self keepsMediaHostFullscreen:view state:state]) return bounds;
-    return (CGRect){CGPointZero, state.fullscreenHostFrame.size};
+    if (![self keepsMediaHostFullscreen:view state:state]) return DYYYRotationTraceRect(view,@"bounds",bounds,@"native-host");
+    return DYYYRotationTraceRect(view,@"bounds",((CGRect){CGPointZero, state.fullscreenHostFrame.size}),@"fullscreen-host");
 }
 + (CGPoint)centerForMediaHost:(UIView *)view proposed:(CGPoint)center {
     DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));
-    if (!state.mediaHost || state.applying || ![NSThread isMainThread]) return center;
+    if (!state.mediaHost || state.applying || ![NSThread isMainThread]) return DYYYRotationTracePoint(view,center,@"unregistered-or-applying");
     if (!isfinite(center.x) || !isfinite(center.y) || [self shouldYieldNativeGeometryForView:view controller:state.owner]) {
         state.mediaHostSuspended = YES;
         state.hasNativeHostFrame = NO;
-        return center;
+        return DYYYRotationTracePoint(view,center,@"yield-or-invalid");
     }
     if ([self hasCurrentNativeHostForView:view state:state]) {
         CGRect native = state.nativeHostFrame;
@@ -715,20 +716,20 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     } else {
         state.hasNativeHostFrame = NO;
     }
-    if (![self keepsMediaHostFullscreen:view state:state]) return center;
-    return CGPointMake(CGRectGetMidX(state.fullscreenHostFrame), CGRectGetMidY(state.fullscreenHostFrame));
+    if (![self keepsMediaHostFullscreen:view state:state]) return DYYYRotationTracePoint(view,center,@"native-host");
+    return DYYYRotationTracePoint(view,CGPointMake(CGRectGetMidX(state.fullscreenHostFrame), CGRectGetMidY(state.fullscreenHostFrame)),@"fullscreen-host");
 }
 + (CGRect)frameForInteractionView:(UIView *)view proposed:(CGRect)frame {
     // 普通视图直接放行；已注册视图先使窗口快照失效，再决定是否冻结。
     DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));
-    if (!state || state.applying || ![NSThread isMainThread]) return frame;
+    if (!state || state.applying || ![NSThread isMainThread]) return DYYYRotationTraceRect(view,@"frame",frame,@"unregistered-or-applying");
     state = [self state:view];
     if (![DYYYFullscreenGeometry isFiniteLayoutRect:frame] || [self shouldYieldNativeGeometryForView:view controller:state.owner]) {
         if (state.mediaHost) state.mediaHostSuspended = YES;
         state.hasNativeHostFrame = NO;
         state.closedInteractionSize = CGSizeZero;
         state.closedInteractionParent = nil;
-        return frame;
+        return DYYYRotationTraceRect(view,@"frame",frame,@"yield-or-invalid");
     }
     if (state.mediaHost && view.superview && view.window && CGAffineTransformIsIdentity(view.transform)) {
         state.nativeHostFrame = frame;
@@ -737,14 +738,14 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         state.nativeHostParentBounds = view.superview.bounds;
         state.hasNativeHostFrame = YES;
     }
-    if ([self keepsMediaHostFullscreen:view state:state]) return state.fullscreenHostFrame;
+    if ([self keepsMediaHostFullscreen:view state:state]) return DYYYRotationTraceRect(view,@"frame",state.fullscreenHostFrame,@"fullscreen-host");
     BOOL closedSnapshotValid = [self hasCurrentClosedInteractionForView:view state:state];
     if (closedSnapshotValid && [self usesRecommendedLayoutForController:state.owner] &&
         fabs(frame.size.width - state.closedInteractionSize.width) <= 1 &&
         DYYYGetBool(@"DYYYEnableFullScreen") && [self hasCommentInWindow:view.window]) {
         frame.size.height = state.closedInteractionSize.height;
     }
-    return frame;
+    return DYYYRotationTraceRect(view,@"frame",frame,closedSnapshotValid ? @"closed-snapshot-eligible" : @"native-host");
 }
 + (NSHashTable<UIViewController *> *)comments {
     static NSHashTable *comments;
