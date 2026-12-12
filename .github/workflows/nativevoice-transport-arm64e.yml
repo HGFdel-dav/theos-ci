@@ -217,7 +217,7 @@ jobs:
           cat > "$CARGO_HOME/config.toml" <<EOF
           [target.arm64e-apple-ios]
           linker = "$CLANG"
-          rustflags = ["-C", "link-arg=-target", "-C", "link-arg=arm64e-apple-ios15.5", "-C", "link-arg=-isysroot", "-C", "link-arg=$IOS_SDKROOT", "-C", "link-arg=-miphoneos-version-min=15.5", "-C", "embed-bitcode=no"]
+          rustflags = ["-C", "deployment-target=15.5", "-C", "link-arg=-target", "-C", "link-arg=arm64e-apple-ios15.5", "-C", "link-arg=-isysroot", "-C", "link-arg=$IOS_SDKROOT", "-C", "link-arg=-miphoneos-version-min=15.5", "-C", "embed-bitcode=no"]
           EOF
           cat "$CARGO_HOME/config.toml" | tee "$OUT_DIR/cargo-config.toml"
           export CC_arm64e_apple_ios="$CLANG"
@@ -262,6 +262,22 @@ jobs:
           out = pathlib.Path(sys.argv[1]); subtype = sys.argv[2]
           opus = json.loads((out / "verify-opus.json").read_text())
           nv = json.loads((out / "verify-nv-transport.json").read_text())
+          def tuple3(text):
+              parts = [int(x) for x in text.split(".")]
+              while len(parts) < 3:
+                  parts.append(0)
+              return tuple(parts[:3])
+          floor = (15, 5, 0)
+          too_low = []
+          for member in nv["members"] + opus["members"]:
+              for key in ("minimum_os", "sdk"):
+                  value = member["build"][key]
+                  if tuple3(value) < floor and not (key == "sdk" and tuple3(value) == (0, 0, 0)):
+                      too_low.append({"member": member["name"], "field": key, "value": value})
+          if too_low:
+              print(json.dumps(too_low[:10], indent=2))
+              raise SystemExit("Mach-O members below the 15.5 deployment floor")
+          print("deployment_floor=15.5 verified for %d members" % (len(nv["members"]) + len(opus["members"])))
           result = {
               "status": "transport-staticlib-arm64e-built",
               "runtime_verified": False,
