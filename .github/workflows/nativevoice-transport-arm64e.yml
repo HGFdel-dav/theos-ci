@@ -217,12 +217,13 @@ jobs:
           cat > "$CARGO_HOME/config.toml" <<EOF
           [target.arm64e-apple-ios]
           linker = "$CLANG"
-          rustflags = ["-C", "deployment-target=15.5", "-C", "link-arg=-target", "-C", "link-arg=arm64e-apple-ios15.5", "-C", "link-arg=-isysroot", "-C", "link-arg=$IOS_SDKROOT", "-C", "link-arg=-miphoneos-version-min=15.5", "-C", "embed-bitcode=no"]
+          rustflags = ["-C", "link-arg=-target", "-C", "link-arg=arm64e-apple-ios15.5", "-C", "link-arg=-isysroot", "-C", "link-arg=$IOS_SDKROOT", "-C", "link-arg=-miphoneos-version-min=15.5", "-C", "embed-bitcode=no"]
           EOF
           cat "$CARGO_HOME/config.toml" | tee "$OUT_DIR/cargo-config.toml"
           export CC_arm64e_apple_ios="$CLANG"
           export AR_arm64e_apple_ios="$AR"
           export CFLAGS_arm64e_apple_ios="-target arm64e-apple-ios15.5 -isysroot $IOS_SDKROOT -miphoneos-version-min=15.5 -fno-common"
+          export IPHONEOS_DEPLOYMENT_TARGET=15.5
           export OPUS_NO_PKG=1
           export OPUS_LIB_DIR="$OPUS_PREFIX"
           cargo generate-lockfile 2>&1 | tee "$OUT_DIR/cargo-lockfile.txt"
