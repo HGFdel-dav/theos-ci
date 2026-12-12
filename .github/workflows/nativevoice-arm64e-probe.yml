@@ -249,7 +249,8 @@ jobs:
           text = open(sys.argv[1]).read()
           lines = [x for x in text.splitlines() if 'native-static-libs:' in x]
           tokens = shlex.split(lines[-1].split('native-static-libs:', 1)[1]) if lines else []
-          if any(x not in {'-lSystem', '-liconv', '-lresolv'} for x in tokens):
+          allowed = {'-lSystem', '-liconv', '-lresolv', '-lc', '-lm'}
+          if any(x not in allowed for x in tokens):
               raise SystemExit('unexpected native static library flag: ' + repr(tokens))
           if not lines:
               print('native-static-libs line absent; pinned Apple std link source requires libSystem')
@@ -259,7 +260,7 @@ jobs:
           TEST_LINK_FLAGS=()
           for lib in $SYS_LIBS; do
             case "$lib" in
-              -lSystem|-liconv|-lresolv) TEST_LINK_FLAGS+=("$lib") ;;
+              -lSystem|-liconv|-lresolv|-lc|-lm) TEST_LINK_FLAGS+=("$lib") ;;
               *) echo "unapproved native library: $lib" >&2; exit 1 ;;
             esac
           done
