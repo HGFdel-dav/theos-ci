@@ -257,19 +257,21 @@ jobs:
           print(' '.join(tokens))
           PY
           SYS_LIBS="$(cat out/native-static-libs.txt)"
-          TEST_LINK_FLAGS=()
+          # clang already links libSystem (which reexports libc/libm) for iOS targets.
+          # Repeating those makes ld warn about duplicates, and -fatal_warnings turns
+          # that warning into an error, so only add libraries clang does not add.
+          TEST_LINK_FLAGS=""
           for lib in $SYS_LIBS; do
             case "$lib" in
-              -lSystem|-liconv|-lresolv|-lc|-lm) TEST_LINK_FLAGS+=("$lib") ;;
+              -lSystem|-lc|-lm) : ;;
+              -liconv|-lresolv) TEST_LINK_FLAGS="$TEST_LINK_FLAGS $lib" ;;
               *) echo "unapproved native library: $lib" >&2; exit 1 ;;
             esac
           done
-          if [[ ! " ${TEST_LINK_FLAGS[*]} " =~ [[:space:]]-lSystem[[:space:]] ]]; then
-            TEST_LINK_FLAGS+=("-lSystem")
-          fi
+          echo "extra link flags:$TEST_LINK_FLAGS"
           "$CLANG" -target arm64e-apple-ios15.5 -isysroot "$IOS_SDKROOT" \
             -miphoneos-version-min=15.5 -fno-lto out/probe-c.o "$LIB" \
-            "${TEST_LINK_FLAGS[@]}" -Wl,-e,_main -Wl,-fatal_warnings \
+            $TEST_LINK_FLAGS -Wl,-e,_main -Wl,-fatal_warnings \
             -Wl,-map,out/probe-link.map -o out/nativevoice-arm64e-probe
           file out/probe-c.o "$LIB" out/nativevoice-arm64e-probe | tee out/file.txt
           otool -hv out/probe-c.o | tee out/c-object-header.txt
