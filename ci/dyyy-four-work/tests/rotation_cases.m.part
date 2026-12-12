@@ -1,0 +1,127 @@
+static int run_cases(void) {
+ UIWindow *w=MakeWindow(390,844);UIView *p=MakeView(CGRectMake(0,0,390,844),w,w);
+ UIView *v=MakeView(CGRectMake(0,0,390,844),p,w);UIViewController *c=MakeController(v);
+ for(int i=0;i<10;i++){v->_origCalls++;[DYYYFullscreenCoordinator layoutFeedTable:v bottomBarHeight:83];}
+ CHECK(v->_writes==0,"feed identical ten layouts no write");CHECK(v->_origCalls==10,"original layout preserved");
+ v->_frame=CGRectMake(0,20,390,700);v->_writes=0;
+ [DYYYFullscreenCoordinator layoutFeedTable:v bottomBarHeight:83];
+ CHECK(v.frame.size.height==824&&v.frame.origin.y==20,"feed uses local remaining height");
+ CHECK(v->_writes==1,"changed feed writes once");
+ v->_reenter=YES;v->_frame=CGRectMake(0,0,390,700);v->_writes=0;
+ [DYYYFullscreenCoordinator layoutFeedTable:v bottomBarHeight:83];
+ CHECK(v->_writes==1,"controlled nested layout only one own write");v->_reenter=NO;
+ v->_frame=CGRectMake(0,0,390,700);v->_throwWrite=YES;
+ @try{[DYYYFullscreenCoordinator layoutFeedTable:v bottomBarHeight:83];} @catch(id e){}
+ DYYYFullscreenPlayerState *s=[DYYYFullscreenCoordinator state:v];
+ CHECK(!s.applying,"exception releases applying guard");
+ v->_writes=0;[DYYYFullscreenCoordinator layoutFeedTable:v bottomBarHeight:83];CHECK(v->_writes==1,"write works after exception");
+ gFS=NO;v->_frame=CGRectMake(0,0,390,761);v->_writes=0;
+ [DYYYFullscreenCoordinator layoutFeedTable:v bottomBarHeight:83];CHECK(v->_writes==0&&v.frame.size.height==761,"disabled fullscreen retains tab occupancy");
+ w.safeAreaInsets=UIEdgeInsetsZero;v->_frame.size.height=700;
+ [DYYYFullscreenCoordinator layoutFeedTable:v bottomBarHeight:83];CHECK(v->_writes==0,"zero bottom safe area unchanged");w.safeAreaInsets=(UIEdgeInsets){47,0,34,0};gFS=YES;
+ v->_frame=CGRectMake(0,0,250,700);v->_writes=0;[DYYYFullscreenCoordinator layoutFeedTable:v bottomBarHeight:83];CHECK(v->_writes==0,"narrow feed unchanged");
+ v->_frame=CGRectMake(0,0,390,700);p->_bounds.size.height=NAN;
+ [DYYYFullscreenCoordinator layoutFeedTable:v bottomBarHeight:83];CHECK(v->_writes==0,"NaN parent unchanged");p->_bounds.size.height=844;
+ // Window, parent bounds and outer frame deliberately disagree during rotation.
+ w->_bounds.size=CGSizeMake(844,390);w.windowScene.interfaceOrientation=3;
+ p->_bounds.size=CGSizeMake(844,390);p->_frame.size=CGSizeMake(390,844);p.transform=(CGAffineTransform){0,1,-1,0,0,0};
+ v->_frame=CGRectMake(0,0,844,390);v->_bounds.size=v->_frame.size;v->_writes=0;
+ [DYYYFullscreenCoordinator layoutFeedTable:v bottomBarHeight:83];CHECK(v->_writes==0&&v.frame.size.height==390,"rotation does not force tall outer frame");
+ // F2: an already registered host must let all three original proposals through.
+ s=[DYYYFullscreenCoordinator state:v];s.owner=c;s.mediaHost=YES;s.mediaHostParent=p;s.mediaHostParentBounds=p.bounds;s.normalWindow=w;s.fullscreenHostFrame=CGRectMake(0,0,390,844);
+ s.nativeHostFrame=s.fullscreenHostFrame;s.nativeHostParent=p;s.nativeHostWindow=w;s.nativeHostParentBounds=p.bounds;s.hasNativeHostFrame=YES;
+ CHECK(![DYYYFullscreenCoordinator keepsMediaHostFullscreen:v state:s],"transformed host not retained");
+ CGRect b=CGRectMake(0,0,844,350);CGPoint center=CGPointMake(422,175);CGRect f=CGRectMake(0,0,844,350);
+ CHECK(CGRectEqualToRect([DYYYFullscreenCoordinator boundsForMediaHost:v proposed:b],b),"rotation bounds passed through");
+ CHECK([DYYYFullscreenCoordinator centerForMediaHost:v proposed:center].x==center.x,"rotation center passed through");
+ CHECK(CGRectEqualToRect([DYYYFullscreenCoordinator frameForInteractionView:v proposed:f],f),"rotation frame passed through");
+ CHECK(!s.hasNativeHostFrame,"partial rotation does not validate old native frame");
+ // F3: first proposal after a same-UIWindow resize must not reuse portrait height.
+ s.mediaHost=NO;s.mediaHostSuspended=NO;p.transform=CGAffineTransformIdentity;
+ s.layoutWindow=w;s.layoutWindowSize=CGSizeMake(390,844);s.layoutSafeArea=w.safeAreaInsets;
+ s.owner=c;s.normalWindow=w;s.closedInteractionSize=CGSizeMake(390,761);s.closedInteractionParent=p;s.closedInteractionParentBounds=CGRectMake(0,0,390,844);gComment=YES;
+ f=CGRectMake(0,0,390,350);
+ CHECK([DYYYFullscreenCoordinator frameForInteractionView:v proposed:f].size.height==350,"first resized proposal rejects stale comment height");
+ // Stable portrait resumes; same-context comment freeze is retained.
+ w->_bounds.size=CGSizeMake(390,844);w.windowScene.interfaceOrientation=1;p->_bounds=CGRectMake(0,0,390,844);p->_frame=p->_bounds;v->_frame=CGRectMake(0,0,390,761);v->_bounds.size=v->_frame.size;
+ s=[DYYYFullscreenCoordinator state:v];s.owner=c;SeedClosed(v,s,761);f=CGRectMake(0,0,390,500);
+ CHECK([DYYYFullscreenCoordinator frameForInteractionView:v proposed:f].size.height==761,"stable comment freeze preserved");
+ p->_bounds.size.height=800;
+ CHECK([DYYYFullscreenCoordinator frameForInteractionView:v proposed:f].size.height==500,"changed parent rejects old comment freeze");p->_bounds.size.height=844;
+ s=[DYYYFullscreenCoordinator state:v];s.owner=c;SeedClosed(v,s,761);gComment=NO;
+ CHECK([DYYYFullscreenCoordinator frameForInteractionView:v proposed:f].size.height==500,"closed comment original proposal preserved");
+ // Target transform detects rotation before the window size changes; cancellation leaves no latch.
+ Transition *tr=[Transition new];tr.targetTransform=(CGAffineTransform){0,1,-1,0,0,0};c.transitionCoordinator=tr;
+ CHECK([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:v controller:c],"early rotation transition yields");
+ tr.targetTransform=CGAffineTransformIdentity;c.transitionCoordinator=nil;
+ CHECK(![DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:v controller:c],"cancelled rotation returns to stable portrait");
+ v->_frame=CGRectMake(0,0,390,700);v->_writes=0;[DYYYFullscreenCoordinator layoutFeedTable:v bottomBarHeight:83];CHECK(v->_writes==1&&v.frame.size.height==844,"portrait layout resumes after cancellation");
+ gMain=NO;v->_writes=0;[DYYYFullscreenCoordinator layoutFeedTable:v bottomBarHeight:83];CHECK(v->_writes==0,"worker makes no UIKit mutation");gMain=YES;
+ v.superview=nil;[DYYYFullscreenCoordinator layoutFeedTable:v bottomBarHeight:83];CHECK(v->_writes==0,"no parent unchanged");v.superview=p;
+ // Lifecycle: use the actual layoutPlayerContainer implementation, not a rewritten state model.
+ UIView *host=MakeView(CGRectMake(0,0,390,700),p,w);UIViewController *hc=MakeController(host);
+ [DYYYFullscreenCoordinator layoutPlayerContainer:hc];DYYYFullscreenPlayerState *hs=[DYYYFullscreenCoordinator state:host];
+ CHECK(hs.mediaHost&&host.frame.size.height==844,"host enters full-height mode");
+ CHECK(hs.hasNativeHostFrame&&hs.nativeHostFrame.size.height==700,"host saves real original height");
+ host->_writes=0;[DYYYFullscreenCoordinator layoutPlayerContainer:hc];CHECK(host->_writes==0,"host same geometry is idempotent");
+ host.transform=(CGAffineTransform){0,1,-1,0,0,0};[DYYYFullscreenCoordinator layoutPlayerContainer:hc];
+ CHECK(hs.mediaHostSuspended&&!hs.hasNativeHostFrame,"transformed host suspends and invalidates old snapshot");
+ CHECK(host->_writes==0,"transformed host layout does not write frame");
+ host.transform=CGAffineTransformIdentity;[DYYYFullscreenCoordinator layoutPlayerContainer:hc];
+ CHECK(hs.mediaHostSuspended&&host->_writes==0,"cancel without new proposal does not promote controlled frame");
+ host.frame=CGRectMake(0,0,390,700);[DYYYFullscreenCoordinator layoutPlayerContainer:hc];
+ CHECK(!hs.mediaHostSuspended&&host.frame.size.height==844,"fresh full proposal resumes portrait host");
+ gFS=NO;[DYYYFullscreenCoordinator layoutPlayerContainer:hc];
+ CHECK(!hs.mediaHost&&host.frame.size.height==700,"switch off restores same-context original");gFS=YES;
+ [DYYYFullscreenCoordinator layoutPlayerContainer:hc];hs=[DYYYFullscreenCoordinator state:host];
+ p->_bounds.size.height=800;host->_writes=0;
+ (void)[DYYYFullscreenCoordinator centerForMediaHost:host proposed:CGPointMake(195,400)];
+ CHECK(!hs.hasNativeHostFrame,"center-only proposal cannot validate old-size snapshot");
+ gFS=NO;[DYYYFullscreenCoordinator layoutPlayerContainer:hc];CHECK(host->_writes==0,"switch off after bounds change does not restore old size");
+ gFS=YES;p->_bounds.size.height=844;
+ // Comment target conflict: real layout caller -> real frame interceptor, repeated twice.
+ UIView *iv=MakeView(CGRectMake(0,0,390,761),p,w);UIViewController *ic=MakeController(iv);ic.referString=@"homepage_hot";
+ UIView *bar=MakeView(CGRectMake(0,717,390,127),w,w);UIViewController *container=MakeController(p);container.activeBottomBar=bar;ic.parentViewController=container;
+ DYYYFullscreenPlayerState *is=[DYYYFullscreenCoordinator state:iv];is.owner=ic;SeedClosed(iv,is,761);gComment=YES;
+ iv->_writes=0;[DYYYFullscreenCoordinator layoutNativeInteraction:ic];[DYYYFullscreenCoordinator layoutNativeInteraction:ic];
+ CHECK(iv->_writes==0&&iv.frame.size.height==761,"comment target and caller agree without repeated ineffective writes");
+ gComment=NO;[DYYYFullscreenCoordinator layoutNativeInteraction:ic];
+ CHECK(iv.frame.size.height==717,"comment closed applies current bottom-bar boundary");
+ iv->_writes=0;[DYYYFullscreenCoordinator layoutNativeInteraction:ic];CHECK(iv->_writes==0,"native interaction settled is idempotent");
+ // Recommended Feed: preserve real tab boundary even when comment hides the tab.
+ UIView *rv=MakeView(CGRectMake(0,0,390,700),p,w);UIViewController *rc=MakeController(rv);
+ UIView *tab=MakeView(CGRectMake(0,761,390,83),w,w);[[DYYYFullscreenCoordinator tabBars] addObject:tab];
+ [DYYYFullscreenCoordinator layoutInteraction:rc];CHECK(rv.frame.size.height==761,"normal recommendation preserves information boundary");
+ gComment=YES;tab.hidden=YES;rv->_writes=0;[DYYYFullscreenCoordinator layoutInteraction:rc];
+ CHECK(rv.frame.size.height==761&&rv->_writes==0,"hidden tab does not expand active-comment information area");
+ gComment=NO;gFS=NO;[DYYYFullscreenCoordinator layoutInteraction:rc];CHECK(rv.frame.size.height==700,"recommendation off restores trustworthy original");gFS=YES;
+ // Detached legitimate preload and ordinary ancestor scale remain supported.
+ UIView *dp=MakeView(CGRectMake(0,0,390,844),nil,nil),*dv=MakeView(CGRectMake(0,0,390,700),dp,nil);
+ [DYYYFullscreenCoordinator layoutFeedTable:dv bottomBarHeight:83];CHECK(dv.frame.size.height==844,"detached valid preload still lays out");
+ p.transform=(CGAffineTransform){0.9,0,0,0.9,0,0};CHECK(![DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:v controller:c],"ancestor comment scale is not rotation");p.transform=CGAffineTransformIdentity;
+ // Final boundary cases added after the original 44-check snapshot.
+ UIView *oldHost=MakeView(CGRectMake(0,0,390,600),p,w);UIViewController *oldOwner=MakeController(oldHost);
+ DYYYFullscreenPlayerState *oldState=[DYYYFullscreenCoordinator state:oldHost];
+ oldState.mediaHost=YES;oldState.owner=oldOwner;oldState.mediaHostParent=p;oldState.mediaHostParentBounds=p.bounds;
+ oldState.normalWindow=w;oldState.fullscreenHostFrame=CGRectMake(0,0,390,844);
+ // Old content remains below the same root, but contentView now names another view.
+ UIView *newRoot=MakeView(CGRectMake(0,0,390,844),p,w);oldOwner.viewIfLoaded=newRoot;
+ oldHost.superview=newRoot;oldState.mediaHostParent=newRoot;oldState.mediaHostParentBounds=newRoot.bounds;
+ oldOwner.contentView=MakeView(CGRectMake(0,0,390,600),newRoot,w);
+ CHECK(![DYYYFullscreenCoordinator keepsMediaHostFullscreen:oldHost state:oldState],"removed host is no longer retained");
+ CHECK([DYYYFullscreenCoordinator frameForInteractionView:oldHost proposed:CGRectMake(0,0,390,500)].size.height==500,"old host original frame passes through");
+#ifdef REPLAY_HAS_FINITE
+ CHECK([DYYYFullscreenGeometry isFiniteLayoutRect:CGRectMake(-10,-20,390,844)],"finite negative origin valid");
+ CHECK(![DYYYFullscreenGeometry isFiniteLayoutRect:CGRectMake(0,0,NAN,844)],"NaN size not valid snapshot");
+ CHECK(![DYYYFullscreenGeometry isFiniteLayoutRect:CGRectMake(INFINITY,0,390,844)],"infinite origin not valid snapshot");
+ CGRect badFrame=CGRectMake(0,0,390,NAN);
+ oldState.hasNativeHostFrame=YES;(void)[DYYYFullscreenCoordinator frameForInteractionView:oldHost proposed:badFrame];
+ CHECK(!oldState.hasNativeHostFrame,"invalid frame invalidates restore snapshot");
+ oldState.hasNativeHostFrame=YES;(void)[DYYYFullscreenCoordinator boundsForMediaHost:oldHost proposed:badFrame];
+ CHECK(!oldState.hasNativeHostFrame,"invalid bounds invalidates restore snapshot");
+ oldState.hasNativeHostFrame=YES;(void)[DYYYFullscreenCoordinator centerForMediaHost:oldHost proposed:CGPointMake(NAN,0)];
+ CHECK(!oldState.hasNativeHostFrame,"invalid center invalidates restore snapshot");
+#endif
+ printf("ROTATION_REPLAY checks=%lu failures=%lu\n",checks,failures);return failures?1:0;
+}
+int main(void){return run_cases();}

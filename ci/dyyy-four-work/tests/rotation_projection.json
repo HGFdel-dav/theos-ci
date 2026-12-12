@@ -1,0 +1,270 @@
+{
+  "baseline": "ded0a3d79e86c20b9390b13524e73c97169496bc",
+  "boundary": "Exact inverse for old source gates; GNU host replay does not prove UIKit.",
+  "files": {
+    "DYYY.xm": {
+      "before_bytes": 420280,
+      "before_sha256": "63c316ade78cd45c16c4f37b79a4513080e66e2f474793b7e66fdf1863266cdf",
+      "candidate_bytes": 420041,
+      "candidate_sha256": "a5a139e6d523d739ab04cd8477c2d43e59bac12a6b9ec61c473fd91840f81e74",
+      "hunks": [
+        {
+          "before_offset": 357363,
+          "candidate_offset": 357363,
+          "new": "                     (PlayVCClass2 && [vc isKindOfClass:PlayVCClass2]) ||\n                     (PlayVCClass3 && [vc isKindOfClass:PlayVCClass3]));\n\n    if (isPlayVC && ![DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:self controller:vc]) return;\n    %orig(frame);\n}\n\n",
+          "new_sha256": "56055b6c6f0a8c78fcfb602fde643dbf54fb992f072d0d3d82e2fb3cfe3fda4f",
+          "old": "                     (PlayVCClass2 && [vc isKindOfClass:PlayVCClass2]) ||\n                     (PlayVCClass3 && [vc isKindOfClass:PlayVCClass3]));\n\n    if (isPlayVC) return;\n    %orig(frame);\n}\n\n",
+          "old_sha256": "63fb2d8f5195735b1189b94d8324b7008a944a22a1752fef6e1a4d4db782a9c0"
+        },
+        {
+          "before_offset": 362009,
+          "candidate_offset": 362093,
+          "new": "    // Reused feed pages must synchronize the speed index and title as well as visibility.\n    DYYYEnsureFloatSpeedButton(self);\n\n    if ([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:self.viewIfLoaded controller:self]) return;\n    UIViewController *directParentVC = self.parentViewController;\n    for (UIViewController *parent = directParentVC; parent; parent = parent.parentViewController) {\n        if ([parent isKindOfClass:%c(AFDPlayRemoteFeedTableViewController)]) return;\n",
+          "new_sha256": "0fb9b08628a71e5ccb88be8c50150d2ca69242fa1a944decd4224ba12bdc08a6",
+          "old": "    // Reused feed pages must synchronize the speed index and title as well as visibility.\n    DYYYEnsureFloatSpeedButton(self);\n\n    UIViewController *directParentVC = self.parentViewController;\n    for (UIViewController *parent = directParentVC; parent; parent = parent.parentViewController) {\n        if ([parent isKindOfClass:%c(AFDPlayRemoteFeedTableViewController)]) return;\n",
+          "old_sha256": "3127ba91d4ee484c67c43e73cedef7b808cd349e4145693edbf091a2c04cf9fa"
+        },
+        {
+          "before_offset": 369470,
+          "candidate_offset": 369666,
+          "new": "%hook AWEFeedTableView\n- (void)layoutSubviews {\n    %orig;\n    [DYYYFullscreenCoordinator layoutFeedTable:self bottomBarHeight:gCurrentTabBarHeight];\n}\n%end\n\n",
+          "new_sha256": "05857c1b08261d608846298ad1d938913c18b19001126fd11abab7348b5cead8",
+          "old": "%hook AWEFeedTableView\n- (void)layoutSubviews {\n    %orig;\n\n    if (DYYYGetBool(@\"DYYYEnableFullScreen\")) {\n        CGRect frame = self.frame;\n        frame.size.height = self.superview.frame.size.height;\n        self.frame = frame;\n    } else if (gCurrentTabBarHeight > 0) {\n        UIWindow *keyWindow = [DYYYUtils getActiveWindow];\n        if (keyWindow && keyWindow.safeAreaInsets.bottom == 0) {\n            return;\n        }\n\n        CGRect frame = self.frame;\n        frame.size.height = self.superview.frame.size.height - gCurrentTabBarHeight;\n        self.frame = frame;\n    }\n}\n%end\n\n",
+          "old_sha256": "18e4ea42e151c4769d874be363fea3753b4702d59a847446da310e33d930852d"
+        }
+      ],
+      "mode": 420
+    },
+    "DYYYConstants.h": {
+      "before_bytes": 1292,
+      "before_sha256": "a04d9d28f9c00210aae482a2a988e3ce5756f1041aafcbcc0de11ea6feb3add1",
+      "candidate_bytes": 1292,
+      "candidate_sha256": "c4bd45bc62fb6b3cb7742ca15350f6fd7ce43ba802afbb8ea6777106812cdfb8",
+      "hunks": [
+        {
+          "before_offset": 49,
+          "candidate_offset": 49,
+          "new": "#define DYYY_NAME @\"DYYY\"\n#define DYYY_SETTINGS_NAME @\"DYYY\u8bbe\u7f6e\"\n\n#define DYYY_VERSION @\"41.1.20\"\n\n// \u9ed8\u8ba4\u7684\u8fdc\u7a0b ABTest \u914d\u7f6e\u5730\u5740\n#define DYYY_DEFAULT_ABTEST_URL @\"https://github.com/Nathalie-Annis/AWEABTestDataPatch/releases/latest/download/ABTestDataPatch_A.json\"\n",
+          "new_sha256": "b2dc3802c233a23403340386546109fc776b284165c2577a3c8d5f8fe8eac44b",
+          "old": "#define DYYY_NAME @\"DYYY\"\n#define DYYY_SETTINGS_NAME @\"DYYY\u8bbe\u7f6e\"\n\n#define DYYY_VERSION @\"41.1.19\"\n\n// \u9ed8\u8ba4\u7684\u8fdc\u7a0b ABTest \u914d\u7f6e\u5730\u5740\n#define DYYY_DEFAULT_ABTEST_URL @\"https://github.com/Nathalie-Annis/AWEABTestDataPatch/releases/latest/download/ABTestDataPatch_A.json\"\n",
+          "old_sha256": "efed00135de07020d08d7f658b4fdcf342cca08b47a756bba71c5df43b51c2b3"
+        }
+      ],
+      "mode": 420
+    },
+    "DYYYFullscreenCoordinator.h": {
+      "before_bytes": 2876,
+      "before_sha256": "3cc06519790a5135fffcd21691fa831990307ea0b4710a43f521e26b6a878f11",
+      "candidate_bytes": 3151,
+      "candidate_sha256": "e4554be849a27ad64045c2cfa62bbba22790e603a26501b4a43264acb30b0726",
+      "hunks": [
+        {
+          "before_offset": 845,
+          "candidate_offset": 845,
+          "new": "+ (void)captureLiveControllerCapability:(UIViewController *)controller;\n// DYYYPlayerGeomProbe-END\n+ (NSString *)buildIdentifier;\n// \u6a2a\u5c4f\u548c\u65cb\u8f6c\u8f6c\u573a\u7531\u539f\u751f\u5e03\u5c40\u8d1f\u8d23\uff0c\u907f\u514d\u7ad6\u5c4f\u5168\u5c4f\u89c4\u5219\u53cd\u590d\u6539\u5199\u5c3a\u5bf8\u3002\n+ (BOOL)shouldYieldNativeGeometryForView:(UIView *)view controller:(UIViewController *)controller;\n+ (void)layoutFeedTable:(UIView *)table bottomBarHeight:(CGFloat)bottomBarHeight;\n+ (BOOL)usesRecommendedLayoutForController:(UIViewController *)controller;\n+ (BOOL)usesDetailLayoutForController:(UIViewController *)controller;\n+ (BOOL)usesFullscreenLayoutForController:(UIViewController *)controller;\n",
+          "new_sha256": "415f4273ab0f7ae958a2975ec6894ab5a7c768ca1a18b3994f7f6c31c321eb1d",
+          "old": "+ (void)captureLiveControllerCapability:(UIViewController *)controller;\n// DYYYPlayerGeomProbe-END\n+ (NSString *)buildIdentifier;\n+ (BOOL)usesRecommendedLayoutForController:(UIViewController *)controller;\n+ (BOOL)usesDetailLayoutForController:(UIViewController *)controller;\n+ (BOOL)usesFullscreenLayoutForController:(UIViewController *)controller;\n",
+          "old_sha256": "8dc2b25268f5309c60f1e52a13148b77c9c9920064de803142b1fefaf46165bc"
+        }
+      ],
+      "mode": 420
+    },
+    "DYYYFullscreenCoordinator.m": {
+      "before_bytes": 71811,
+      "before_sha256": "8ac6e3d2f3d8c08e8ffa7ce3649bd416da2724106aced8ab69a03cb8beaae55c",
+      "candidate_bytes": 80365,
+      "candidate_sha256": "533a35ffff6e6f461292bbb712e93bf0b684f45014501557c03f6f1ae1d6928c",
+      "hunks": [
+        {
+          "before_offset": 121,
+          "candidate_offset": 121,
+          "new": "#import \"DYYYFloatingButtonCoordinator.h\"\n#import \"AwemeHeaders.h\"\n#import <objc/runtime.h>\n#import <math.h>\n\n@interface DYYYFullscreenPlayerState : NSObject\n@property(nonatomic, weak) UIViewController *owner;\n@property(nonatomic, assign) CGSize layoutWindowSize;\n@property(nonatomic, assign) UIEdgeInsets layoutSafeArea;\n@property(nonatomic, weak) UIWindow *layoutWindow;\n@property(nonatomic, assign) CGRect nativeFrame;\n@property(nonatomic, assign) CGRect lastAppliedFrame;\n@property(nonatomic, assign) BOOL hasNativeFrame;\n@property(nonatomic, assign) CGSize closedInteractionSize;\n@property(nonatomic, weak) UIView *closedInteractionParent;\n@property(nonatomic, assign) CGRect closedInteractionParentBounds;\n@property(nonatomic, assign) CGRect captionWindowFrame;\n@property(nonatomic, assign) BOOL hasCaptionFrame;\n@property(nonatomic, assign) BOOL captionAdjusted;\n",
+          "new_sha256": "63a66d907362d8f450cd9ec9c118f12c83555f20f299c501aa97078293383209",
+          "old": "#import \"DYYYFloatingButtonCoordinator.h\"\n#import \"AwemeHeaders.h\"\n#import <objc/runtime.h>\n\n@interface DYYYFullscreenPlayerState : NSObject\n@property(nonatomic, weak) UIViewController *owner;\n@property(nonatomic, assign) CGSize layoutWindowSize;\n@property(nonatomic, assign) UIEdgeInsets layoutSafeArea;\n@property(nonatomic, assign) CGRect nativeFrame;\n@property(nonatomic, assign) CGRect lastAppliedFrame;\n@property(nonatomic, assign) BOOL hasNativeFrame;\n@property(nonatomic, assign) CGSize closedInteractionSize;\n@property(nonatomic, assign) CGRect captionWindowFrame;\n@property(nonatomic, assign) BOOL hasCaptionFrame;\n@property(nonatomic, assign) BOOL captionAdjusted;\n",
+          "old_sha256": "09c0bcc76b7512f4bf8643ff307540ef24740f4cce4d5c4a51220de95298e2ab"
+        },
+        {
+          "before_offset": 1573,
+          "candidate_offset": 1768,
+          "new": "@property(nonatomic, assign) BOOL imageAdjusted;\n@property(nonatomic, weak) UIImageView *imageContent;\n@property(nonatomic, assign) BOOL mediaHost;\n@property(nonatomic, assign) BOOL mediaHostSuspended;\n@property(nonatomic, weak) UIView *mediaHostParent;\n@property(nonatomic, assign) CGRect mediaHostParentBounds;\n@property(nonatomic, assign) BOOL bottomBarEnabled;\n",
+          "new_sha256": "0bef949492d55a855b4d8c728ae4fafa27a38537a516d1d832e6f789a1432958",
+          "old": "@property(nonatomic, assign) BOOL imageAdjusted;\n@property(nonatomic, weak) UIImageView *imageContent;\n@property(nonatomic, assign) BOOL mediaHost;\n@property(nonatomic, weak) UIView *mediaHostParent;\n@property(nonatomic, assign) CGRect mediaHostParentBounds;\n@property(nonatomic, assign) BOOL bottomBarEnabled;\n",
+          "old_sha256": "ffb73900f26fb7058ce7834244bb3005008de2f8f52f574d8f8c208e3d814e07"
+        },
+        {
+          "before_offset": 2760,
+          "candidate_offset": 3009,
+          "new": "static NSUInteger gDYYYLiveLayoutDiagnosticSamples;\nstatic NSUInteger gDYYYLiveLayoutDiagnosticAttempts;\n\n@interface DYYYFullscreenCoordinator ()\n+ (BOOL)hasCurrentNativeHostForView:(UIView *)view state:(DYYYFullscreenPlayerState *)state;\n+ (BOOL)hasCurrentClosedInteractionForView:(UIView *)view state:(DYYYFullscreenPlayerState *)state;\n@end\n\n@implementation DYYYFullscreenCoordinator\n+ (NSString *)buildIdentifier { return @\"fullscreen-native-rotation-41.1.20\"; }\n+ (BOOL)shouldYieldNativeGeometryForView:(UIView *)view controller:(UIViewController *)controller {\n    if (![NSThread isMainThread] || !view || !view.superview) return YES;\n    UIWindow *window = view.window;\n    // \u79bb\u5c4f\u9884\u52a0\u8f7d\u4ecd\u53ef\u6309\u5408\u6cd5\u7236\u5bb9\u5668\u6392\u7248\uff1b\u4e0d\u80fd\u628a\u79bb\u7a97\u672c\u8eab\u5f53\u4f5c\u6c38\u4e45\u7981\u7528\u3002\n    CGSize size = window ? window.bounds.size : view.superview.bounds.size;\n    if (!isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0 || size.width > size.height) return YES;\n    if (@available(iOS 13.0, *)) {\n        if (UIInterfaceOrientationIsLandscape(window.windowScene.interfaceOrientation)) return YES;\n    }\n    // \u4e0d\u8bfb\u53d6\u6b63\u5728\u65cb\u8f6c\u7684 frame\uff1b\u4efb\u4e00\u7956\u5148\u5b58\u5728\u53d8\u6362\u65f6\uff0c\u8ba9\u539f\u751f bounds/center \u66f4\u65b0\u5148\u5b8c\u6210\u3002\n    UIView *ancestor = view;\n    for (NSUInteger depth = 0; ancestor && depth < 32; depth++, ancestor = ancestor.superview) {\n        CGAffineTransform transform = ancestor.transform;\n        if (!isfinite(transform.a) || !isfinite(transform.b) || !isfinite(transform.c) || !isfinite(transform.d) ||\n            !isfinite(transform.tx) || !isfinite(transform.ty)) return YES;\n        if (ancestor == view ? !CGAffineTransformIsIdentity(transform) :\n            (fabs(transform.b) > 0.000001 || fabs(transform.c) > 0.000001 || transform.a <= 0 || transform.d <= 0)) return YES;\n        if (ancestor == window) break;\n    }\n    if (window ? ancestor != window : ancestor != nil) return YES;\n    if (!controller) controller = [DYYYUtils firstAvailableViewControllerFromView:view];\n    for (NSUInteger depth = 0; controller && depth < 16; depth++, controller = controller.parentViewController) {\n        id<UIViewControllerTransitionCoordinator> transition = controller.transitionCoordinator;\n        // \u6a2a\u5c4f\u76ee\u6807\u5c1a\u672a\u53cd\u6620\u5230 window.bounds \u7684\u65e9\u671f\u9636\u6bb5\uff0c\u4e5f\u4e0d\u80fd\u5148\u5957\u7528\u7ad6\u5c4f\u89c4\u5219\u3002\n        if (transition && !CGAffineTransformIsIdentity(transition.targetTransform)) return YES;\n    }\n    return controller != nil;\n}\n+ (void)layoutFeedTable:(UIView *)table bottomBarHeight:(CGFloat)bottomBarHeight {\n    if ([self shouldYieldNativeGeometryForView:table controller:nil]) return;\n    DYYYFullscreenPlayerState *state = objc_getAssociatedObject(table, @selector(state:));\n    if (state.applying) return;\n    BOOL fullscreen = DYYYGetBool(@\"DYYYEnableFullScreen\");\n    CGFloat inset = 0;\n    if (!fullscreen) {\n        if (!isfinite(bottomBarHeight) || bottomBarHeight <= 0 || (table.window && table.window.safeAreaInsets.bottom == 0)) return;\n        inset = bottomBarHeight;\n    }\n    CGRect current = table.frame;\n    CGRect target = [DYYYFullscreenGeometry feedFrame:current inParentBounds:table.superview.bounds bottomInset:inset];\n    if (CGRectIsNull(target) || fabs(target.size.height - current.size.height) <= 0.5) return;\n    state = [self state:table];\n    state.applying = YES;\n    @try {\n        table.frame = target;\n    } @finally {\n        state.applying = NO;\n    }\n}\n+ (NSString *)contentSourceForController:(UIViewController *)controller {\n    // \u4ee5\u5f53\u524d\u5185\u5bb9\u6765\u6e90\u4e3a\u51c6\uff0c\u4e0d\u80fd\u4ec5\u51ed\u5b83\u4ecd\u6302\u5728\u9996\u9875\u5bfc\u822a\u6808\u4e2d\u5224\u65ad\u3002\n    for (NSUInteger depth = 0; controller && depth < 8; depth++, controller = controller.parentViewController) {\n",
+          "new_sha256": "105a26e30dc57663952a83e7bbe31fa4fd5cb14df6a8f10bb793e39d8aa383e2",
+          "old": "static NSUInteger gDYYYLiveLayoutDiagnosticSamples;\nstatic NSUInteger gDYYYLiveLayoutDiagnosticAttempts;\n\n@implementation DYYYFullscreenCoordinator\n+ (NSString *)buildIdentifier { return @\"fullscreen-creator-native-20261024.2\"; }\n+ (NSString *)contentSourceForController:(UIViewController *)controller {\n    // \u4ee5\u5f53\u524d\u5185\u5bb9\u6765\u6e90\u4e3a\u51c6\uff0c\u4e0d\u80fd\u4ec5\u51ed\u5b83\u4ecd\u6302\u5728\u9996\u9875\u5bfc\u822a\u6808\u4e2d\u5224\u65ad\u3002\n    for (NSUInteger depth = 0; controller && depth < 8; depth++, controller = controller.parentViewController) {\n",
+          "old_sha256": "94e336bdbfe71019e283caff34772f732df031697d7a18957c4314d9b54e5499"
+        },
+        {
+          "before_offset": 16959,
+          "candidate_offset": 20411,
+          "new": "+ (BOOL)layoutNativeInteraction:(UIViewController *)controller {\n    if (![NSThread isMainThread]) return NO;\n    UIView *view = controller.viewIfLoaded;\n    if ([self shouldYieldNativeGeometryForView:view controller:controller]) return NO;\n    UIView *parent = view.superview;\n    if (view.window) [[self interactions] addObject:controller];\n    if (!view.window || ![self view:view spansWidthOf:parent]) return NO;\n",
+          "new_sha256": "3f627437d37a2e5a9469f717dff1bca41aeabab783f21d9b1f686b320e1a20cc",
+          "old": "+ (BOOL)layoutNativeInteraction:(UIViewController *)controller {\n    if (![NSThread isMainThread]) return NO;\n    UIView *view = controller.viewIfLoaded;\n    UIView *parent = view.superview;\n    if (view.window) [[self interactions] addObject:controller];\n    if (!view.window || ![self view:view spansWidthOf:parent]) return NO;\n",
+          "old_sha256": "b822a2045831e321b16dc62e78c627e3e45479b1660bab89b3be76a3c69e1d92"
+        },
+        {
+          "before_offset": 18489,
+          "candidate_offset": 22028,
+          "new": "        barRect = [self bottomBarRect:bar followingView:view controller:controller];\n        CGFloat bottom = CGRectGetMinY([parent convertRect:barRect fromView:view.window]);\n        CGFloat height = MIN(CGRectGetMaxY(parent.bounds), bottom) - frame.origin.y;\n        if (height <= 0 || !isfinite(height)) return NO;\n        DYYYFullscreenPlayerState *state = [self state:view];\n        if (state.applying) return YES;\n        state.owner = controller;\n        BOOL activeComment = [self hasCommentInWindow:view.window];\n        if (activeComment && [self usesRecommendedLayoutForController:controller] &&\n            [self hasCurrentClosedInteractionForView:view state:state]) height = state.closedInteractionSize.height;\n        if (!activeComment) {\n            state.closedInteractionSize = CGSizeMake(frame.size.width, height);\n            state.closedInteractionParent = parent;\n            state.closedInteractionParentBounds = parent.bounds;\n            state.normalWindow = view.window;\n        }\n        if (fabs(frame.size.height - height) > 0.25) {\n            frame.size.height = height;\n            state.applying = YES;\n            @try { view.frame = frame; }\n            @finally { state.applying = NO; }\n        }\n        return YES;\n    }\n    // \u6ca1\u6709\u666e\u901a\u5e95\u680f\u65f6\uff0c\u4fdd\u7559\u539f\u6709 referString \u89c4\u5219\uff1b\u5408\u96c6\u3001\u4e00\u8d77\u770b\u7b49\u4f8b\u5916\u7ee7\u7eed\u6709\u6548\u3002\n",
+          "new_sha256": "87ba15627062828d34daf519226e99feea3628f927f15fbb9835be1a11a7f7f2",
+          "old": "        barRect = [self bottomBarRect:bar followingView:view controller:controller];\n        CGFloat bottom = CGRectGetMinY([parent convertRect:barRect fromView:view.window]);\n        CGFloat height = MIN(CGRectGetMaxY(parent.bounds), bottom) - frame.origin.y;\n        if (height <= 0) return NO;\n        if (fabs(frame.size.height - height) > 0.25) { frame.size.height = height; view.frame = frame; }\n        return YES;\n    }\n    // \u6ca1\u6709\u666e\u901a\u5e95\u680f\u65f6\uff0c\u4fdd\u7559\u539f\u6709 referString \u89c4\u5219\uff1b\u5408\u96c6\u3001\u4e00\u8d77\u770b\u7b49\u4f8b\u5916\u7ee7\u7eed\u6709\u6548\u3002\n",
+          "old_sha256": "122822b6d3726813612eade75db67d30166da7689895e199b1690efc468fe527"
+        },
+        {
+          "before_offset": 22796,
+          "candidate_offset": 27166,
+          "new": "+ (void)layoutInteraction:(UIViewController *)controller {\n    if (![NSThread isMainThread] || ![self usesRecommendedLayoutForController:controller]) return;\n    UIView *view = controller.viewIfLoaded;\n    if ([self shouldYieldNativeGeometryForView:view controller:controller]) return;\n    UIView *parent = view.superview;\n    if (!view.window || ![self view:view spansWidthOf:parent]) return;\n    [[self interactions] addObject:controller];\n    for (UIView *bar in [self tabBars].allObjects) if (bar.window == view.window) [self layoutRootTabBar:bar];\n    if ([self isImageContentController:controller]) return;\n    DYYYFullscreenPlayerState *state = [self state:view];\n    if (state.applying) return;\n    state.owner = controller;\n    CGRect current = view.frame;\n    if (!state.hasNativeFrame || !CGRectEqualToRect(current, state.lastAppliedFrame)) state.nativeFrame = current;\n",
+          "new_sha256": "efada7e5d5092cbea95695091a8daf9b782ab257d711505afc0a549aa8b8bf94",
+          "old": "+ (void)layoutInteraction:(UIViewController *)controller {\n    if (![NSThread isMainThread] || ![self usesRecommendedLayoutForController:controller]) return;\n    UIView *view = controller.viewIfLoaded;\n    UIView *parent = view.superview;\n    if (!view.window || ![self view:view spansWidthOf:parent]) return;\n    [[self interactions] addObject:controller];\n    for (UIView *bar in [self tabBars].allObjects) if (bar.window == view.window) [self layoutRootTabBar:bar];\n    if ([self isImageContentController:controller]) return;\n    DYYYFullscreenPlayerState *state = [self state:view];\n    state.owner = controller;\n    CGRect current = view.frame;\n    if (!state.hasNativeFrame || !CGRectEqualToRect(current, state.lastAppliedFrame)) state.nativeFrame = current;\n",
+          "old_sha256": "fe4729a66bbb20fabfc15bf7b4bad2c6fd6cce93d301a909c1eaaf466975b180"
+        },
+        {
+          "before_offset": 24787,
+          "candidate_offset": 29273,
+          "new": "    }\n    BOOL activeComment = [self hasCommentInWindow:view.window];\n    if (DYYYGetBool(@\"DYYYEnableFullScreen\")) {\n        if (activeComment && [self hasCurrentClosedInteractionForView:view state:state]) {\n            // \u8bc4\u8bba\u9690\u85cf Tab \u5e76\u4e0d\u4ee3\u8868\u4fe1\u606f\u533a\u53ef\u6269\u9ad8\uff0c\u5426\u5219\u539f\u751f\u5e95\u90e8\u7ea6\u675f\u4f1a\u4e0b\u8df3\u4e00\u4e2a Tab \u9ad8\u5ea6\u3002\n            target.size.height = state.closedInteractionSize.height;\n        } else if (!activeComment) {\n            state.closedInteractionSize = target.size;\n            state.closedInteractionParent = parent;\n            state.closedInteractionParentBounds = parent.bounds;\n            state.normalWindow = view.window;\n        }\n    } else {\n",
+          "new_sha256": "5f5589b438285cdd6e7d10a5020bf321fe8c7cc29b00b0255ddfca9436beeacd",
+          "old": "    }\n    BOOL activeComment = [self hasCommentInWindow:view.window];\n    if (DYYYGetBool(@\"DYYYEnableFullScreen\")) {\n        if (activeComment && state.normalWindow == view.window && state.closedInteractionSize.height > 0) {\n            // \u8bc4\u8bba\u9690\u85cf Tab \u5e76\u4e0d\u4ee3\u8868\u4fe1\u606f\u533a\u53ef\u6269\u9ad8\uff0c\u5426\u5219\u539f\u751f\u5e95\u90e8\u7ea6\u675f\u4f1a\u4e0b\u8df3\u4e00\u4e2a Tab \u9ad8\u5ea6\u3002\n            target.size.height = state.closedInteractionSize.height;\n        } else if (!activeComment) {\n            state.closedInteractionSize = target.size;\n            state.normalWindow = view.window;\n        }\n    } else {\n",
+          "old_sha256": "8a866e52d57cc5ee950af1d2b8d2903efb7170ddcc1dd33a64a9469e02df426b"
+        },
+        {
+          "before_offset": 25412,
+          "candidate_offset": 29998,
+          "new": "    }\n    state.lastAppliedFrame = target;\n    if (fabs(current.size.height - target.size.height) > 0.25 || fabs(current.origin.y - target.origin.y) > 0.25) {\n        state.applying = YES;\n        @try { view.frame = target; }\n        @finally { state.applying = NO; }\n    }\n    NSString *signature = [NSString stringWithFormat:@\"%@/%d/%d\", NSStringFromCGRect(target),\n                           DYYYGetBool(@\"DYYYEnableFullScreen\"), DYYYGetBool(@\"DYYYEnableCommentBlur\")];\n",
+          "new_sha256": "8bef5195018554396860bde33fe7fae191ce737bbc2b861f541464c8c5b426c0",
+          "old": "    }\n    state.lastAppliedFrame = target;\n    if (fabs(current.size.height - target.size.height) > 0.25 || fabs(current.origin.y - target.origin.y) > 0.25) {\n        view.frame = target;\n    }\n    NSString *signature = [NSString stringWithFormat:@\"%@/%d/%d\", NSStringFromCGRect(target),\n                           DYYYGetBool(@\"DYYYEnableFullScreen\"), DYYYGetBool(@\"DYYYEnableCommentBlur\")];\n",
+          "old_sha256": "eb9cc9f01671874abaa38ab19637fc285411f72bf1ba22aff728d3cfd9140d54"
+        },
+        {
+          "before_offset": 28578,
+          "candidate_offset": 33245,
+          "new": "    DYYYFullscreenPlayerState *state = [self state:view];\n    state.owner = controller;\n    state.closedInteractionSize = view.frame.size;\n    state.closedInteractionParent = view.superview;\n    state.closedInteractionParentBounds = view.superview.bounds;\n    state.normalWindow = view.window;\n}\n+ (void)captureLiveLayoutDiagnosticForController:(UIViewController *)controller source:(NSString *)source phase:(NSString *)phase {\n",
+          "new_sha256": "22c8a5f71ab7913975335d04ac8e450a09be2b0f280fa3bb679c3cdedfc00a3f",
+          "old": "    DYYYFullscreenPlayerState *state = [self state:view];\n    state.owner = controller;\n    state.closedInteractionSize = view.frame.size;\n    state.normalWindow = view.window;\n}\n+ (void)captureLiveLayoutDiagnosticForController:(UIViewController *)controller source:(NSString *)source phase:(NSString *)phase {\n",
+          "old_sha256": "f5ddb16f69c27bd4bc66b608c635d3328dd648c5b7639934ca647a9768f585ee"
+        },
+        {
+          "before_offset": 34789,
+          "candidate_offset": 39573,
+          "new": "    }\n}\n+ (BOOL)keepsMediaHostFullscreen:(UIView *)view state:(DYYYFullscreenPlayerState *)state {\n    UIViewController *owner = state.owner;\n    UIView *root = owner.viewIfLoaded;\n    BOOL currentHost = view == root || ([owner respondsToSelector:@selector(contentView)] &&\n        view == [(AWEDPlayerViewController_Merge *)owner contentView]);\n    return currentHost && view.window && view.superview && state.mediaHost && !state.mediaHostSuspended && !state.applying && state.normalWindow == view.window &&\n        state.mediaHostParent == view.superview &&\n        CGRectEqualToRect(state.mediaHostParentBounds, view.superview.bounds) &&\n        DYYYGetBool(@\"DYYYEnableFullScreen\") && [self usesFullscreenLayoutForController:state.owner] &&\n        state.owner.viewIfLoaded.window == view.window &&\n        (view == state.owner.viewIfLoaded || [view isDescendantOfView:state.owner.viewIfLoaded]) &&\n        ![self shouldYieldNativeGeometryForView:view controller:state.owner];\n}\n+ (BOOL)hasCurrentNativeHostForView:(UIView *)view state:(DYYYFullscreenPlayerState *)state {\n    return view.window && view.superview && state.hasNativeHostFrame &&\n        state.nativeHostParent == view.superview && state.nativeHostWindow == view.window &&\n        CGRectEqualToRect(state.nativeHostParentBounds, view.superview.bounds) &&\n        CGAffineTransformIsIdentity(view.transform) &&\n        [DYYYFullscreenGeometry isFiniteLayoutRect:state.nativeHostFrame];\n}\n+ (CGRect)boundsForMediaHost:(UIView *)view proposed:(CGRect)bounds {\n    DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));\n    if (!state.mediaHost || state.applying || ![NSThread isMainThread]) return bounds;\n    if (![DYYYFullscreenGeometry isFiniteLayoutRect:bounds] || [self shouldYieldNativeGeometryForView:view controller:state.owner]) {\n        state.mediaHostSuspended = YES;\n        state.hasNativeHostFrame = NO;\n        return bounds;\n    }\n    // \u5355\u4e2a bounds/center \u4e0d\u80fd\u628a\u65e7\u65b9\u5411\u7684\u53e6\u4e00\u534a\u51e0\u4f55\u8ba4\u8bc1\u4e3a\u65b0\u5feb\u7167\u3002\n    if ([self hasCurrentNativeHostForView:view state:state]) {\n        CGRect native = state.nativeHostFrame;\n        CGPoint center = CGPointMake(CGRectGetMidX(native), CGRectGetMidY(native));\n        native.size = bounds.size;\n        native.origin = CGPointMake(center.x - bounds.size.width * 0.5, center.y - bounds.size.height * 0.5);\n        state.nativeHostFrame = native;\n    } else {\n        state.hasNativeHostFrame = NO;\n    }\n    if (![self keepsMediaHostFullscreen:view state:state]) return bounds;\n    return (CGRect){CGPointZero, state.fullscreenHostFrame.size};\n}\n+ (CGPoint)centerForMediaHost:(UIView *)view proposed:(CGPoint)center {\n    DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));\n    if (!state.mediaHost || state.applying || ![NSThread isMainThread]) return center;\n    if (!isfinite(center.x) || !isfinite(center.y) || [self shouldYieldNativeGeometryForView:view controller:state.owner]) {\n        state.mediaHostSuspended = YES;\n        state.hasNativeHostFrame = NO;\n        return center;\n    }\n    if ([self hasCurrentNativeHostForView:view state:state]) {\n        CGRect native = state.nativeHostFrame;\n        native.origin = CGPointMake(center.x - native.size.width * 0.5, center.y - native.size.height * 0.5);\n        state.nativeHostFrame = native;\n    } else {\n        state.hasNativeHostFrame = NO;\n    }\n    if (![self keepsMediaHostFullscreen:view state:state]) return center;\n    return CGPointMake(CGRectGetMidX(state.fullscreenHostFrame), CGRectGetMidY(state.fullscreenHostFrame));\n}\n+ (CGRect)frameForInteractionView:(UIView *)view proposed:(CGRect)frame {\n    // \u666e\u901a\u89c6\u56fe\u76f4\u63a5\u653e\u884c\uff1b\u5df2\u6ce8\u518c\u89c6\u56fe\u5148\u4f7f\u7a97\u53e3\u5feb\u7167\u5931\u6548\uff0c\u518d\u51b3\u5b9a\u662f\u5426\u51bb\u7ed3\u3002\n    DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));\n    if (!state || state.applying || ![NSThread isMainThread]) return frame;\n    state = [self state:view];\n    if (![DYYYFullscreenGeometry isFiniteLayoutRect:frame] || [self shouldYieldNativeGeometryForView:view controller:state.owner]) {\n        if (state.mediaHost) state.mediaHostSuspended = YES;\n        state.hasNativeHostFrame = NO;\n        state.closedInteractionSize = CGSizeZero;\n        state.closedInteractionParent = nil;\n        return frame;\n    }\n    if (state.mediaHost && view.superview && view.window && CGAffineTransformIsIdentity(view.transform)) {\n        state.nativeHostFrame = frame;\n        state.nativeHostParent = view.superview;\n        state.nativeHostWindow = view.window;\n",
+          "new_sha256": "fd870ccc2d83f60f75a68038487578234259b6aa7dd5cf6113b609eb0ef2bead",
+          "old": "    }\n}\n+ (BOOL)keepsMediaHostFullscreen:(UIView *)view state:(DYYYFullscreenPlayerState *)state {\n    return view.superview && state.mediaHost && !state.applying && state.normalWindow == view.window &&\n        state.mediaHostParent == view.superview &&\n        CGRectEqualToRect(state.mediaHostParentBounds, view.superview.bounds) &&\n        DYYYGetBool(@\"DYYYEnableFullScreen\") && [self usesFullscreenLayoutForController:state.owner];\n}\n+ (CGRect)boundsForMediaHost:(UIView *)view proposed:(CGRect)bounds {\n    DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));\n    BOOL nativeContextMatches = view.superview && view.window && state.hasNativeHostFrame && state.nativeHostParent == view.superview && state.nativeHostWindow == view.window;\n    if (state.mediaHost && !state.applying && nativeContextMatches) {\n        CGRect native = state.nativeHostFrame;\n        CGPoint center = CGPointMake(CGRectGetMidX(native), CGRectGetMidY(native));\n        native.size = bounds.size;\n        native.origin = CGPointMake(center.x - bounds.size.width * 0.5, center.y - bounds.size.height * 0.5);\n        state.nativeHostFrame = native;\n        state.nativeHostParentBounds = view.superview.bounds;\n    }\n    if (![self keepsMediaHostFullscreen:view state:state]) return bounds;\n    return (CGRect){CGPointZero, state.fullscreenHostFrame.size};\n}\n+ (CGPoint)centerForMediaHost:(UIView *)view proposed:(CGPoint)center {\n    DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));\n    BOOL nativeContextMatches = view.superview && view.window && state.hasNativeHostFrame && state.nativeHostParent == view.superview && state.nativeHostWindow == view.window;\n    if (state.mediaHost && !state.applying && nativeContextMatches) {\n        CGRect native = state.nativeHostFrame;\n        native.origin = CGPointMake(center.x - native.size.width * 0.5, center.y - native.size.height * 0.5);\n        state.nativeHostFrame = native;\n        state.nativeHostParentBounds = view.superview.bounds;\n    }\n    if (![self keepsMediaHostFullscreen:view state:state]) return center;\n    return CGPointMake(CGRectGetMidX(state.fullscreenHostFrame), CGRectGetMidY(state.fullscreenHostFrame));\n}\n+ (CGRect)frameForInteractionView:(UIView *)view proposed:(CGRect)frame {\n    // \u53ea\u8bbf\u95ee\u5df2\u6ce8\u518c\u7684\u4e92\u52a8\u6839\u89c6\u56fe\u548c\u5a92\u4f53\u627f\u8f7d\u533a\uff0c\u4e0d\u904d\u5386\u666e\u901a\u89c6\u56fe\u7684 responder\u3002\n    DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));\n    if (state.mediaHost && !state.applying && view.superview) {\n        state.nativeHostFrame = frame;\n        state.nativeHostParent = view.superview;\n        state.nativeHostWindow = view.window;\n",
+          "old_sha256": "9f774233f9c7b0e9019f2112b3b74a1c9b26cab03dea6a32fcf9a27a1b4bb28e"
+        },
+        {
+          "before_offset": 37543,
+          "candidate_offset": 44198,
+          "new": "        state.hasNativeHostFrame = YES;\n    }\n    if ([self keepsMediaHostFullscreen:view state:state]) return state.fullscreenHostFrame;\n    BOOL closedSnapshotValid = [self hasCurrentClosedInteractionForView:view state:state];\n    if (closedSnapshotValid && [self usesRecommendedLayoutForController:state.owner] &&\n        fabs(frame.size.width - state.closedInteractionSize.width) <= 1 &&\n        DYYYGetBool(@\"DYYYEnableFullScreen\") && [self hasCommentInWindow:view.window]) {\n        frame.size.height = state.closedInteractionSize.height;\n",
+          "new_sha256": "fa8cd666a3e10612caaa17d2ab72ebd38b0764bc081d5f31789b769e7c8108d2",
+          "old": "        state.hasNativeHostFrame = YES;\n    }\n    if ([self keepsMediaHostFullscreen:view state:state]) return state.fullscreenHostFrame;\n    if (state.closedInteractionSize.height > 0 && [self usesRecommendedLayoutForController:state.owner] && state.normalWindow == view.window &&\n        fabs(frame.size.width - state.closedInteractionSize.width) <= 1 &&\n        DYYYGetBool(@\"DYYYEnableFullScreen\") && [self hasCommentInWindow:view.window]) {\n        frame.size.height = state.closedInteractionSize.height;\n",
+          "old_sha256": "59d189f171b3ec076e01367da868fed319fff7d2cf3b57763982c38a0ca00293"
+        },
+        {
+          "before_offset": 39648,
+          "candidate_offset": 46338,
+          "new": "        objc_setAssociatedObject(player, @selector(state:), state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);\n    }\n    UIWindow *window = player.window;\n    if (state.layoutWindow != window || !CGSizeEqualToSize(state.layoutWindowSize, window.bounds.size) ||\n        !UIEdgeInsetsEqualToEdgeInsets(state.layoutSafeArea, window.safeAreaInsets)) {\n        state.layoutWindow = window;\n        state.layoutWindowSize = window.bounds.size;\n        state.layoutSafeArea = window.safeAreaInsets;\n        state.hasNativeFrame = NO;\n",
+          "new_sha256": "ff9b1603ef8a0d8171fc80f87ff44e7eac978758b5a4a264ef17ee82f77feea0",
+          "old": "        objc_setAssociatedObject(player, @selector(state:), state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);\n    }\n    UIWindow *window = player.window;\n    if (window && (!CGSizeEqualToSize(state.layoutWindowSize, window.bounds.size) || !UIEdgeInsetsEqualToEdgeInsets(state.layoutSafeArea, window.safeAreaInsets))) {\n        state.layoutWindowSize = window.bounds.size;\n        state.layoutSafeArea = window.safeAreaInsets;\n        state.hasNativeFrame = NO;\n",
+          "old_sha256": "6a0f3967279113fdc46045c5c9bda390e71de0efcc5fc0c682c86ba541f2acfd"
+        },
+        {
+          "before_offset": 40188,
+          "candidate_offset": 46943,
+          "new": "        state.hasClosedImageTransform = NO;\n        state.imageAdjusted = NO;\n        state.closedInteractionSize = CGSizeZero;\n        state.closedInteractionParent = nil;\n        state.hasCaptionFrame = NO;\n        state.captionAdjusted = NO;\n    }\n    if (state.closedInteractionSize.height > 0 &&\n        (state.closedInteractionParent != player.superview ||\n         !CGRectEqualToRect(state.closedInteractionParentBounds, player.superview.bounds))) {\n        state.closedInteractionSize = CGSizeZero;\n        state.closedInteractionParent = nil;\n        state.hasNativeFrame = NO;\n    }\n    return state;\n}\n+ (BOOL)hasCurrentClosedInteractionForView:(UIView *)view state:(DYYYFullscreenPlayerState *)state {\n    return view.window && view.superview && state.closedInteractionSize.height > 0 &&\n        state.normalWindow == view.window && state.layoutWindow == view.window &&\n        CGSizeEqualToSize(state.layoutWindowSize, view.window.bounds.size) &&\n        UIEdgeInsetsEqualToEdgeInsets(state.layoutSafeArea, view.window.safeAreaInsets) &&\n        state.closedInteractionParent == view.superview &&\n        CGRectEqualToRect(state.closedInteractionParentBounds, view.superview.bounds);\n}\n+ (BOOL)visible:(UIView *)view {\n    if (!view.window) return NO;\n",
+          "new_sha256": "c942af68454d2c835cc22a154f04483cc2082d5149ad6baab1b9b30fd08b8557",
+          "old": "        state.hasClosedImageTransform = NO;\n        state.imageAdjusted = NO;\n        state.closedInteractionSize = CGSizeZero;\n        state.hasCaptionFrame = NO;\n        state.captionAdjusted = NO;\n    }\n    return state;\n}\n+ (BOOL)visible:(UIView *)view {\n    if (!view.window) return NO;\n",
+          "old_sha256": "70b2dd27569df315024f0041f6102a3060810ec34373a3edec0dff1eac1fd4c5"
+        },
+        {
+          "before_offset": 43343,
+          "candidate_offset": 51071,
+          "new": "    if (!DYYYGetBool(@\"DYYYEnableFullScreen\") || ![self visible:player]) return native;\n    UIWindow *window = player.window;\n    UIViewController *owner = [self owner:player state:state];\n    if ([self shouldYieldNativeGeometryForView:player controller:owner]) {\n        state.hasNormalWindowFrame = NO;\n        state.normalRenderSize = CGSizeZero;\n        return native;\n    }\n    BOOL recommended = [self usesRecommendedLayoutForController:owner];\n    if (![self usesFullscreenLayoutForController:owner]) return native;\n    if ([self isImageContentController:owner]) {\n",
+          "new_sha256": "e812c4c52c4097e407c059274f348a2d7083d52d9aff443b99a8bfb06698beb6",
+          "old": "    if (!DYYYGetBool(@\"DYYYEnableFullScreen\") || ![self visible:player]) return native;\n    UIWindow *window = player.window;\n    UIViewController *owner = [self owner:player state:state];\n    BOOL recommended = [self usesRecommendedLayoutForController:owner];\n    if (![self usesFullscreenLayoutForController:owner]) return native;\n    if ([self isImageContentController:owner]) {\n",
+          "old_sha256": "afc86089d8e1dd26b9cd1bf51077742a8d8801d60a2c1153963ac7e20b3414c6"
+        },
+        {
+          "before_offset": 48935,
+          "candidate_offset": 56853,
+          "new": "    if (state.applying) return;\n    [[self players] addObject:player];\n    UIViewController *owner = [self owner:player state:state];\n    if ([self shouldYieldNativeGeometryForView:player controller:owner]) {\n        state.hasNativeFrame = NO;\n        state.hasNormalWindowFrame = NO;\n        state.normalRenderSize = CGSizeZero;\n        return;\n    }\n    [self layoutPlayerContainer:owner.parentViewController];\n    if ([self isImageContentController:owner]) {\n        state.hasNormalWindowFrame = NO;\n",
+          "new_sha256": "4524cb72dce6e3bdeba6b1db5891ef27be418c83e167a947b358769295a4bbf3",
+          "old": "    if (state.applying) return;\n    [[self players] addObject:player];\n    UIViewController *owner = [self owner:player state:state];\n    [self layoutPlayerContainer:owner.parentViewController];\n    if ([self isImageContentController:owner]) {\n        state.hasNormalWindowFrame = NO;\n",
+          "old_sha256": "e08127ce410105a988972abab8b79770866a460f44a02c8fc16064ef9d2a92a7"
+        },
+        {
+          "before_offset": 50305,
+          "candidate_offset": 58441,
+          "new": "    BOOL pureModeList = pureListClass && [controller isKindOfClass:pureListClass];\n    if (![NSThread isMainThread] || (!pureModeList && ![controller respondsToSelector:@selector(contentView)])) return;\n    UIView *view = controller.viewIfLoaded;\n    if (!view) return;\n    BOOL enabled = DYYYGetBool(@\"DYYYEnableFullScreen\") && [self usesFullscreenLayoutForController:controller];\n    UIView *content = pureModeList ? nil : [(AWEDPlayerViewController_Merge *)controller contentView];\n    if (![content isKindOfClass:[UIView class]]) content = nil;\n    for (UIView *host in content && content != view ? @[view, content] : @[view]) {\n        DYYYFullscreenPlayerState *state = objc_getAssociatedObject(host, @selector(state:));\n        if (state.applying) continue;\n        BOOL yielding = [self shouldYieldNativeGeometryForView:host controller:controller];\n        if (!enabled) {\n            BOOL restore = !yielding && !state.mediaHostSuspended && state.mediaHost && state.hasNativeHostFrame &&\n                state.nativeHostParent == host.superview && state.nativeHostWindow == host.window &&\n                CGRectEqualToRect(state.nativeHostParentBounds, host.superview.bounds) &&\n                CGAffineTransformIsIdentity(host.transform) && CGRectEqualToRect(host.frame, state.fullscreenHostFrame);\n            state.mediaHost = NO;\n            state.mediaHostSuspended = NO;\n            state.mediaHostParent = nil;\n            if (restore) {\n                state.applying = YES;\n                @try { host.frame = state.nativeHostFrame; }\n                @finally { state.applying = NO; }\n            }\n            state.hasNativeHostFrame = NO;\n            continue;\n        }\n        UIView *parent = host.superview;\n        if (yielding || !host.window || !parent || CGRectIsEmpty(parent.bounds)) {\n            if (state.mediaHost) state.mediaHostSuspended = YES;\n            state.hasNativeHostFrame = NO;\n            continue;\n        }\n        // \u6682\u505c\u540e\u5fc5\u987b\u6536\u5230\u5f53\u524d\u5750\u6807\u7cfb\u4e2d\u7684\u5b8c\u6574\u539f\u751f\u63d0\u6848\uff1b\u4e0d\u628a\u53d7\u63a7\u7684\u5f53\u524d\u5916\u6846\u5192\u5145\u539f\u751f\u3002\n        if (state.mediaHost && (state.mediaHostParent != parent || state.normalWindow != host.window ||\n            !CGRectEqualToRect(state.mediaHostParentBounds, parent.bounds))) state.mediaHostSuspended = YES;\n        if (state.mediaHostSuspended && (![self hasCurrentNativeHostForView:host state:state] || ![self view:host spansWidthOf:parent])) continue;\n        if (!state.mediaHost && ![self view:host spansWidthOf:parent]) continue;\n        CGRect current = host.frame;\n        state = [self state:host];\n        if (!state.mediaHost) {\n            state.nativeHostFrame = current;\n",
+          "new_sha256": "44dad196c0d3ebebd56aa634be29d9c651ce47d395b89583d14293aab09108a4",
+          "old": "    BOOL pureModeList = pureListClass && [controller isKindOfClass:pureListClass];\n    if (![NSThread isMainThread] || (!pureModeList && ![controller respondsToSelector:@selector(contentView)])) return;\n    UIView *view = controller.viewIfLoaded;\n    if (!view.window || !view.superview) return;\n    BOOL enabled = DYYYGetBool(@\"DYYYEnableFullScreen\") && [self usesFullscreenLayoutForController:controller];\n    UIView *content = pureModeList ? nil : [(AWEDPlayerViewController_Merge *)controller contentView];\n    for (UIView *host in content && content != view ? @[view, content] : @[view]) {\n        DYYYFullscreenPlayerState *state = objc_getAssociatedObject(host, @selector(state:));\n        if (state.applying) continue;\n        CGRect current = host.frame;\n        if (!enabled) {\n            BOOL restore = state.mediaHost && state.hasNativeHostFrame &&\n                state.nativeHostParent == host.superview && state.nativeHostWindow == host.window &&\n                CGRectEqualToRect(state.nativeHostParentBounds, host.superview.bounds) &&\n                CGAffineTransformIsIdentity(host.transform) && CGRectEqualToRect(current, state.fullscreenHostFrame);\n            state.mediaHost = NO;\n            state.mediaHostParent = nil;\n            if (restore) host.frame = state.nativeHostFrame;\n            continue;\n        }\n        UIView *parent = host.superview;\n        if (!parent || CGRectIsEmpty(parent.bounds) || !CGAffineTransformIsIdentity(host.transform)) continue;\n        if (!state.mediaHost && ![self view:host spansWidthOf:parent]) continue;\n        state = [self state:host];\n        if (!state.mediaHost) {\n            state.nativeHostFrame = current;\n",
+          "old_sha256": "037bc52daa83d44b6f1488dee9fa68d1af55f76439843fc6b94282263aa8457b"
+        },
+        {
+          "before_offset": 52034,
+          "candidate_offset": 61149,
+          "new": "            state.nativeHostWindow = host.window;\n            state.nativeHostParentBounds = parent.bounds;\n            state.hasNativeHostFrame = YES;\n        }\n        CGRect target = parent.bounds;\n        state.mediaHost = YES;\n        state.mediaHostSuspended = NO;\n        state.mediaHostParent = parent;\n        state.mediaHostParentBounds = parent.bounds;\n        state.owner = controller;\n        state.normalWindow = view.window;\n        state.fullscreenHostFrame = target;\n        if (!CGRectEqualToRect(current, target)) {\n            state.applying = YES;\n            @try { host.frame = target; }\n            @finally { state.applying = NO; }\n        }\n    }\n}\n",
+          "new_sha256": "44db2c6264b0a7c7b8ab7502855747af803e6a1553b543ab8ce6c10d4a1237ff",
+          "old": "            state.nativeHostWindow = host.window;\n            state.nativeHostParentBounds = parent.bounds;\n            state.hasNativeHostFrame = YES;\n        } else if (state.nativeHostParent != parent || state.nativeHostWindow != host.window) {\n            BOOL proposedInCurrentContext = state.hasNativeHostFrame && state.nativeHostParent == parent &&\n                state.nativeHostWindow == host.window && CGRectEqualToRect(state.nativeHostParentBounds, parent.bounds);\n            if (!proposedInCurrentContext) state.hasNativeHostFrame = NO;\n        }\n        // \u540c\u4e00\u5bbf\u4e3b\u7684\u65cb\u8f6c\u53ea\u66f4\u65b0\u5168\u5c4f\u76ee\u6807\uff0c\u4e0d\u80fd\u628a\u5f53\u524d\u53d7\u63a5\u7ba1\u7684 frame \u8986\u5199\u4e3a\u539f\u751f\u5feb\u7167\u3002\n        CGRect target = parent.bounds;\n        state.mediaHost = YES;\n        state.mediaHostParent = parent;\n        state.mediaHostParentBounds = parent.bounds;\n        state.owner = controller;\n        state.normalWindow = view.window;\n        state.fullscreenHostFrame = target;\n        // \u627f\u8f7d\u533a\u5168\u7a0b\u5168\u9ad8\uff1b\u8bc4\u8bba\u907f\u8ba9\u53ea\u6539\u5185\u90e8\u64ad\u653e\u5668\uff0c\u4e0d\u8865\u80cc\u666f\u6216\u7b49\u5f85\u6d88\u5931\u56de\u8c03\u3002\n        if (!CGRectEqualToRect(current, target)) {\n            state.applying = YES;\n            host.frame = target;\n            state.applying = NO;\n        }\n    }\n}\n",
+          "old_sha256": "7e524c2b47cf843c93492d33636f75a3ef50dbf9bfb54b8c3b05af80ed56cca3"
+        }
+      ],
+      "mode": 420
+    },
+    "DYYYFullscreenGeometry.h": {
+      "before_bytes": 589,
+      "before_sha256": "a83f435a8c6b1099374ee788716c49587217d1d43a78b757e74b0ae417f98609",
+      "candidate_bytes": 728,
+      "candidate_sha256": "28d4881a7692a05abf05d1a867a215b59779353e93e279a4a9ecdf2eec50fed3",
+      "hunks": [
+        {
+          "before_offset": 72,
+          "candidate_offset": 72,
+          "new": "\n/// \u65e0 UIKit \u72b6\u6001\u7684\u51e0\u4f55\u8ba1\u7b97\uff0c\u53ef\u5728\u5bbf\u4e3b\u673a\u76f4\u63a5\u9a8c\u8bc1\u3002\n@interface DYYYFullscreenGeometry : NSObject\n+ (BOOL)isFiniteLayoutRect:(CGRect)rect;\n+ (CGRect)feedFrame:(CGRect)frame inParentBounds:(CGRect)bounds bottomInset:(CGFloat)bottomInset;\n+ (CGRect)translateRect:(CGRect)rect fromReference:(CGRect)previous toReference:(CGRect)current;\n+ (CGRect)aspectFit:(CGSize)media inRect:(CGRect)viewport;\n+ (CGAffineTransform)aspectFitTransformForBounds:(CGRect)bounds contentRect:(CGRect)content center:(CGPoint)center inRect:(CGRect)viewport;\n",
+          "new_sha256": "e2afed96adac612ea0d968e52faa6177f26d30ebd48102b64a5a88f95b5e2e0a",
+          "old": "\n/// \u65e0 UIKit \u72b6\u6001\u7684\u51e0\u4f55\u8ba1\u7b97\uff0c\u53ef\u5728\u5bbf\u4e3b\u673a\u76f4\u63a5\u9a8c\u8bc1\u3002\n@interface DYYYFullscreenGeometry : NSObject\n+ (CGRect)translateRect:(CGRect)rect fromReference:(CGRect)previous toReference:(CGRect)current;\n+ (CGRect)aspectFit:(CGSize)media inRect:(CGRect)viewport;\n+ (CGAffineTransform)aspectFitTransformForBounds:(CGRect)bounds contentRect:(CGRect)content center:(CGPoint)center inRect:(CGRect)viewport;\n",
+          "old_sha256": "1054714bf52d1d54657175f3da599f55ebb0c7884ab49a39dfc939b144f24188"
+        }
+      ],
+      "mode": 420
+    },
+    "DYYYFullscreenGeometry.m": {
+      "before_bytes": 2335,
+      "before_sha256": "99829b3b18941d3402239a6e6547d2eb81c82b71deb6b12f934378b503c82c12",
+      "candidate_bytes": 3553,
+      "candidate_sha256": "2cd7b72650905631d29e521f22a5dadd8cb3383f8b089027bfc5d2e932c53fd6",
+      "hunks": [
+        {
+          "before_offset": 35,
+          "candidate_offset": 35,
+          "new": "#import <math.h>\n\n@implementation DYYYFullscreenGeometry\n+ (BOOL)isFiniteLayoutRect:(CGRect)rect {\n    return isfinite(rect.origin.x) && isfinite(rect.origin.y) &&\n        isfinite(rect.size.width) && isfinite(rect.size.height) &&\n        rect.size.width > 0 && rect.size.height > 0 &&\n        isfinite(CGRectGetMaxX(rect)) && isfinite(CGRectGetMaxY(rect));\n}\n+ (CGRect)feedFrame:(CGRect)frame inParentBounds:(CGRect)bounds bottomInset:(CGFloat)bottomInset {\n    if (!isfinite(frame.origin.x) || !isfinite(frame.origin.y) || !isfinite(frame.size.width) || !isfinite(frame.size.height) ||\n        !isfinite(bounds.origin.x) || !isfinite(bounds.origin.y) || !isfinite(bounds.size.width) || !isfinite(bounds.size.height) ||\n        !isfinite(bottomInset) || bottomInset < 0 || CGRectIsEmpty(frame) || CGRectIsEmpty(bounds)) return CGRectNull;\n    // frame \u4f4d\u4e8e\u7236\u89c6\u56fe\u7684\u5c40\u90e8\u5750\u6807\u7cfb\uff0c\u4e0d\u80fd\u53d6\u65cb\u8f6c\u4e2d\u7236\u89c6\u56fe\u7684\u5916\u6846\u9ad8\u5ea6\u3002\n    if (fabs(frame.size.width - bounds.size.width) > 1 || fabs(frame.origin.x - bounds.origin.x) > 1) return CGRectNull;\n    CGFloat height = CGRectGetMaxY(bounds) - frame.origin.y - bottomInset;\n    if (!isfinite(height) || height <= 0 || height > bounds.size.height) return CGRectNull;\n    frame.size.height = height;\n    return frame;\n}\n+ (CGRect)translateRect:(CGRect)rect fromReference:(CGRect)previous toReference:(CGRect)current {\n    if (CGRectIsNull(rect) || CGRectIsInfinite(rect) || CGRectIsEmpty(previous) || CGRectIsInfinite(previous) ||\n        CGRectIsEmpty(current) || CGRectIsInfinite(current) ||\n",
+          "new_sha256": "2f083a0b2dfb837d05553be4c1a1ea3df788b748a5704b306c8b2fb3288e7743",
+          "old": "#import <math.h>\n\n@implementation DYYYFullscreenGeometry\n+ (CGRect)translateRect:(CGRect)rect fromReference:(CGRect)previous toReference:(CGRect)current {\n    if (CGRectIsNull(rect) || CGRectIsInfinite(rect) || CGRectIsEmpty(previous) || CGRectIsInfinite(previous) ||\n        CGRectIsEmpty(current) || CGRectIsInfinite(current) ||\n",
+          "old_sha256": "694468751145be9f0d0620c417540d77f4ae55f873caba487c1bf4a4ad1f024f"
+        }
+      ],
+      "mode": 420
+    },
+    "control": {
+      "before_bytes": 355,
+      "before_sha256": "1c67a64d4ace231c4f05259011879e154442ffe09e9aca5045b173989eaae69c",
+      "candidate_bytes": 355,
+      "candidate_sha256": "15ef519778cb1000bd70b006ffa880f1d5abbd4061089e6c44ebeb0fd9f62ede",
+      "hunks": [
+        {
+          "before_offset": 0,
+          "candidate_offset": 0,
+          "new": "Package: com.huami.dyyy\nName: DYYY\nVersion: 41.1.20\nDescription: \u4ec5\u4f9b\u5b66\u4e60\u4ea4\u6d41\uff0c\u8bf7\u5728 24 \u5c0f\u65f6\u5185\u81ea\u89c9\u5220\u9664\u3002\nHomepage: https://github.com/huami1314/DYYY\nSection: Tweaks\n",
+          "new_sha256": "6c3ef0fb77a9574242b732dcfc9cd7d4aa910423c35a453426e2d9b2fc5ee008",
+          "old": "Package: com.huami.dyyy\nName: DYYY\nVersion: 41.1.19\nDescription: \u4ec5\u4f9b\u5b66\u4e60\u4ea4\u6d41\uff0c\u8bf7\u5728 24 \u5c0f\u65f6\u5185\u81ea\u89c9\u5220\u9664\u3002\nHomepage: https://github.com/huami1314/DYYY\nSection: Tweaks\n",
+          "old_sha256": "5730c923a8da6d66615cea612bca46710d11a8e3bc610497e647ab33ed9e64c1"
+        }
+      ],
+      "mode": 420
+    }
+  },
+  "version": "41.1.20"
+}

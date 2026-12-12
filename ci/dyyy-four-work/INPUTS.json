@@ -91,10 +91,10 @@
       "sha256": "445b74169c2264818172a37136b1202d3664b94b86177abd5ceeaa7fea8d54f8"
     },
     "ci/dyyy-four-work/SCOPE.json": {
-      "bytes": 3167,
-      "git_blob": "eb9c19a5b3122b58939c05bc8539660d16878732",
+      "bytes": 3654,
+      "git_blob": "92c31ff21aac0d6edc12d2024f7b496b8c9ae49f",
       "mode": 420,
-      "sha256": "cec20ca5bd6f2532d375e5687aac7214044c1faa9ec871ed0a451976a6729b7a"
+      "sha256": "9b1daad60943643be1b51de2eda0d64684bd48e1e051e84893797c754c5cdb8c"
     },
     "ci/dyyy-four-work/baseline-delivered.json": {
       "bytes": 27152,
@@ -103,10 +103,10 @@
       "sha256": "0b6b8f583aa0afba42158ced4207c2bdb6d7af27d1980f2ed725f5fa36cba0b3"
     },
     "ci/dyyy-four-work/check_inputs.py": {
-      "bytes": 3527,
-      "git_blob": "1d962b9ad9c35ecae7ef98774b1082e5e0030f4e",
+      "bytes": 4143,
+      "git_blob": "9f67f7fe3257d6c640b8da83b0ac5d03a5239a95",
       "mode": 420,
-      "sha256": "68df0fe90a0e97019b56db249c1fe69f17eaa7a6a5001f4cc69786041743449c"
+      "sha256": "60cd129a68e441a1508c4f42634f5242d7118ec55ab3532809f73d1e1d0d5d2e"
     },
     "ci/dyyy-four-work/hardening-baseline.json": {
       "bytes": 20057,
@@ -121,10 +121,10 @@
       "sha256": "805d081a8157231deeaeee56a89d9fcd4394dc4c26da328e6374cf09c3c0a9af"
     },
     "ci/dyyy-four-work/run_ci.py": {
-      "bytes": 9603,
-      "git_blob": "93cb43244da3437030e234ae3d8871c6c160e356",
+      "bytes": 9846,
+      "git_blob": "54c0bd3f8bba2553434c181ef6ca38cda0793627",
       "mode": 420,
-      "sha256": "e707619ec2b60fe76057d1d2bbc35da63e3129ff274ee9aba2cd6e19773b1a41"
+      "sha256": "a9e186bf3379e1b2edcaf21d2999f9817e59f25709fccb0b1f04873212149d81"
     },
     "ci/dyyy-four-work/run_hotpath_mutations.py": {
       "bytes": 2952,
@@ -149,6 +149,12 @@
       "git_blob": "058485195fc3bbb3ea6bd672327bd43952eea871",
       "mode": 420,
       "sha256": "4fd54e5efe0ec6157a0af0741b7dff3c5a1aa46bf447ed7ab9bd8ebecc048d69"
+    },
+    "ci/dyyy-four-work/test_inputs_local.py": {
+      "bytes": 4665,
+      "git_blob": "34d706f859613fd0489d43bad98dd24e5820954a",
+      "mode": 420,
+      "sha256": "ec42629dcb4c9043acd1baacb18183c1061103a38cfa9bada4bfc3c2b576fc65"
     },
     "ci/dyyy-four-work/test_symbols.py": {
       "bytes": 5633,
@@ -240,6 +246,30 @@
       "mode": 420,
       "sha256": "9d03d1f7e84febc1123cb0a02b2157755c774975b4540585b6d40cc6a5a89cef"
     },
+    "ci/dyyy-four-work/tests/rotation_cases.m.part": {
+      "bytes": 12788,
+      "git_blob": "40934b96655c471c03abdb1d5004c70de1f7675b",
+      "mode": 420,
+      "sha256": "8ab78279fbbdb823cedab52ee83480d02cf8377f2648e3779897128b8ce0ffb1"
+    },
+    "ci/dyyy-four-work/tests/rotation_host_support.h": {
+      "bytes": 13019,
+      "git_blob": "c1884b74514d897fd0abfe4d288f0fe2faeccbf8",
+      "mode": 420,
+      "sha256": "5c66727cdd6d7f3c43bc1c2eacf907eacc5de27824ea76191bc39bea930b3e4b"
+    },
+    "ci/dyyy-four-work/tests/rotation_projection.json": {
+      "bytes": 52143,
+      "git_blob": "31dff1a401a9cf1d65e3b0feb78706958fdb379b",
+      "mode": 420,
+      "sha256": "db63b4d1fdc950e94ca25e49382253470e377d5f1a4e75be2c34c9ecf9a07515"
+    },
+    "ci/dyyy-four-work/tests/rotation_projection.py": {
+      "bytes": 3634,
+      "git_blob": "d169386c604ec9f64c7eb5b4c1be8d74f8766f9a",
+      "mode": 420,
+      "sha256": "8e44870c4bcda254ba0a37194213ee3d84223977761ac62137e43a3adeaa4c56"
+    },
     "ci/dyyy-four-work/tests/run_four_mutations.py": {
       "bytes": 3074,
       "git_blob": "ce83d504247ce1f9364f011001414918e65ba23d",
@@ -257,6 +287,30 @@
       "git_blob": "fef32444f24a716ac81b0703f824cd3ce139f7ab",
       "mode": 420,
       "sha256": "6c414da5f2441a496fe1c8780c474bdd432800bb6f76789348e02b4febfceb13"
+    },
+    "ci/dyyy-four-work/tests/run_rotation_ci.py": {
+      "bytes": 4699,
+      "git_blob": "562b3c1332f33bbf19a74b07273d53bd6daa9c42",
+      "mode": 420,
+      "sha256": "41a2085bcd97a63708597ff7fa70df091843ea9509761709ec12b15ff52343a7"
+    },
+    "ci/dyyy-four-work/tests/run_rotation_host.py": {
+      "bytes": 9251,
+      "git_blob": "417d18a0a3c9abb4e0660b517f2a77410d291fb7",
+      "mode": 420,
+      "sha256": "edcead3ee1ec1ff5c6a6d104946feb84ac1ec05ce56b060eaabb4f958dff16f9"
+    },
+    "ci/dyyy-four-work/tests/run_rotation_legacy.py": {
+      "bytes": 3975,
+      "git_blob": "6fca256d58b77a20832f99320b4c05934c28008a",
+      "mode": 420,
+      "sha256": "4c6b7abfed11717c5aeb0153845d1c421f775dca04a2ff9e1f2290093cd8d97b"
+    },
+    "ci/dyyy-four-work/tests/run_rotation_mutants.py": {
+      "bytes": 3768,
+      "git_blob": "a41bf233dbecab3f4bfb053dcfbc38c9bb3c08f7",
+      "mode": 420,
+      "sha256": "10cb6fd63df51f337e29ed8e54b25cbe951b3eadd6ebeccc314111f2723f36ba"
     },
     "ci/dyyy-four-work/tests/run_speed_mutations.py": {
       "bytes": 2551,
@@ -299,6 +353,12 @@
       "git_blob": "0072e9b11eac6ee2bd55f6a5de5676c37ba88f6e",
       "mode": 420,
       "sha256": "98731ce44d0ea60a4ce223b67ee4e370362db2b37cc089f20c02c0725a9d88e4"
+    },
+    "ci/dyyy-four-work/tests/test_rotation_projection.py": {
+      "bytes": 4509,
+      "git_blob": "ef33b99c63142d90cc5bee3868c97161ae199618",
+      "mode": 420,
+      "sha256": "d1337468e3ec227c9405a8cc43ec875e14b20cc54ef7cf68695674d9eeea9ce5"
     },
     "ci/dyyy-four-work/tests/test_speed_local.py": {
       "bytes": 5261,
@@ -451,10 +511,10 @@
       "sha256": "87307ef833b4039be90b49f9198e8d2e93b417f6a5f315a8ac8d4689cc26c2b6"
     },
     "debs/DYYY/DYYY.xm": {
-      "bytes": 420280,
-      "git_blob": "09c2f051e9c39ab1d6fd5ea9eb29b6e2b6a30bf5",
+      "bytes": 420041,
+      "git_blob": "5a4cedde72dbaaa9fe9bd51cfdfe0ef20e8a4bc9",
       "mode": 420,
-      "sha256": "63c316ade78cd45c16c4f37b79a4513080e66e2f474793b7e66fdf1863266cdf"
+      "sha256": "a5a139e6d523d739ab04cd8477c2d43e59bac12a6b9ec61c473fd91840f81e74"
     },
     "debs/DYYY/DYYYABTestHook.h": {
       "bytes": 1036,
@@ -548,9 +608,9 @@
     },
     "debs/DYYY/DYYYConstants.h": {
       "bytes": 1292,
-      "git_blob": "4000af4cd63f96ace14ac1d39c0cd7cba28b0843",
+      "git_blob": "483ffbc77f579b1384777a1e25ba0a0c0687e98d",
       "mode": 420,
-      "sha256": "a04d9d28f9c00210aae482a2a988e3ce5756f1041aafcbcc0de11ea6feb3add1"
+      "sha256": "c4bd45bc62fb6b3cb7742ca15350f6fd7ce43ba802afbb8ea6777106812cdfb8"
     },
     "debs/DYYY/DYYYCustomInputView.h": {
       "bytes": 1026,
@@ -655,28 +715,28 @@
       "sha256": "3375d7bd7f354e3e6c940fe2da1f249d058bf064b049a588ba88400bdee4cfa1"
     },
     "debs/DYYY/DYYYFullscreenCoordinator.h": {
-      "bytes": 2876,
-      "git_blob": "f3b1edac72ee335cd241444427eb97659f030632",
+      "bytes": 3151,
+      "git_blob": "b8c236169d87144f5495f8842676c907bcc927bf",
       "mode": 420,
-      "sha256": "3cc06519790a5135fffcd21691fa831990307ea0b4710a43f521e26b6a878f11"
+      "sha256": "e4554be849a27ad64045c2cfa62bbba22790e603a26501b4a43264acb30b0726"
     },
     "debs/DYYY/DYYYFullscreenCoordinator.m": {
-      "bytes": 71811,
-      "git_blob": "534a022ee2085ae69dab9d5946c7b305a4feeb01",
+      "bytes": 80365,
+      "git_blob": "c4b976f86bbb202560cbb936931ce320e3bd6ba6",
       "mode": 420,
-      "sha256": "8ac6e3d2f3d8c08e8ffa7ce3649bd416da2724106aced8ab69a03cb8beaae55c"
+      "sha256": "533a35ffff6e6f461292bbb712e93bf0b684f45014501557c03f6f1ae1d6928c"
     },
     "debs/DYYY/DYYYFullscreenGeometry.h": {
-      "bytes": 589,
-      "git_blob": "165fa78a24bf6497710f688ef8f9e698af8e6e8a",
+      "bytes": 728,
+      "git_blob": "16c34a381bed6464b619f3330cf9291a41e25a19",
       "mode": 420,
-      "sha256": "a83f435a8c6b1099374ee788716c49587217d1d43a78b757e74b0ae417f98609"
+      "sha256": "28d4881a7692a05abf05d1a867a215b59779353e93e279a4a9ecdf2eec50fed3"
     },
     "debs/DYYY/DYYYFullscreenGeometry.m": {
-      "bytes": 2335,
-      "git_blob": "0b77889d9966c3d921593a72dedc53cf0202938c",
+      "bytes": 3553,
+      "git_blob": "2fd54c1dab2a5b79c30591152bb40332bbf09cbf",
       "mode": 420,
-      "sha256": "99829b3b18941d3402239a6e6547d2eb81c82b71deb6b12f934378b503c82c12"
+      "sha256": "2cd7b72650905631d29e521f22a5dadd8cb3383f8b089027bfc5d2e932c53fd6"
     },
     "debs/DYYY/DYYYHideMessageAndMinePageHooks.h": {
       "bytes": 341,
@@ -890,11 +950,11 @@
     },
     "debs/DYYY/control": {
       "bytes": 355,
-      "git_blob": "4f236e59f1b547878e79e740ba49329a762aa0f6",
+      "git_blob": "cc34add16ca229d6190059010adf6d1ba7e26280",
       "mode": 420,
-      "sha256": "1c67a64d4ace231c4f05259011879e154442ffe09e9aca5045b173989eaae69c"
+      "sha256": "15ef519778cb1000bd70b006ffa880f1d5abbd4061089e6c44ebeb0fd9f62ede"
     }
   },
-  "parent": "f98b2601ce6f42f456aa35de738bab54356284c8",
-  "version": "41.1.19"
+  "parent": "ded0a3d79e86c20b9390b13524e73c97169496bc",
+  "version": "41.1.20"
 }

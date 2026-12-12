@@ -1,13 +1,15 @@
 {
+  "candidate_parent": "ded0a3d79e86c20b9390b13524e73c97169496bc",
+  "candidate_version": "41.1.20",
   "changed": {
     "DYYY.xm": {
       "before_sha256": "9641edaa239d6a5912465204eb5ae028fe7b5793c434ca47474ae988f780ab0a",
-      "candidate_sha256": "63c316ade78cd45c16c4f37b79a4513080e66e2f474793b7e66fdf1863266cdf",
+      "candidate_sha256": "a5a139e6d523d739ab04cd8477c2d43e59bac12a6b9ec61c473fd91840f81e74",
       "mode": 420
     },
     "DYYYConstants.h": {
       "before_sha256": "558dafba49e3c059840679130205eaa145389d1ab774120a8098971721af909e",
-      "candidate_sha256": "a04d9d28f9c00210aae482a2a988e3ce5756f1041aafcbcc0de11ea6feb3add1",
+      "candidate_sha256": "c4bd45bc62fb6b3cb7742ca15350f6fd7ce43ba802afbb8ea6777106812cdfb8",
       "mode": 420
     },
     "DYYYFloatSpeedButton.m": {
@@ -27,12 +29,22 @@
     },
     "DYYYFullscreenCoordinator.h": {
       "before_sha256": "69d5ce31a558c593984a2c96114cf7a24ec739f6747dd12a7a59f67a297b3adf",
-      "candidate_sha256": "3cc06519790a5135fffcd21691fa831990307ea0b4710a43f521e26b6a878f11",
+      "candidate_sha256": "e4554be849a27ad64045c2cfa62bbba22790e603a26501b4a43264acb30b0726",
       "mode": 420
     },
     "DYYYFullscreenCoordinator.m": {
       "before_sha256": "fa3ecbb3ef2f1594304fcd3eea4e06a726940261a356bd56c111dfa25b5c705c",
-      "candidate_sha256": "8ac6e3d2f3d8c08e8ffa7ce3649bd416da2724106aced8ab69a03cb8beaae55c",
+      "candidate_sha256": "533a35ffff6e6f461292bbb712e93bf0b684f45014501557c03f6f1ae1d6928c",
+      "mode": 420
+    },
+    "DYYYFullscreenGeometry.h": {
+      "before_sha256": "a83f435a8c6b1099374ee788716c49587217d1d43a78b757e74b0ae417f98609",
+      "candidate_sha256": "28d4881a7692a05abf05d1a867a215b59779353e93e279a4a9ecdf2eec50fed3",
+      "mode": 420
+    },
+    "DYYYFullscreenGeometry.m": {
+      "before_sha256": "99829b3b18941d3402239a6e6547d2eb81c82b71deb6b12f934378b503c82c12",
+      "candidate_sha256": "2cd7b72650905631d29e521f22a5dadd8cb3383f8b089027bfc5d2e932c53fd6",
       "mode": 420
     },
     "DYYYSettings.xm": {
@@ -52,12 +64,13 @@
     },
     "control": {
       "before_sha256": "d069cea44b5531d5031732d400e42df130548d425b1a545fb1e4de89f32b177b",
-      "candidate_sha256": "1c67a64d4ace231c4f05259011879e154442ffe09e9aca5045b173989eaae69c",
+      "candidate_sha256": "15ef519778cb1000bd70b006ffa880f1d5abbd4061089e6c44ebeb0fd9f62ede",
       "mode": 420
     }
   },
   "comparison_baseline": "1af76b69347d0dab7162f290ae74eb6325c2dfe2",
   "parent": "ccb1b29b2165d081bdbf33892ce37a5687454364",
-  "scope": "Retain the exact f98b260 live-cap functional code and diagnostic gates. This release only synchronizes DYYY runtime/control version to 41.1.19 and simplifies delivery naming to DYYY-41.1.19; no geometry, layout, transform, lifecycle, comment/audio, preference key or package identifier changes. Earlier functional comparison remains bound to comparison_baseline.",
-  "unchanged": 72
+  "rotation_registry": "tests/rotation_projection.json",
+  "scope": "41.1.20 approved half-screen/rotation lifecycle and version changes. Historical comparison and legacy functional gates remain exact via the seven-file registered inverse to ded0a3d; no UIKit/device proof.",
+  "unchanged": 70
 }

@@ -11327,7 +11327,7 @@ static Class tabBarButtonClass = nil;
                      (PlayVCClass2 && [vc isKindOfClass:PlayVCClass2]) ||
                      (PlayVCClass3 && [vc isKindOfClass:PlayVCClass3]));
 
-    if (isPlayVC) return;
+    if (isPlayVC && ![DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:self controller:vc]) return;
     %orig(frame);
 }
 
@@ -11458,6 +11458,7 @@ static Class tabBarButtonClass = nil;
     // Reused feed pages must synchronize the speed index and title as well as visibility.
     DYYYEnsureFloatSpeedButton(self);
 
+    if ([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:self.viewIfLoaded controller:self]) return;
     UIViewController *directParentVC = self.parentViewController;
     for (UIViewController *parent = directParentVC; parent; parent = parent.parentViewController) {
         if ([parent isKindOfClass:%c(AFDPlayRemoteFeedTableViewController)]) return;
@@ -11698,21 +11699,7 @@ static Class tabBarButtonClass = nil;
 %hook AWEFeedTableView
 - (void)layoutSubviews {
     %orig;
-
-    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
-        CGRect frame = self.frame;
-        frame.size.height = self.superview.frame.size.height;
-        self.frame = frame;
-    } else if (gCurrentTabBarHeight > 0) {
-        UIWindow *keyWindow = [DYYYUtils getActiveWindow];
-        if (keyWindow && keyWindow.safeAreaInsets.bottom == 0) {
-            return;
-        }
-
-        CGRect frame = self.frame;
-        frame.size.height = self.superview.frame.size.height - gCurrentTabBarHeight;
-        self.frame = frame;
-    }
+    [DYYYFullscreenCoordinator layoutFeedTable:self bottomBarHeight:gCurrentTabBarHeight];
 }
 %end
 

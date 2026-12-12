@@ -3,6 +3,8 @@
 
 /// 无 UIKit 状态的几何计算，可在宿主机直接验证。
 @interface DYYYFullscreenGeometry : NSObject
++ (BOOL)isFiniteLayoutRect:(CGRect)rect;
++ (CGRect)feedFrame:(CGRect)frame inParentBounds:(CGRect)bounds bottomInset:(CGFloat)bottomInset;
 + (CGRect)translateRect:(CGRect)rect fromReference:(CGRect)previous toReference:(CGRect)current;
 + (CGRect)aspectFit:(CGSize)media inRect:(CGRect)viewport;
 + (CGAffineTransform)aspectFitTransformForBounds:(CGRect)bounds contentRect:(CGRect)content center:(CGPoint)center inRect:(CGRect)viewport;

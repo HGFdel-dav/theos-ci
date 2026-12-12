@@ -22,6 +22,9 @@ def baseline(dest):
   require(len(data)==r['bytes'] and hashlib.sha256(data).hexdigest()==r['sha256'],'baseline bytes differ '+name);p=dest/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data);os.chmod(p,int(r['mode'][-3:],8))
  require(not s.read(),'extra baseline bytes')
 def main():
+ # Registered rotation release: verify actual new methods, then run the exact prior full gate.
+ if (C/'tests/rotation_projection.json').is_file():
+  return subprocess.call([sys.executable,'-S',str(C/'tests/run_rotation_ci.py'),*sys.argv[1:]])
  p=argparse.ArgumentParser();p.add_argument('--source-only',action='store_true');p.add_argument('--output',required=True);a=p.parse_args()
  if not a.source_only and (platform.system()!='Darwin' or not shutil.which('xcrun')):print('REQUIRED_NATIVE_UNAVAILABLE executed=0',file=sys.stderr);return 2
  out=pathlib.Path(a.output).resolve();out.mkdir(parents=True,exist_ok=False);stages=[];actual=inventory(ROOT/'debs/DYYY');env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1',GIT_TERMINAL_PROMPT='0',GIT_NO_LAZY_FETCH='1');env.pop('DYYY_FOUR_SOURCE',None)
