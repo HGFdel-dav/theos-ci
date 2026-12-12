@@ -82,6 +82,7 @@ jobs:
           SDK_TREE="$(git -C "$SDK_GIT" rev-parse "$SDK_COMMIT:iPhoneOS15.5.sdk")"
           test "$SDK_TREE" = "9ed26fdef09a5185a8d3fb4ebb35c79c749dac6c"
           printf 'SDK_TREE=%s\n' "$SDK_TREE" >> "$GITHUB_ENV"
+          export SDK_TREE
           SDKROOT="$SDK_GIT/iPhoneOS15.5.sdk"
           test -d "$SDKROOT"
           python3 - "$SDKROOT" <<'PY'
