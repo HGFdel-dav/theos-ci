@@ -1,0 +1,33 @@
+[package]
+name = "nativevoice-transport"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "nv_transport"
+crate-type = ["staticlib", "rlib"]
+
+# Direct versions match the fixed upstream lock as reference, not a new lockfile.
+# Transitive dependency resolution and target compilation remain BLOCKED/unverified.
+[dependencies]
+anyhow = "=1.0.104"
+audiopus_sys = { path = "vendor/audiopus_sys-0.2.2", features = ["static"] }
+aes = "=0.8.4"
+ecb = { version = "=0.1.2", features = ["alloc"] }
+futures-util = { version = "=0.3.34", default-features = false, features = ["sink", "std"] }
+hex = "=0.4.3"
+md-5 = "=0.10.6"
+rand = "=0.8.8"
+sha2 = "=0.10.9"
+rustls = { version = "=0.23.45", default-features = false, features = ["std", "ring"] }
+tokio = { version = "=1.53.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+tokio-tungstenite = { version = "=0.24.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+uuid = { version = "=1.26.1", features = ["v4"] }
+
+[profile.release]
+panic = "unwind"
+lto = true
+codegen-units = 1
+strip = "debuginfo"

@@ -1,0 +1,14 @@
+{
+  "scope": "ABI probe source preparation; no product build or device action",
+  "source_baseline": {
+    "Makefile": "0dd5b63f2eebe2ae3e12d5a72cae3bfc9557c182d4c2c9196037c2c45c8bcf81",
+    "LocalNativeVoiceBuild.mk": "ab5c681f2acee881de957b6e97e20a7b3c8c0156f3871c1fc53045f8bd07587b",
+    "build.sh": "6fe44fad55d651aa93b8bae89091aeaf48aea9c33c2902debc14c8b66b4ed28f",
+    "Transport/Cargo.toml": "15770602e25f07e27e3f1d722c549af62ba40af03dc1b0227a8989ca3f9f9d91"
+  },
+  "expected_cpu_type": "0x0100000c",
+  "expected_cpu_subtype": null,
+  "expected_platform": "iOS (2)",
+  "minimum_os": "15.5.0",
+  "note": "No Apple-verified arm64e subtype/PAC toolchain baseline is available. Do not fill the subtype from a guess."
+}
