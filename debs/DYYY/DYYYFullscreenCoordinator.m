@@ -582,6 +582,11 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 }
 + (CGRect)boundsForMediaHost:(UIView *)view proposed:(CGRect)bounds {
     DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));
+    if (state.mediaHost && !state.applying && state.normalWindow == view.window &&
+        state.mediaHostParent == view.superview && !CGRectEqualToRect(state.mediaHostParentBounds, view.superview.bounds) &&
+        DYYYGetBool(@"DYYYEnableFullScreen") && [self usesFullscreenLayoutForController:state.owner]) {
+        state.mediaHostParentBounds = view.superview.bounds; state.fullscreenHostFrame = view.superview.bounds;
+    }
     BOOL nativeContextMatches = view.superview && view.window && state.hasNativeHostFrame && state.nativeHostParent == view.superview && state.nativeHostWindow == view.window;
     if (state.mediaHost && !state.applying && nativeContextMatches) {
         CGRect native = state.nativeHostFrame;
@@ -596,6 +601,11 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 }
 + (CGPoint)centerForMediaHost:(UIView *)view proposed:(CGPoint)center {
     DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));
+    if (!CGRectEqualToRect(state.mediaHostParentBounds, view.superview.bounds) && state.mediaHost &&
+        !state.applying && state.normalWindow == view.window && state.mediaHostParent == view.superview &&
+        DYYYGetBool(@"DYYYEnableFullScreen") && [self usesFullscreenLayoutForController:state.owner]) {
+        state.mediaHostParentBounds = view.superview.bounds; state.fullscreenHostFrame = view.superview.bounds;
+    }
     BOOL nativeContextMatches = view.superview && view.window && state.hasNativeHostFrame && state.nativeHostParent == view.superview && state.nativeHostWindow == view.window;
     if (state.mediaHost && !state.applying && nativeContextMatches) {
         CGRect native = state.nativeHostFrame;
@@ -1158,6 +1168,51 @@ static NSUInteger gDYYYPlayerGeomProbeProposals;
         if (@available(iOS 13.0, *)) orientation = view.window.windowScene.interfaceOrientation;
         NSString *line = [NSString stringWithFormat:@"v=%@ ev=setFrame cls=%@ f=%@ win=%.0fx%.0f ori=%ld",
             DYYY_VERSION, DYYYPlayerGeomClassName(view), DYYYPlayerGeomRect(frame),
+            view.window.bounds.size.width, view.window.bounds.size.height, (long)orientation];
+        if (line.length > 240) line = [line substringToIndex:240];
+        DYYYPlayerGeomEmit(line);
+    } @catch (__unused NSException *exception) {
+    }
+}
++ (void)capturePlayerBoundsProposal:(UIView *)view proposed:(CGRect)bounds {
+    @try {
+        if (gDYYYPlayerGeomProbeProposals >= 32) return;
+        if (!view || !view.window) return;
+        static Class playerClass;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{ playerClass = NSClassFromString(@"TTPlayerView2"); });
+        if (!playerClass || [view class] != playerClass) return;
+        if (![NSThread isMainThread]) return;
+        if (!DYYYGetBool(@"DYYYEnableFullScreen") || !DYYYGetBool(@"DYYYUserAgreementAccepted")) return;
+        if (!DYYYPlayerGeomInLiveHierarchy(view) || gDYYYPlayerGeomSamples >= 96) return;
+        gDYYYPlayerGeomProbeProposals++;
+        UIInterfaceOrientation orientation = UIInterfaceOrientationUnknown;
+        if (@available(iOS 13.0, *)) orientation = view.window.windowScene.interfaceOrientation;
+        NSString *line = [NSString stringWithFormat:@"v=%@ ev=setBounds cls=%@ b=%@ f=%@ win=%.0fx%.0f ori=%ld",
+            DYYY_VERSION, DYYYPlayerGeomClassName(view), DYYYPlayerGeomRect(bounds), DYYYPlayerGeomRect(view.frame),
+            view.window.bounds.size.width, view.window.bounds.size.height, (long)orientation];
+        if (line.length > 240) line = [line substringToIndex:240];
+        DYYYPlayerGeomEmit(line);
+    } @catch (__unused NSException *exception) {
+    }
+}
+
++ (void)capturePlayerCenterProposal:(UIView *)view proposed:(CGPoint)center {
+    @try {
+        if (gDYYYPlayerGeomProbeProposals >= 32) return;
+        if (!view || !view.window) return;
+        static Class playerClass;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{ playerClass = NSClassFromString(@"TTPlayerView2"); });
+        if (!playerClass || [view class] != playerClass) return;
+        if (![NSThread isMainThread]) return;
+        if (!DYYYGetBool(@"DYYYEnableFullScreen") || !DYYYGetBool(@"DYYYUserAgreementAccepted")) return;
+        if (!DYYYPlayerGeomInLiveHierarchy(view) || gDYYYPlayerGeomSamples >= 96) return;
+        gDYYYPlayerGeomProbeProposals++;
+        UIInterfaceOrientation orientation = UIInterfaceOrientationUnknown;
+        if (@available(iOS 13.0, *)) orientation = view.window.windowScene.interfaceOrientation;
+        NSString *line = [NSString stringWithFormat:@"v=%@ ev=setCenter cls=%@ c=%.1f,%.1f f=%@ win=%.0fx%.0f ori=%ld",
+            DYYY_VERSION, DYYYPlayerGeomClassName(view), center.x, center.y, DYYYPlayerGeomRect(view.frame),
             view.window.bounds.size.width, view.window.bounds.size.height, (long)orientation];
         if (line.length > 240) line = [line substringToIndex:240];
         DYYYPlayerGeomEmit(line);

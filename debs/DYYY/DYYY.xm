@@ -11263,6 +11263,9 @@ static Class tabBarButtonClass = nil;
 
 // 只调整协调器注册的两个媒体承载视图，普通视图直接沿用传入值。
 - (void)setBounds:(CGRect)bounds {
+    // DYYYPlayerGeomProbe-BEGIN
+    [DYYYFullscreenCoordinator capturePlayerBoundsProposal:self proposed:bounds];
+    // DYYYPlayerGeomProbe-END
     if (![NSThread isMainThread]) {
         __weak UIView *weakView = self;
         dispatch_async(dispatch_get_main_queue(), ^{ weakView.bounds = bounds; });
@@ -11272,6 +11275,9 @@ static Class tabBarButtonClass = nil;
 }
 
 - (void)setCenter:(CGPoint)center {
+    // DYYYPlayerGeomProbe-BEGIN
+    [DYYYFullscreenCoordinator capturePlayerCenterProposal:self proposed:center];
+    // DYYYPlayerGeomProbe-END
     if (![NSThread isMainThread]) {
         __weak UIView *weakView = self;
         dispatch_async(dispatch_get_main_queue(), ^{ weakView.center = center; });

@@ -1,4 +1,5 @@
 {
+  "candidate_version": "2.3-1+niubi41.1.14",
   "commit": "954dfbcb0b2698fd62472c72a573147fd1d18db0",
   "files": {
     ".clang-format": {
@@ -500,9 +501,38 @@
       "sha256": "dab5c95c89600959e41ffb9422deef09c83b15cb404b136dc474afdf7fa304c4"
     }
   },
-  "version": "2.3-1+niubi41.1.4",
-  "candidate_version": "2.3-1+niubi41.1.11",
-  "fullscreen_snapshot_candidate_sha256": "1c54b10e2ec97c75fe72ad4d325f54abb3d18a037eceabe369b6f6a6565e8640",
-  "live_probe_xm_candidate_sha256": "f4690d5fbc546c37a23c8d6d277bf34553da62b6ca6ac7828ba21a6b6038dd08",
-  "live_probe_header_candidate_sha256": "c7cdc9dacfae9f1c84ac86e20b047926c5af60c1ed42ae4e091b4348295523bc"
+  "fullscreen_snapshot_candidate_sha256": "bebf4865e3802e96393d9fe2f212aedc6b2740ac33c183b4792c925397980952",
+  "live_probe_header_candidate_sha256": "360952722c05db62d37b07e37ddd075c1fdd3f8681b499a3068ccc4a53be73a7",
+  "live_probe_xm_candidate_sha256": "5b40f19e5be3c0266042a65fa6a2ce52bffbda223632a17a6a6b506856cfb4bf",
+  "player_view_probe_edits": {
+    "DYYY.xm": [
+      {
+        "label": "read-only-bounds-proposal-probe",
+        "new": "    // DYYYPlayerGeomProbe-BEGIN\n    [DYYYFullscreenCoordinator capturePlayerBoundsProposal:self proposed:bounds];\n    // DYYYPlayerGeomProbe-END\n",
+        "new_sha256": "9b2e4121ff7a46c6cdaf16baa09b1b0bb224e99f5a12d9389d73040656837693",
+        "old": ""
+      },
+      {
+        "label": "read-only-center-proposal-probe",
+        "new": "    // DYYYPlayerGeomProbe-BEGIN\n    [DYYYFullscreenCoordinator capturePlayerCenterProposal:self proposed:center];\n    // DYYYPlayerGeomProbe-END\n",
+        "new_sha256": "274dbf630fe0c30a06356d795243c4d1d76df479b064551eeddb07d08c5444ab",
+        "old": ""
+      }
+    ],
+    "DYYYFullscreenCoordinator.m": [
+      {
+        "label": "rotate-recompute-1",
+        "new": "    if (state.mediaHost && !state.applying && state.normalWindow == view.window &&\n        state.mediaHostParent == view.superview && !CGRectEqualToRect(state.mediaHostParentBounds, view.superview.bounds) &&\n        DYYYGetBool(@\"DYYYEnableFullScreen\") && [self usesFullscreenLayoutForController:state.owner]) {\n        state.mediaHostParentBounds = view.superview.bounds; state.fullscreenHostFrame = view.superview.bounds;\n    }\n",
+        "new_sha256": "55df27e40f5c126ac140f6b609f93e390a0b0fcd050b26315d6db19ea9eb9cc0",
+        "old": ""
+      },
+      {
+        "label": "rotate-recompute-2",
+        "new": "    if (!CGRectEqualToRect(state.mediaHostParentBounds, view.superview.bounds) && state.mediaHost &&\n        !state.applying && state.normalWindow == view.window && state.mediaHostParent == view.superview &&\n        DYYYGetBool(@\"DYYYEnableFullScreen\") && [self usesFullscreenLayoutForController:state.owner]) {\n        state.mediaHostParentBounds = view.superview.bounds; state.fullscreenHostFrame = view.superview.bounds;\n    }\n",
+        "new_sha256": "523252da98165bc049ecc02d007b1b37bdc57659efc3a8ffa167f21f520ffb8e",
+        "old": ""
+      }
+    ]
+  },
+  "version": "2.3-1+niubi41.1.4"
 }
