@@ -1,0 +1,326 @@
+name: NativeVoice arm64e ABI probe
+
+on:
+  push:
+    branches: [nativevoice-arm64e-probe-20261212]
+    paths:
+      - 'nativevoice/abi-probe-local-20261212/**'
+      - '.github/workflows/nativevoice-arm64e-probe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      SDK_COMMIT: 4a48e5409f8ea6ac422c44d91b86fa0f8ae010ff
+      RUST_TOOLCHAIN: nightly-2025-11-01
+      RUST_COMMIT: 82ae0ee6487e93bd6c05167ccb2ef3485fdbc890
+      PROBE_DIR: nativevoice/abi-probe-local-20261212
+
+    steps:
+      - name: Checkout probe branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+
+      - name: Setup pinned Python for manifest verification
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+
+      - name: Source manifest and offline fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROBE_DIR"
+          mkdir -p out
+          git rev-parse HEAD | tee out/source-commit.txt
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
+          shasum -a 256 -c SHA256SUMS | tee out/sha256-check.txt
+          PYTHONDONTWRITEBYTECODE=1 python3 verify_sources.py | tee out/source-contract.txt
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v 2>&1 | tee out/parser-tests.txt
+
+      - name: Host and Xcode gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$PROBE_DIR/out"
+          test "$(uname -m)" = "x86_64"
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          git rev-parse HEAD | tee "$PROBE_DIR/out/source-commit.txt"
+          git diff --quiet HEAD --
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version | tee "$PROBE_DIR/out/xcode-version.txt"
+          grep -q '^Xcode 16\.4$' "$PROBE_DIR/out/xcode-version.txt"
+          grep -q '^Build version 16F6$' "$PROBE_DIR/out/xcode-version.txt"
+          CLANG="$(xcrun --find clang)"
+          AR="$(xcrun --find ar)"
+          test -x "$CLANG"
+          test -x "$AR"
+          "$CLANG" --version | tee "$PROBE_DIR/out/apple-clang-version.txt"
+          xcrun ld -version_details 2>&1 | tee "$PROBE_DIR/out/apple-ld-version.txt"
+          shasum -a 256 "$CLANG" "$(xcrun --find ld)" > "$PROBE_DIR/out/apple-tools.sha256"
+          printf 'CLANG=%s\nAR=%s\n' "$CLANG" "$AR" >> "$GITHUB_ENV"
+
+      - name: Fetch fixed iPhoneOS 15.5 SDK on runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_GIT="$RUNNER_TEMP/ios-sdks"
+          rm -rf "$SDK_GIT"
+          git init -q "$SDK_GIT"
+          git -C "$SDK_GIT" remote add origin https://github.com/xybp888/iOS-SDKs.git
+          git -C "$SDK_GIT" sparse-checkout init --cone
+          git -C "$SDK_GIT" sparse-checkout set iPhoneOS15.5.sdk
+          git -C "$SDK_GIT" -c protocol.version=2 fetch --depth=1 --filter=blob:none origin "$SDK_COMMIT"
+          git -C "$SDK_GIT" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$SDK_GIT" rev-parse HEAD)" = "$SDK_COMMIT"
+          SDK_TREE="$(git -C "$SDK_GIT" rev-parse "$SDK_COMMIT:iPhoneOS15.5.sdk")"
+          test "$SDK_TREE" = "9ed26fdef09a5185a8d3fb4ebb35c79c749dac6c"
+          printf 'SDK_TREE=%s\n' "$SDK_TREE" >> "$GITHUB_ENV"
+          SDKROOT="$SDK_GIT/iPhoneOS15.5.sdk"
+          test -d "$SDKROOT"
+          python3 - "$SDKROOT" <<'PY'
+          import hashlib, json, os, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          expected = {
+              "SDKSettings.json": "59d2e694e25f37d4cd6c9d43889aae214d21b50269acd11dd6cae70a55d1333e",
+              "usr/lib/libSystem.tbd": "99e571a0356d525ee5e6ef3fb5cf0bd9a86d8c0c731b2b5c20f450b897986adc",
+              "usr/lib/libiconv.tbd": "228a3c67910a4c990d38091c13e050e55fadb256ff71550a5cc0bcd719bbc246",
+              "usr/lib/libresolv.tbd": "73b1c4810e15915fac17c17372b6832da2eefeef2d7e6d0e56bb02a9fe7ad358",
+          }
+          for rel, want in expected.items():
+              p = root / rel
+              got = hashlib.sha256(p.read_bytes()).hexdigest()
+              if got != want:
+                  raise SystemExit(f"SDK hash mismatch: {rel}: {got}")
+          settings = json.loads((root / "SDKSettings.json").read_text())
+          if settings.get("Version") != "15.5":
+              raise SystemExit("SDK version is not 15.5")
+          if settings.get("CanonicalName") != "iphoneos15.5":
+              raise SystemExit("SDK canonical name mismatch")
+          arches = settings.get("SupportedTargets", {}).get("iphoneos", {}).get("Archs", [])
+          if "arm64e" not in arches:
+              raise SystemExit("SDK does not declare arm64e support")
+          print("sdk_commit=" + os.environ["SDK_COMMIT"])
+          print("sdk_tree=" + os.environ["SDK_TREE"])
+          print("sdk_file_hashes=PASS")
+          PY
+          printf 'SDKROOT=%s\n' "$SDKROOT" >> "$GITHUB_ENV"
+          git -C "$SDK_GIT" rev-parse HEAD > "$PROBE_DIR/out/sdk-commit.txt"
+          shasum -a 256 "$SDKROOT/SDKSettings.json" "$SDKROOT/usr/lib/libSystem.tbd" \
+            "$SDKROOT/usr/lib/libiconv.tbd" "$SDKROOT/usr/lib/libresolv.tbd" \
+            > "$PROBE_DIR/out/sdk-files.sha256"
+
+      - name: Download and verify pinned Rust components
+        shell: bash
+        run: |
+          set -euo pipefail
+          MANIFEST="$RUNNER_TEMP/channel-rust-nightly.toml"
+          curl -fsSL --max-time 30 \
+            https://static.rust-lang.org/dist/2025-11-01/channel-rust-nightly.toml \
+            -o "$MANIFEST"
+          printf '%s  %s\n' \
+            7c36ce3cfca1c16fc3c4bb0d27c9373abf868b1083a62e2e295e24613288b591 \
+            "$MANIFEST" | shasum -a 256 -c -
+          python3 - "$MANIFEST" <<'PY'
+          import tomllib, sys
+          m = tomllib.load(open(sys.argv[1], "rb"))
+          expected = {
+              "rustc": ("https://static.rust-lang.org/dist/2025-11-01/rustc-nightly-x86_64-apple-darwin.tar.xz", "521cfc14429ff92bbf53ebe9e6ded0d270febe7961ba78aea91231cb441f7d9f"),
+              "cargo": ("https://static.rust-lang.org/dist/2025-11-01/cargo-nightly-x86_64-apple-darwin.tar.xz", "a5d3de4d0182800e006f311b957cc3ae6d2f37128d9e7533300e63be90f7b0f3"),
+              "rust-std": ("https://static.rust-lang.org/dist/2025-11-01/rust-std-nightly-x86_64-apple-darwin.tar.xz", "1e9150215e6f492991d69db376942fd483aae05c90bff813dc1cb1fde4e528b5"),
+              "rust-src": ("https://static.rust-lang.org/dist/2025-11-01/rust-src-nightly.tar.xz", "cbb745bda29c7f4b66218778c11c21c70180d0a2a4c7cc28d2244d65f45e9487"),
+          }
+          for name, (url, digest) in expected.items():
+              pkg = m["pkg"][name]
+              target = pkg["target"].get("x86_64-apple-darwin") if name != "rust-src" else pkg["target"].get("*")
+              if not target or target.get("xz_url") != url or target.get("xz_hash") != digest:
+                  raise SystemExit("pinned manifest entry mismatch: " + name)
+              if pkg.get("git_commit_hash") != "82ae0ee6487e93bd6c05167ccb2ef3485fdbc890":
+                  raise SystemExit("pinned component commit mismatch: " + name)
+          print("rust_manifest_components=4 verified")
+          PY
+          RUST_HOME="$RUNNER_TEMP/rust-1.93.0-nightly"
+          mkdir -p "$RUST_HOME"
+          install_component() {
+            name="$1"; url="$2"; digest="$3"
+            archive="$RUNNER_TEMP/$name.tar.xz"
+            pkgdir="$RUNNER_TEMP/$name-pkg"
+            curl -fsSL --retry 0 --connect-timeout 20 --max-time 180 "$url" -o "$archive"
+            printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 -c -
+            rm -rf "$pkgdir"; mkdir -p "$pkgdir"
+            tar -xJf "$archive" -C "$pkgdir"
+            installer="$(python3 - "$pkgdir" <<'PY'
+          import pathlib, sys
+          p = next(pathlib.Path(sys.argv[1]).rglob('install.sh'), None)
+          if p is None:
+              raise SystemExit('Rust component installer missing')
+          print(p)
+          PY
+          )"
+            test -n "$installer"
+            "$installer" --prefix="$RUST_HOME" --disable-ldconfig
+            printf '%s  %s\n' "$digest" "$archive" >> "$PROBE_DIR/out/rust-component-sha256.txt"
+            rm -rf "$pkgdir" "$archive"
+          }
+          install_component rustc \
+            https://static.rust-lang.org/dist/2025-11-01/rustc-nightly-x86_64-apple-darwin.tar.xz \
+            521cfc14429ff92bbf53ebe9e6ded0d270febe7961ba78aea91231cb441f7d9f
+          install_component cargo \
+            https://static.rust-lang.org/dist/2025-11-01/cargo-nightly-x86_64-apple-darwin.tar.xz \
+            a5d3de4d0182800e006f311b957cc3ae6d2f37128d9e7533300e63be90f7b0f3
+          install_component rust-std \
+            https://static.rust-lang.org/dist/2025-11-01/rust-std-nightly-x86_64-apple-darwin.tar.xz \
+            1e9150215e6f492991d69db376942fd483aae05c90bff813dc1cb1fde4e528b5
+          install_component rust-src \
+            https://static.rust-lang.org/dist/2025-11-01/rust-src-nightly.tar.xz \
+            cbb745bda29c7f4b66218778c11c21c70180d0a2a4c7cc28d2244d65f45e9487
+          printf 'RUST_HOME=%s\n' "$RUST_HOME" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$RUST_HOME" >> "$GITHUB_PATH"
+          printf 'RUSTC=%s/bin/rustc\n' "$RUST_HOME" >> "$GITHUB_ENV"
+          printf 'CARGO=%s/bin/cargo\n' "$RUST_HOME" >> "$GITHUB_ENV"
+          "$RUST_HOME/bin/rustc" -vV | tee "$PROBE_DIR/out/rustc-version.txt"
+          grep -q "commit-hash: $RUST_COMMIT" "$PROBE_DIR/out/rustc-version.txt"
+          "$RUST_HOME/bin/cargo" -V | tee "$PROBE_DIR/out/cargo-version.txt"
+          grep -q 'cargo 0\.93\.0-nightly (6c1b61003 2025-10-28)' "$PROBE_DIR/out/cargo-version.txt"
+          "$RUST_HOME/bin/rustc" --print target-list | grep -Fx arm64e-apple-ios
+          test -f "$RUST_HOME/lib/rustlib/src/rust/library/std/Cargo.toml"
+          printf '%s  %s\n' \
+            39d9bdea1af81171ad6d7826f895eb7ac1fda41d145ffe67180c367a43a6f530 \
+            "$RUST_HOME/lib/rustlib/src/rust/library/Cargo.lock" \
+            | shasum -a 256 -c - | tee "$PROBE_DIR/out/rust-source-locks.txt"
+
+      - name: Compile C and Rust probe for arm64e
+        shell: bash
+        working-directory: ${{ env.PROBE_DIR }}
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/nativevoice-cargo-target"
+          printf 'CARGO_TARGET_DIR=%s\n' "$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
+          export CARGO_HOME="$RUNNER_TEMP/cargo-nativevoice"
+          mkdir -p "$CARGO_HOME"
+          cat > "$CARGO_HOME/config.toml" <<EOF
+          [target.arm64e-apple-ios]
+          linker = "$CLANG"
+          rustflags = ["-C", "link-arg=-target", "-C", "link-arg=arm64e-apple-ios15.5", "-C", "link-arg=-isysroot", "-C", "link-arg=$SDKROOT", "-C", "link-arg=-miphoneos-version-min=15.5", "-C", "lto=off", "-C", "embed-bitcode=no"]
+          EOF
+          cat "$CARGO_HOME/config.toml" | tee out/cargo-config.toml
+          export CC_arm64e_apple_ios="$CLANG"
+          export AR_arm64e_apple_ios="$AR"
+          export CFLAGS_arm64e_apple_ios="-target arm64e-apple-ios15.5 -isysroot $SDKROOT -miphoneos-version-min=15.5 -fno-lto"
+          "$CLANG" -target arm64e-apple-ios15.5 -isysroot "$SDKROOT" \
+            -miphoneos-version-min=15.5 -std=c11 -O0 -fno-inline -fno-lto \
+            -Wall -Wextra -Werror -c probe.c -o out/probe-c.o
+          ABI_SUBTYPE="$(python3 - out/probe-c.o <<'PY'
+          import struct, sys
+          b = open(sys.argv[1], 'rb').read(32)
+          magic, cpu, subtype, *_ = struct.unpack('<IiiIIIII', b)
+          full = subtype & 0xffffffff
+          if magic != 0xfeedfacf or (cpu & 0xffffffff) != 0x0100000c or (full & 0x00ffffff) != 2:
+              raise SystemExit('C object is not arm64e Mach-O')
+          print(f'0x{full:08x}')
+          PY
+          )"
+          printf '%s\n' "$ABI_SUBTYPE" | tee out/observed-arm64e-subtype.txt
+          printf 'ABI_SUBTYPE=%s\n' "$ABI_SUBTYPE" >> "$GITHUB_ENV"
+          "$AR" rcs out/probe-c.a out/probe-c.o
+          python3 macho_verify.py out/probe-c.a --expected-subtype "$ABI_SUBTYPE" | tee out/verify-c-archive.json
+          cargo generate-lockfile --manifest-path Cargo.toml
+          cargo rustc --manifest-path Cargo.toml --locked --release \
+            --target arm64e-apple-ios -Z build-std=std,panic_unwind \
+            -- --print native-static-libs 2>&1 | tee out/rust-build.txt
+          test -f "$CARGO_TARGET_DIR/arm64e-apple-ios/release/libnativevoice_arm64e_abi_probe.a"
+          cp Cargo.lock out/Cargo.lock
+
+      - name: Link iOS probe and verify every real Mach-O
+        shell: bash
+        working-directory: ${{ env.PROBE_DIR }}
+        run: |
+          set -euo pipefail
+          LIB="$CARGO_TARGET_DIR/arm64e-apple-ios/release/libnativevoice_arm64e_abi_probe.a"
+          python3 - out/rust-build.txt > out/native-static-libs.txt <<'PY'
+          import shlex, sys
+          text = open(sys.argv[1]).read()
+          lines = [x for x in text.splitlines() if 'native-static-libs:' in x]
+          tokens = shlex.split(lines[-1].split('native-static-libs:', 1)[1]) if lines else []
+          if any(x not in {'-lSystem', '-liconv', '-lresolv'} for x in tokens):
+              raise SystemExit('unexpected native static library flag: ' + repr(tokens))
+          if not lines:
+              print('native-static-libs line absent; pinned Apple std link source requires libSystem')
+          print(' '.join(tokens))
+          PY
+          SYS_LIBS="$(cat out/native-static-libs.txt)"
+          TEST_LINK_FLAGS=()
+          for lib in $SYS_LIBS; do
+            case "$lib" in
+              -lSystem|-liconv|-lresolv) TEST_LINK_FLAGS+=("$lib") ;;
+              *) echo "unapproved native library: $lib" >&2; exit 1 ;;
+            esac
+          done
+          if [[ ! " ${TEST_LINK_FLAGS[*]} " =~ [[:space:]]-lSystem[[:space:]] ]]; then
+            TEST_LINK_FLAGS+=("-lSystem")
+          fi
+          "$CLANG" -target arm64e-apple-ios15.5 -isysroot "$SDKROOT" \
+            -miphoneos-version-min=15.5 -fno-lto out/probe-c.o "$LIB" \
+            "${TEST_LINK_FLAGS[@]}" -Wl,-e,_main -Wl,-fatal_warnings \
+            -Wl,-map,out/probe-link.map -o out/nativevoice-arm64e-probe
+          file out/probe-c.o "$LIB" out/nativevoice-arm64e-probe | tee out/file.txt
+          otool -hv out/probe-c.o | tee out/c-object-header.txt
+          otool -l out/nativevoice-arm64e-probe | tee out/load-commands.txt
+          otool -L out/nativevoice-arm64e-probe | tee out/dependencies.txt
+          nm -u out/nativevoice-arm64e-probe | tee out/undefined-symbols.txt
+          python3 ci_verify.py out/nativevoice-arm64e-probe out/dependency-audit.json | tee out/dependency-audit.txt
+          python3 macho_verify.py "$LIB" --expected-subtype "$ABI_SUBTYPE" | tee out/verify-staticlib.json
+          python3 macho_verify.py out/nativevoice-arm64e-probe \
+            --expected-subtype "$ABI_SUBTYPE" --require-ios --minimum-os 15.5.0 \
+            | tee out/verify-linked-image.json
+          python3 - <<'PY'
+          import json, pathlib
+          p = pathlib.Path('out/CI-RESULT.json')
+          p.write_text(json.dumps({
+              'status': 'compile-link-experimental-static-consistency-pass',
+              'runtime_verified': False,
+              'device_verified': False,
+              'pac_runtime_verified': False,
+              'observed_arm64e_subtype': pathlib.Path('out/observed-arm64e-subtype.txt').read_text().strip(),
+              'sdk_commit': '${{ env.SDK_COMMIT }}',
+              'sdk_tree': '${{ env.SDK_TREE }}',
+              'rust_commit': '${{ env.RUST_COMMIT }}',
+              'rust_toolchain': '${{ env.RUST_TOOLCHAIN }}',
+              'github_sha': '${{ github.sha }}',
+          }, indent=2) + '\n')
+          PY
+
+      - name: Seal probe evidence checksums
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$PROBE_DIR/out"
+          mkdir -p "$OUT"
+          python3 - "$OUT" <<'PY'
+          import hashlib, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          files = sorted(p for p in root.rglob('*') if p.is_file() and p.name != 'SHA256SUMS')
+          manifest = root / 'SHA256SUMS'
+          manifest.write_text(''.join(
+              f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root).as_posix()}\n"
+              for p in files
+          ))
+          print(f"evidence_files={len(files)}")
+          PY
+          test -s "$OUT/SHA256SUMS"
+
+      - name: Upload probe evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: NativeVoice-arm64e-probe-${{ github.sha }}
+          path: nativevoice/abi-probe-local-20261212/out/
+          if-no-files-found: warn
+          retention-days: 30

@@ -17,11 +17,11 @@
 - `python3 -m unittest discover -s tests -v`：7个**合成 Mach-O / ar 解析器夹具**通过，覆盖正确 arm64e、普通 arm64拒绝、混合完整 subtype拒绝、非iOS平台、部署版本不符、归档平台参数误用拒绝及截断归档。
 - 上述测试没有编译或执行任何C/Rust对象。测试用合成字节不能证明Apple工具链产物、真实静态库结构、PAC、链接或iOS运行。
 
-## 保持阻塞
+## 后续 CI 计划与边界
 
-- 没有生成目标 Rust std、项目 Cargo锁、真实 `.a`、iOS可执行文件或包；没有实际探测完整 subtype 数值。
-- macOS/Xcode、固定15.5 SDK、Rust源码/stdlib和PAC ABI的具体配对仍未验证；`rustc`在当前环境缺失。没有编译脚本，因为Tier3工具链/stdlib获取路线尚未闭合，避免给出一个看似可跑、实则无证据的命令。
-- 只有后续另行批准并确定工具链后，才能在CI/macOS做真实编译/链接；要验证 PAC 运行行为还须另外授权设备验收。
-- 生产 `source/build.sh` 的 `exit 3` 硬停、Cargo配置、Makefile、架构声明均未修改。在最初本地源准备阶段，尚未推送、启动 CI、构建、安装或操作设备；之后的分支状态见 `BRANCH-CONTENTS.md`。
+- 独立 GitHub Actions workflow 已在分支工作树准备，仍需静态检查、提交和推送；远端 CI 当前尚未启动。
+- Workflow 在 GitHub macOS runner 读取固定 iOS 15.5 SDK Git commit/tree，并校验选定文件 SHA；没有使用手机下载的 SDK 归档 SHA。Rust 工具链组件按官方固定 nightly manifest 与压缩包 SHA 校验。
+- 预期的 full CPU subtype 仍未有可信事前基线；workflow 只报告本次 Apple C 对象与 Rust archive/executable 的一致性观察，不能据此宣布 ABI 已获放行。
+- 生产 `source/build.sh` 的 `exit 3` 硬停、Cargo 配置、Makefile、架构声明均保持不变。编译/链接也不证明设备 PAC 行为；安装、录音和 ASR 不在本轮 CI 范围。
 
 明细见同目录 `README.md`、`BASELINE.json` 和 `SHA256SUMS`。
