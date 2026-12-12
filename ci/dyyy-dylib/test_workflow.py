@@ -9,9 +9,9 @@ def code(text):return '\n'.join(l for l in text.splitlines() if not l.lstrip().s
 def require(ok,why):
  if not ok:raise ValueError(why)
 def validate(w,b,s):
- for t in ['bash ci/dyyy-dylib/setup.sh','bash ci/dyyy-dylib/build.sh','ref: 0a49e5aeb0d62eef1bc1875d07e7eeffc223599f','path: source','fetch-depth: 0','persist-credentials: false','timeout-minutes: 25','if: always()','contents: read']:
+ for t in ['bash ci/dyyy-dylib/setup.sh','bash ci/dyyy-dylib/build.sh','ref: cdd945c63155579b61a3db440713748c44b1c4ec','path: source','fetch-depth: 0','persist-credentials: false','timeout-minutes: 25','if: always()','contents: read']:
   require(t in w,'workflow: '+t)
- require('branches: [dyyy-dylib-41.1.21-header-fix-20261213]' in w,'wrong branch')
+ require('branches: [dyyy-dylib-41.1.21-store-fix-20261213]' in w,'wrong branch')
  require("'debs/DYYY/**'" not in w,'source push must not trigger pinned unrelated source')
  require('matrix:' not in w,'single job only')
  for t in ['make all FINALPACKAGE=1 INSTALL=0 ARCHS=arm64e','TARGET_CODESIGN="$LDID"','TARGET_CODESIGN_FLAGS=-S','THEOS_OBJ_DIR_NAME=obj/dyyy-dylib-only','selected="$OBJECTS/obj/dyyy-dylib-only/DYYY.dylib"','"_THEOS_LOCAL_DATA_DIR=$OBJECTS"','set -euo pipefail','cmp "$selected" "$ROOT/artifacts/$name"','SOURCE-AFTER.json','seal_delivery.py']:
@@ -38,11 +38,11 @@ class WorkflowTests(unittest.TestCase):
  def test_03_wrong_architecture(self):
   with self.assertRaises(ValueError):validate(self.w,self.b.replace('ARCHS=arm64e','ARCHS=arm64',1),self.s)
  def test_04_old_branch_collision(self):
-  with self.assertRaises(ValueError):validate(self.w.replace('dyyy-dylib-41.1.21-header-fix-20261213','dyyy-41.1-local-20261127'),self.b,self.s)
+  with self.assertRaises(ValueError):validate(self.w.replace('dyyy-dylib-41.1.21-store-fix-20261213','dyyy-41.1-local-20261127'),self.b,self.s)
  def test_05_dependency_regression(self):
   with self.assertRaises(ValueError):validate(self.w,self.b,self.s+'\nbrew install ldid dpkg\n')
  def test_06_source_pin_removed(self):
-  with self.assertRaises(ValueError):validate(self.w.replace('ref: 0a49e5aeb0d62eef1bc1875d07e7eeffc223599f','ref: main'),self.b,self.s)
+  with self.assertRaises(ValueError):validate(self.w.replace('ref: cdd945c63155579b61a3db440713748c44b1c4ec','ref: main'),self.b,self.s)
  def test_07_intermediate_collection(self):
   with self.assertRaises(ValueError):validate(self.w,self.b.replace('selected="$OBJECTS/obj/dyyy-dylib-only/DYYY.dylib"','selected="arm64e/DYYY.dylib"'),self.s)
  def test_08_signer_hash_changed(self):
