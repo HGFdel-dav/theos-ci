@@ -2,6 +2,7 @@
 """Create a sealed manifest for the thin dylib delivery directory."""
 from pathlib import Path
 import argparse,hashlib,json
+from check_release import VERSION,IMAGE,check_source
 
 def sha(p):
  h=hashlib.sha256()
@@ -20,9 +21,10 @@ def build(root):
  images=[n for n in entries if n.lower().endswith('.dylib')]
  if len(images)!=1:raise ValueError('expected exactly one dylib, found '+str(len(images)))
  image=images[0]
- if not image.endswith('-arm64e-thin.dylib'):raise ValueError('dylib filename must declare arm64e thin')
+ if image!=IMAGE:raise ValueError('dylib filename must be '+IMAGE)
  if 'DYYY.plist' not in entries:raise ValueError('DYYY.plist required in delivery')
  if 'BUILD-INFO.txt' not in entries or 'SOURCE.json' not in entries:raise ValueError('build provenance missing')
+ check_source(json.loads((root/'SOURCE.json').read_text()))
  b=root/'SHA256SUMS';b.write_text(''.join(v['sha256']+'  '+k+'\n' for k,v in sorted(entries.items())))
  reread=[]
  for line in b.read_text().splitlines():
