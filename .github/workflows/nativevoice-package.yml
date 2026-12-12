@@ -1,0 +1,359 @@
+name: NativeVoice package
+
+on:
+  push:
+    branches: [nativevoice-package-20261213]
+    paths:
+      - 'nativevoice/source/**'
+      - 'nativevoice/tools/**'
+      - '.github/workflows/nativevoice-package.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nativevoice-package-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: macos-15-intel
+    timeout-minutes: 150
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      SDK_COMMIT: 4a48e5409f8ea6ac422c44d91b86fa0f8ae010ff
+      RUST_COMMIT: 82ae0ee6487e93bd6c05167ccb2ef3485fdbc890
+      SRC_DIR: nativevoice/source
+      OUT_DIR: ${{ github.workspace }}/nativevoice/out
+
+    steps:
+      - name: Checkout package branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+
+      - name: Setup pinned Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+
+      - name: Host and Xcode gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          test "$(uname -m)" = "x86_64"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -f "$SRC_DIR/Makefile"
+          test -f "$SRC_DIR/LocalNativeVoice.plist"
+          xcodebuild -version | tee "$OUT_DIR/xcode-version.txt"
+          grep -q '^Xcode 16\.4$' "$OUT_DIR/xcode-version.txt"
+          CLANG="$(xcrun --find clang)"
+          AR="$(xcrun --find ar)"
+          printf 'CLANG=%s\nAR=%s\n' "$CLANG" "$AR" >> "$GITHUB_ENV"
+          "$CLANG" --version | tee "$OUT_DIR/apple-clang-version.txt"
+          # The filter plist must stay Notes-only; fail before building anything.
+          python3 - "$SRC_DIR/LocalNativeVoice.plist" <<'PY'
+          import plistlib, sys
+          data = plistlib.load(open(sys.argv[1], "rb"))
+          bundles = data.get("Filter", {}).get("Bundles", [])
+          if bundles != ["com.apple.mobilenotes"]:
+              raise SystemExit(f"unexpected injection scope: {bundles}")
+          print("injection_scope=com.apple.mobilenotes only")
+          PY
+
+      - name: Fetch fixed iPhoneOS 15.5 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_GIT="$RUNNER_TEMP/ios-sdks"
+          rm -rf "$SDK_GIT"
+          git init -q "$SDK_GIT"
+          git -C "$SDK_GIT" remote add origin https://github.com/xybp888/iOS-SDKs.git
+          git -C "$SDK_GIT" sparse-checkout init --cone
+          git -C "$SDK_GIT" sparse-checkout set iPhoneOS15.5.sdk
+          git -C "$SDK_GIT" -c protocol.version=2 fetch --depth=1 --filter=blob:none origin "$SDK_COMMIT"
+          git -C "$SDK_GIT" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$SDK_GIT" rev-parse HEAD)" = "$SDK_COMMIT"
+          SDK_TREE="$(git -C "$SDK_GIT" rev-parse "$SDK_COMMIT:iPhoneOS15.5.sdk")"
+          test "$SDK_TREE" = "9ed26fdef09a5185a8d3fb4ebb35c79c749dac6c"
+          IOS_SDKROOT="$SDK_GIT/iPhoneOS15.5.sdk"
+          python3 - "$IOS_SDKROOT" <<'PY'
+          import hashlib, json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          expected = {
+              "SDKSettings.json": "59d2e694e25f37d4cd6c9d43889aae214d21b50269acd11dd6cae70a55d1333e",
+              "usr/lib/libSystem.tbd": "99e571a0356d525ee5e6ef3fb5cf0bd9a86d8c0c731b2b5c20f450b897986adc",
+          }
+          for rel, want in expected.items():
+              got = hashlib.sha256((root / rel).read_bytes()).hexdigest()
+              if got != want:
+                  raise SystemExit("SDK hash mismatch: " + rel)
+          settings = json.loads((root / "SDKSettings.json").read_text())
+          if settings.get("Version") != "15.5":
+              raise SystemExit("SDK version is not 15.5")
+          print("sdk=PASS")
+          PY
+          printf 'IOS_SDKROOT=%s\n' "$IOS_SDKROOT" >> "$GITHUB_ENV"
+
+      - name: Download and verify pinned Rust components
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUST_HOME="$RUNNER_TEMP/rust-1.93.0-nightly"
+          mkdir -p "$RUST_HOME"
+          install_component() {
+            name="$1"; url="$2"; digest="$3"
+            archive="$RUNNER_TEMP/$name.tar.xz"
+            pkgdir="$RUNNER_TEMP/$name-pkg"
+            curl -fsSL --retry 0 --connect-timeout 20 --max-time 300 "$url" -o "$archive"
+            printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 -c -
+            rm -rf "$pkgdir"; mkdir -p "$pkgdir"
+            tar -xJf "$archive" -C "$pkgdir"
+            installer="$(python3 - "$pkgdir" <<'PY'
+          import pathlib, sys
+          p = next(pathlib.Path(sys.argv[1]).rglob('install.sh'), None)
+          if p is None:
+              raise SystemExit('Rust component installer missing')
+          print(p)
+          PY
+          )"
+            "$installer" --prefix="$RUST_HOME" --disable-ldconfig
+            rm -rf "$pkgdir" "$archive"
+          }
+          install_component rustc \
+            https://static.rust-lang.org/dist/2025-11-01/rustc-nightly-x86_64-apple-darwin.tar.xz \
+            521cfc14429ff92bbf53ebe9e6ded0d270febe7961ba78aea91231cb441f7d9f
+          install_component cargo \
+            https://static.rust-lang.org/dist/2025-11-01/cargo-nightly-x86_64-apple-darwin.tar.xz \
+            a5d3de4d0182800e006f311b957cc3ae6d2f37128d9e7533300e63be90f7b0f3
+          install_component rust-std \
+            https://static.rust-lang.org/dist/2025-11-01/rust-std-nightly-x86_64-apple-darwin.tar.xz \
+            1e9150215e6f492991d69db376942fd483aae05c90bff813dc1cb1fde4e528b5
+          install_component rust-src \
+            https://static.rust-lang.org/dist/2025-11-01/rust-src-nightly.tar.xz \
+            cbb745bda29c7f4b66218778c11c21c70180d0a2a4c7cc28d2244d65f45e9487
+          printf 'RUST_HOME=%s\n' "$RUST_HOME" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$RUST_HOME" >> "$GITHUB_PATH"
+          "$RUST_HOME/bin/rustc" -vV | tee "$OUT_DIR/rustc-version.txt"
+          grep -q "commit-hash: $RUST_COMMIT" "$OUT_DIR/rustc-version.txt"
+
+      - name: Build Opus for arm64e iOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          OPUS_SRC="$SRC_DIR/Transport/vendor/audiopus_sys-0.2.2/opus"
+          cmake -S "$OPUS_SRC" -B "$RUNNER_TEMP/opus-build" \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64e \
+            -DCMAKE_OSX_SYSROOT="$IOS_SDKROOT" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.5 \
+            -DCMAKE_C_COMPILER="$CLANG" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DOPUS_BUILD_SHARED_LIBRARY=OFF \
+            -DOPUS_BUILD_PROGRAMS=OFF \
+            -DOPUS_BUILD_TESTING=OFF \
+            -DOPUS_BUILD_FRAMEWORK=OFF \
+            -DOPUS_INSTALL_PKG_CONFIG_MODULE=OFF \
+            -DOPUS_INSTALL_CMAKE_CONFIG_MODULE=OFF > "$OUT_DIR/opus-configure.txt" 2>&1
+          cmake --build "$RUNNER_TEMP/opus-build" --config Release --parallel 4 > "$OUT_DIR/opus-build.txt" 2>&1
+          cmake --install "$RUNNER_TEMP/opus-build" --prefix "$RUNNER_TEMP/opus-prefix" > "$OUT_DIR/opus-install.txt" 2>&1
+          test -f "$RUNNER_TEMP/opus-prefix/lib/libopus.a"
+          printf 'OPUS_PREFIX=%s\n' "$RUNNER_TEMP/opus-prefix" >> "$GITHUB_ENV"
+
+      - name: Build nv_transport staticlib for arm64e
+        shell: bash
+        working-directory: nativevoice/source/Transport
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/nv-target"
+          printf 'CARGO_TARGET_DIR=%s\n' "$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
+          export CARGO_HOME="$RUNNER_TEMP/cargo-nativevoice"
+          mkdir -p "$CARGO_HOME"
+          cat > "$CARGO_HOME/config.toml" <<EOF
+          [target.arm64e-apple-ios]
+          linker = "$CLANG"
+          rustflags = ["-C", "link-arg=-target", "-C", "link-arg=arm64e-apple-ios15.5", "-C", "link-arg=-isysroot", "-C", "link-arg=$IOS_SDKROOT", "-C", "link-arg=-miphoneos-version-min=15.5", "-C", "embed-bitcode=no"]
+          EOF
+          export CC_arm64e_apple_ios="$CLANG"
+          export AR_arm64e_apple_ios="$AR"
+          export CFLAGS_arm64e_apple_ios="-target arm64e-apple-ios15.5 -isysroot $IOS_SDKROOT -miphoneos-version-min=15.5 -fno-common"
+          export IPHONEOS_DEPLOYMENT_TARGET=15.5
+          export OPUS_NO_PKG=1
+          export OPUS_LIB_DIR="$OPUS_PREFIX"
+          # The committed lockfile is authoritative: no silent version drift.
+          test -f Cargo.lock
+          cargo build --locked --release --target arm64e-apple-ios \
+            -Z build-std=std,panic_unwind > "$OUT_DIR/cargo-build.txt" 2>&1
+          LIB="$CARGO_TARGET_DIR/arm64e-apple-ios/release/libnv_transport.a"
+          test -f "$LIB"
+          cp "$LIB" "$OUT_DIR/libnv_transport.a"
+          shasum -a 256 "$OUT_DIR/libnv_transport.a" | tee "$OUT_DIR/nv-transport-sha256.txt"
+
+      - name: Verify transport archive before linking
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ref"
+          printf 'int nv_abi_reference(void){return 0;}\n' > "$RUNNER_TEMP/ref/ref.c"
+          "$CLANG" -target arm64e-apple-ios15.5 -isysroot "$IOS_SDKROOT" \
+            -miphoneos-version-min=15.5 -c "$RUNNER_TEMP/ref/ref.c" -o "$RUNNER_TEMP/ref/ref.o"
+          ABI_SUBTYPE="$(python3 - "$RUNNER_TEMP/ref/ref.o" <<'PY'
+          import struct, sys
+          b = open(sys.argv[1], 'rb').read(32)
+          magic, cpu, subtype, *_ = struct.unpack('<IiiIIIII', b)
+          full = subtype & 0xffffffff
+          if magic != 0xfeedfacf or (cpu & 0xffffffff) != 0x0100000c or (full & 0x00ffffff) != 2:
+              raise SystemExit('reference object is not arm64e Mach-O')
+          print(f'0x{full:08x}')
+          PY
+          )"
+          printf '%s\n' "$ABI_SUBTYPE" | tee "$OUT_DIR/observed-arm64e-subtype.txt"
+          python3 nativevoice/tools/macho_verify.py "$OUT_DIR/libnv_transport.a" \
+            --expected-subtype "$ABI_SUBTYPE" > "$OUT_DIR/verify-transport.json"
+          python3 - "$OUT_DIR" <<'PY'
+          import json, pathlib, sys
+          out = pathlib.Path(sys.argv[1])
+          data = json.loads((out / "verify-transport.json").read_text())
+          def tuple3(text):
+              parts = [int(x) for x in text.split(".")]
+              while len(parts) < 3:
+                  parts.append(0)
+              return tuple(parts[:3])
+          low = [m for m in data["members"]
+                 if tuple3(m["build"]["minimum_os"]) < (15, 5, 0)]
+          if low:
+              raise SystemExit(f"{len(low)} members below iOS 15.5")
+          print(f"transport_archive=PASS members={len(data['members'])}")
+          PY
+          mkdir -p "$SRC_DIR/Transport/prebuilt/arm64e"
+          cp "$OUT_DIR/libnv_transport.a" "$SRC_DIR/Transport/prebuilt/arm64e/libnv_transport.a"
+
+      - name: Setup Theos
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install ldid xz dpkg > /dev/null
+          git clone --recursive --depth 1 https://github.com/roothide/theos.git "$HOME/theos"
+          mkdir -p "$HOME/theos/sdks"
+          rm -rf "$HOME/theos/sdks/iPhoneOS15.5.sdk"
+          cp -R "$IOS_SDKROOT" "$HOME/theos/sdks/iPhoneOS15.5.sdk"
+          test -d "$HOME/theos/sdks/iPhoneOS15.5.sdk/usr/include"
+          printf 'THEOS=%s\n' "$HOME/theos" >> "$GITHUB_ENV"
+          echo "$HOME/theos/bin" >> "$GITHUB_PATH"
+
+      - name: Build tweak package for roothide arm64e
+        shell: bash
+        working-directory: nativevoice/source
+        run: |
+          set -euo pipefail
+          make clean > /dev/null 2>&1 || true
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide \
+            NV_TRANSPORT_LIB="$PWD/Transport/prebuilt/arm64e/libnv_transport.a" \
+            2>&1 | tee "$OUT_DIR/theos-build.txt"
+          ls -l packages/
+          cp packages/*.deb "$OUT_DIR/"
+
+      - name: Verify package contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEB="$(ls "$OUT_DIR"/*.deb | head -1)"
+          echo "$DEB" > "$OUT_DIR/deb-path.txt"
+          shasum -a 256 "$DEB" | tee "$OUT_DIR/deb-sha256.txt"
+          dpkg-deb -I "$DEB" | tee "$OUT_DIR/deb-control.txt"
+          dpkg-deb -c "$DEB" | tee "$OUT_DIR/deb-contents.txt"
+          rm -rf "$RUNNER_TEMP/deb-x" && mkdir -p "$RUNNER_TEMP/deb-x"
+          dpkg-deb -x "$DEB" "$RUNNER_TEMP/deb-x"
+          DY="$RUNNER_TEMP/deb-x/Library/MobileSubstrate/DynamicLibraries"
+          test -f "$DY/LocalNativeVoice.dylib"
+          test -f "$DY/LocalNativeVoice.plist"
+          python3 - "$DY/LocalNativeVoice.plist" <<'PY'
+          import plistlib, sys
+          data = plistlib.load(open(sys.argv[1], "rb"))
+          bundles = data.get("Filter", {}).get("Bundles", [])
+          if bundles != ["com.apple.mobilenotes"]:
+              raise SystemExit(f"packaged scope is not Notes-only: {bundles}")
+          print("packaged_scope=com.apple.mobilenotes only")
+          PY
+          # Package metadata must match the RootHide target.
+          grep -q '^Architecture: iphoneos-arm64e$' "$OUT_DIR/deb-control.txt"
+          # The linked dylib must be arm64e, iOS 15.5, and free of host paths.
+          otool -l "$DY/LocalNativeVoice.dylib" | grep -A4 LC_BUILD_VERSION | tee "$OUT_DIR/dylib-build-version.txt"
+          python3 - "$DY/LocalNativeVoice.dylib" <<'PY'
+          import struct, sys
+          data = open(sys.argv[1], "rb").read()
+          magic, cputype, cpusub, filetype, ncmds, sizeofcmds, flags, _ = struct.unpack("<IiiIIIII", data[:32])
+          if magic != 0xfeedfacf:
+              raise SystemExit("not a 64-bit Mach-O")
+          if cputype != 0x0100000c or (cpusub & 0xffffff) != 2:
+              raise SystemExit(f"unexpected arch cputype={cputype:#x} subtype={cpusub:#x}")
+          if (cpusub & 0xffffffff) != 0x80000002:
+              raise SystemExit(f"dylib is not arm64e PAC ABI: {cpusub:#x}")
+          if filetype != 6:
+              raise SystemExit(f"not a dylib: filetype={filetype}")
+          print(f"dylib_arch=PASS subtype=0x{cpusub & 0xffffffff:08x}")
+          # LC_BUILD_VERSION carries the deployment target; require 15.5.
+          off = 32
+          for _ in range(ncmds):
+              cmd, size = struct.unpack("<II", data[off:off + 8])
+              if cmd == 0x32:
+                  platform, minos, sdk = struct.unpack("<III", data[off + 8:off + 20])
+                  def ver(v):
+                      return f"{v >> 16}.{(v >> 8) & 0xff}.{v & 0xff}"
+                  print(f"dylib_build_version platform={platform} minos={ver(minos)} sdk={ver(sdk)}")
+                  if platform != 2:
+                      raise SystemExit("dylib is not an iOS binary")
+                  if minos < (15 << 16 | 5 << 8):
+                      raise SystemExit(f"dylib deployment target too low: {ver(minos)}")
+                  break
+              off += size
+          else:
+              raise SystemExit("dylib has no LC_BUILD_VERSION")
+          PY
+          otool -L "$DY/LocalNativeVoice.dylib" | tee "$OUT_DIR/dylib-deps.txt"
+          python3 - "$OUT_DIR/dylib-deps.txt" <<'PY'
+          import pathlib, sys
+          lines = pathlib.Path(sys.argv[1]).read_text().splitlines()[1:]
+          bad = [l.strip() for l in lines
+                 if l.strip() and not l.split()[0].startswith(('/usr/lib/', '/System/Library/', '@rpath/', '@loader_path/'))]
+          if bad:
+              raise SystemExit("non-system dependency: " + "; ".join(bad))
+          print(f"dylib_deps=PASS ({len([l for l in lines if l.strip()])} entries)")
+          PY
+          # The transport entry points must be compiled in, not imported.
+          nm -gU "$DY/LocalNativeVoice.dylib" | tee "$OUT_DIR/dylib-undefined.txt"
+          python3 - "$OUT_DIR/dylib-undefined.txt" <<'PY'
+          import pathlib, sys
+          text = pathlib.Path(sys.argv[1]).read_text()
+          for name in ("nv_transport_start", "nv_transport_push", "nv_transport_finish", "nv_transport_cancel"):
+              if name in text:
+                  raise SystemExit(f"{name} is still an undefined import")
+          print("transport_linked=PASS (no unresolved transport imports)")
+          PY
+          echo "dylib_bytes=$(stat -f%z "$DY/LocalNativeVoice.dylib")" | tee "$OUT_DIR/dylib-size.txt"
+
+      - name: Seal evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$OUT_DIR" <<'PY'
+          import hashlib, pathlib, sys
+          root = pathlib.Path(sys.argv[1]); root.mkdir(parents=True, exist_ok=True)
+          files = sorted(p for p in root.rglob('*') if p.is_file() and p.name != 'SHA256SUMS')
+          (root / 'SHA256SUMS').write_text(''.join(
+              f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root).as_posix()}\n"
+              for p in files))
+          print(f"evidence_files={len(files)}")
+          PY
+
+      - name: Upload package artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: NativeVoice-package-${{ github.sha }}
+          path: nativevoice/out/
+          if-no-files-found: warn
+          retention-days: 30

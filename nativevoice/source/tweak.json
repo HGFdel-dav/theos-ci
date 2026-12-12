@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "NativeVoice",
+  "id": "nativevoice",
+  "display_name": "原生语音",
+  "class_prefix": "LocalNativeVoice",
+  "symbol_prefix": "local_nativevoice",
+  "package": "com.local.nativevoice",
+  "bundle": "com.apple.mobilenotes",
+  "sdk_version": "15.5",
+  "minimum_ios": "15.5",
+  "preferences": false,
+  "slider": false,
+  "github_actions": false
+}

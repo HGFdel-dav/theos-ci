@@ -1,0 +1,27 @@
+[
+  {
+    "path": "vendor/api-reference/tokio-tungstenite-v0.24.0-lib.rs",
+    "url": "https://raw.githubusercontent.com/snapview/tokio-tungstenite/v0.24.0/src/lib.rs",
+    "sha256": "9dae674dbfa530abf7a93e36a2148e546d49ccefc9fa80b8e69ce11fe9f6890e"
+  },
+  {
+    "path": "vendor/api-reference/tokio-tungstenite-v0.24.0-connect.rs",
+    "url": "https://raw.githubusercontent.com/snapview/tokio-tungstenite/v0.24.0/src/connect.rs",
+    "sha256": "2e73c599a8de04240c543a24b2b564319c75ebef73fb434d116ede5d389ead30"
+  },
+  {
+    "path": "vendor/api-reference/tokio-tungstenite-v0.24.0-Cargo.toml",
+    "url": "https://raw.githubusercontent.com/snapview/tokio-tungstenite/v0.24.0/Cargo.toml",
+    "sha256": "3f66cd4340820ad755dd725e034bc1057711791678dc2479619502968f91f021"
+  },
+  {
+    "path": "vendor/api-reference/tungstenite-v0.24.0-protocol.rs",
+    "url": "https://raw.githubusercontent.com/snapview/tungstenite-rs/v0.24.0/src/protocol/mod.rs",
+    "sha256": "e24aaa577263eeb890b5b0a3cf0ad023c1c8ccc01080abf441a3d8fd1cb88a47"
+  },
+  {
+    "path": "vendor/api-reference/futures-util-0.3.34-Cargo.toml",
+    "url": "https://raw.githubusercontent.com/rust-lang/futures-rs/0.3.34/futures-util/Cargo.toml",
+    "sha256": "1f0bb0a394f979a217a2b157adfd102b12fa2b0e5a684c3ea5199814da69c864"
+  }
+]
