@@ -234,7 +234,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          brew install ldid xz dpkg > /dev/null
+          # Theos needs ldid (signing) and xz (payload). dpkg-deb is optional:
+          # Homebrew's dpkg fails to link on this runner image, and Theos ships
+          # dm.pl for packaging, so a dpkg failure must not block the build.
+          brew install ldid xz
+          ldid -h > /dev/null 2>&1 || { echo "ldid missing" >&2; exit 1; }
+          command -v xz > /dev/null || { echo "xz missing" >&2; exit 1; }
           git clone --recursive --depth 1 https://github.com/roothide/theos.git "$HOME/theos"
           mkdir -p "$HOME/theos/sdks"
           rm -rf "$HOME/theos/sdks/iPhoneOS15.5.sdk"
@@ -262,10 +267,11 @@ jobs:
           DEB="$(ls "$OUT_DIR"/*.deb | head -1)"
           echo "$DEB" > "$OUT_DIR/deb-path.txt"
           shasum -a 256 "$DEB" | tee "$OUT_DIR/deb-sha256.txt"
-          dpkg-deb -I "$DEB" | tee "$OUT_DIR/deb-control.txt"
-          dpkg-deb -c "$DEB" | tee "$OUT_DIR/deb-contents.txt"
-          rm -rf "$RUNNER_TEMP/deb-x" && mkdir -p "$RUNNER_TEMP/deb-x"
-          dpkg-deb -x "$DEB" "$RUNNER_TEMP/deb-x"
+          # Parse the .deb directly (ar + tar.xz) instead of relying on dpkg-deb,
+          # which Homebrew cannot link on this runner image.
+          python3 nativevoice/tools/deb_extract.py "$DEB" "$RUNNER_TEMP/deb-x" \
+            --manifest "$OUT_DIR/deb-contents.txt" \
+            --control "$OUT_DIR/deb-control.txt"
           DY="$RUNNER_TEMP/deb-x/Library/MobileSubstrate/DynamicLibraries"
           test -f "$DY/LocalNativeVoice.dylib"
           test -f "$DY/LocalNativeVoice.plist"
