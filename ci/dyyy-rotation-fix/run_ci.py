@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""41.1.24 first, separate 23 and 22 layout checks, then full history (41.1.21)."""
+"""41.1.25 first, separate 24, 23 and 22 layout checks, then full history (41.1.21)."""
 import argparse,hashlib,json,os,platform,re,shutil,subprocess,sys,tempfile
 from pathlib import Path
 sys.dont_write_bytecode=True
 from collections import Counter
-from inputs import ROOT, META, PARENT, PRIOR22, HISTORY, VERSION, git, require, validate, original, row
+from inputs import ROOT, META, PARENT, PRIOR23, PRIOR22, HISTORY, VERSION, git, require, validate, original, row, scope
 HERE=Path(__file__).resolve().parent
 LEGACY=ROOT/'ci/dyyy-rotation-diagnostic'
 sys.path.insert(0,str(LEGACY))
@@ -70,27 +70,6 @@ def audit_prior(path,source_only):
         if sub:path/=sub;record=record['prior_result']
     return result
 
-def scope():
-    xm='debs/DYYY/DYYY.xm';before=git(ROOT,['cat-file','blob',PARENT+':'+xm]).decode();after=(ROOT/xm).read_bytes().decode()
-    hook=r'(?m)^%hook [^\n]+'
-    require(re.findall(hook,before)==re.findall(hook,after),'hook set changed')
-    def methods(body):
-        code=re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', ' ',body,flags=re.S)
-        require(not re.search(r'%(?:hook\w*|new|end|subclass)\b',code),'unexpected hook directive')
-        parts=re.split(r'(?m)(?:^|(?<=\}))[ \t]*([+-]\s*\([^)]*\)[^{;]+\{)',code)
-        return parts[1::2],[len(re.findall(r'%orig\b',part)) for part in parts[::2]]
-    for cls in ('AWEElementStackView','IESLiveStackView','AWEFeedTableView','AWELiveFeedStatusLabel'):
-        def group(s):
-            marker='%hook '+cls+'\n'
-            require(s.count(marker)==1,'missing or duplicate hook: '+cls)
-            start=s.index(marker)+len(marker);end=s.index('%end',start)
-            return start,end,s[start:end]
-        _,_,a=group(before);start,end,b=group(after)
-        require(methods(a)==methods(b),'hook signatures or native forwarding changed: '+cls)
-        after=after[:start]+a+after[end:]
-    require(after==before,'unapproved hook or global path changes')
-    return len(re.findall(hook,before))
-
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--output',required=True,type=Path);ap.add_argument('--local-candidate',action='store_true');ap.add_argument('--source-only',action='store_true');args=ap.parse_args()
     out=args.output.resolve();require(ROOT!=out and ROOT not in out.parents,'choose an evidence directory outside the source tree')
@@ -112,10 +91,18 @@ def main():
         mode='native' if native else 'gnu-host'
         ui=HERE/'ui/run.py'
         run('layout',ui,'--mode',mode,'--output',out/'layout')
-        count=layout_count(out/'layout',mode);require(count>=206,'incomplete layout checks: expected 196 + at least 10')
+        count=layout_count(out/'layout',mode);require(count>=255,'incomplete layout checks: expected 239 + at least 16')
         check_cases(out/'layout')
         result['layout_assertions']=count;result['layout_mode']=mode
-        for name,reason in [('feed-snapshot','changed snapshot rejects queued write'),('identity-transition','identity transition still yields'),('live-media-map','wrong media/hierarchy'),('home-resume','home auto resume'),('feed-edge','FAIL feed edge')]:
+        for name,reason in [
+            ('feed-snapshot','changed snapshot rejects queued write'),
+            ('identity-transition','identity transition still yields'),
+            ('live-media-map','wrong media/hierarchy'),
+            ('home-resume','home auto resume'),
+            ('feed-edge','FAIL feed edge'),
+            ('image-inset','FAIL image inset'),
+            ('feed-proposal','FAIL feed proposal'),
+        ]:
             run(name,ui,'--mode',mode,'--mutant',name,'--output',out/name,want=1)
             check_mutant(out/name,mode,reason)
         run('store-home',HERE/'store/run.py','--output',out/'store-home')
@@ -130,7 +117,8 @@ def main():
         if native:require(trace['apple_foundation_executed'],'Apple trace not executed')
         if not native:require(len(trace['mutants'])==2 and all(x['behavior_rejected'] for x in trace['mutants']),'trace mutants missing')
         for commit,version,base,checker,expected,label,key in (
-            (PARENT,'41.1.23',PRIOR22,'ci/dyyy-rotation-fix/inputs.py',196,'direct-parent','direct_parent'),
+            (PARENT,'41.1.24',PRIOR23,'ci/dyyy-rotation-fix/inputs.py',239,'direct-parent','direct_parent'),
+            (PRIOR23,'41.1.23',PRIOR22,'ci/dyyy-rotation-fix/inputs.py',196,'prior-23','prior_23'),
             (PRIOR22,'41.1.22',HISTORY,'ci/dyyy-four-work/check_inputs.py',163,'prior-22','prior_22'),
         ):
             with tempfile.TemporaryDirectory(prefix='dyyy-exact-'+version.replace('.','')+'-') as td:
@@ -141,7 +129,7 @@ def main():
                 layout=label+'-layout'
                 run(layout,'ci/dyyy-rotation-fix/ui/run.py','--mode',mode,'--output',out/layout,cwd=fixture)
                 prior_count=layout_count(out/layout,mode)
-                require(prior_count==expected and count-prior_count>=10,'missing baseline or new layout assertions: '+version)
+                require(prior_count==expected and count-prior_count>=16,'missing baseline or new layout assertions: '+version)
                 result[key]=dict(commit=commit,inputs=parent,layout_assertions=prior_count)
         result['added_layout_assertions']=count-result['direct_parent']['layout_assertions']
         with tempfile.TemporaryDirectory(prefix='dyyy-exact-41121-') as td:

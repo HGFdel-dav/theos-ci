@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""Exact 41.1.24 inputs, with separate 23, 22 and 21 history fixtures."""
-import hashlib,json,pathlib,subprocess,sys,os
+"""Exact 41.1.25 inputs, with separate 24, 23, 22 and 21 history fixtures."""
+import hashlib,json,pathlib,subprocess,sys,os,re
 sys.dont_write_bytecode=True
 ROOT=pathlib.Path(__file__).resolve().parents[2]
-PARENT='4e871448711786835dd6b450b2ebcaf793df9cee'
+PARENT='272bfe8193db4ae20fdb2e3d9ea79ec78f524962'
+PRIOR23='4e871448711786835dd6b450b2ebcaf793df9cee'
 PRIOR22='9679751c857722c8e02df45dd01b0dfa5d60a8e7'
 HISTORY='cdd945c63155579b61a3db440713748c44b1c4ec'
-VERSION='41.1.24';META='ci/dyyy-four-work/INPUTS.json'
+VERSION='41.1.25';META='ci/dyyy-four-work/INPUTS.json'
 CI_EDITS={'ci/dyyy-rotation-fix/'+n for n in ('inputs.py','run_ci.py','ui/support.inc','ui/paging.inc','ui/cases.m','ui/run.py')}
-HEADER='debs/DYYY/DYYYFullscreenCoordinator.h'
-PREVIEW=b'+ (void)layoutFeedPreview:(UIView *)anchor bottomBarHeight:(CGFloat)height;\n'
-PRODUCT_EDITS={HEADER}|{'debs/DYYY/'+n for n in ('DYYYFullscreenCoordinator.m','DYYYConstants.h','control','DYYY.xm')}
+PRODUCT_EDITS={'debs/DYYY/'+n for n in ('DYYYFullscreenCoordinator.m','DYYYConstants.h','control','DYYY.xm')}
 EDITABLE=CI_EDITS|PRODUCT_EDITS
 class Refused(ValueError):pass
 def require(ok,msg):
@@ -28,9 +27,11 @@ def safe_path(root,name):
 def row(root,n):
     p=safe_path(root,n);b=p.read_bytes();return {'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest(),'mode':p.stat().st_mode&511,'git_blob':hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()}
 def original(root,commit=PARENT):
-    require(commit in (PARENT,PRIOR22,HISTORY),'unapproved baseline')
+    require(commit in (PARENT,PRIOR23,PRIOR22,HISTORY),'unapproved baseline')
     m=json.loads(git(root,['cat-file','blob',commit+':'+META]))
     if commit==PARENT:
+        require(m['version']=='41.1.24' and m['parent']==PRIOR23 and len(m['files'])==188,'wrong 41.1.24 inputs')
+    elif commit==PRIOR23:
         require(m['version']=='41.1.23' and m['parent']==PRIOR22 and len(m['files'])==188,'wrong 41.1.23 inputs')
     elif commit==PRIOR22:
         require(m['version']=='41.1.22' and m['parent']==HISTORY and len(m['files'])==188,'wrong 41.1.22 inputs')
@@ -38,13 +39,30 @@ def original(root,commit=PARENT):
         require(m['version']=='41.1.21' and len(m['files'])==179,'wrong original180')
     return m
 
-def check_header(current,parent):
-    lines=current.splitlines(keepends=True)
-    require(lines.count(PREVIEW)==1 and current.replace(PREVIEW,b'',1)==parent,'expected only layoutFeedPreview declaration in '+HEADER)
+def check_xm(current,parent):
+    # Only the second interaction hook contains viewDidLayoutSubviews.
+    marker='%hook AWEPlayInteractionViewController\n'
+    require(parent.count(marker)==2,'unexpected interaction hook baseline')
+    start=parent.rindex(marker)+len(marker);end=parent.index('%end',start)
+    prefix,suffix=parent[:start],parent[end:]
+    require(current.startswith(prefix) and current.endswith(suffix),'unapproved hook or global path changes')
+    before,after=parent[start:end],current[start:-len(suffix)]
+    require('- (void)viewDidLayoutSubviews {' in before and after.endswith('\n'),'wrong interaction hook boundary')
+    def methods(body):
+        code=re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', ' ',body,flags=re.S)
+        require(not re.search(r'%(?:hook\w*|end|subclass|group|ctor|init)\b',code),'unexpected hook directive')
+        parts=re.split(r'(?m)(?:^|(?<=\}))[ \t]*([+-]\s*\([^)]*\)[^{;]+\{)',code)
+        return parts[1::2],[re.findall(r'%(?:orig|new)\b',part) for part in parts[::2]]
+    require(methods(before)==methods(after),'hook signatures, %new or native forwarding changed')
+    return len(re.findall(r'(?m)^%hook [^\n]+',parent))
+
+def scope(root=ROOT):
+    xm='debs/DYYY/DYYY.xm'
+    return check_xm(safe_path(root,xm).read_bytes().decode(),git(root,['cat-file','blob',PARENT+':'+xm]).decode())
 
 def inventory(root):
     old=original(root)['files']
-    check_header(safe_path(root,HEADER).read_bytes(),git(root,['cat-file','blob',PARENT+':'+HEADER]))
+    scope(root)
     ci=set()
     for p in (root/'ci').rglob('*'):
         require(not p.is_symlink(),'symlink: '+str(p))

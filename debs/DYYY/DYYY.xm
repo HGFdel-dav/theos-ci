@@ -11537,8 +11537,8 @@ static Class tabBarButtonClass = nil;
 
     if ([DYYYFullscreenCoordinator usesRecommendedLayoutForController:self]) {
         [DYYYFullscreenCoordinator layoutInteraction:self];
-        if (![DYYYFullscreenCoordinator isImageContentController:self]) return;
-        if ([DYYYFullscreenCoordinator hasCommentInWindow:self.viewIfLoaded.window]) return;
+        // The measured guide already excludes only the overlapping part of the tab bar.
+        return;
     }
 
     if (!DYYYGetBool(@"DYYYEnableFullScreen")) {

@@ -104,3 +104,36 @@
 @implementation AWEFeedTableView @end
 @interface IESLiveAudienceViewController:UIViewController @end
 @implementation IESLiveAudienceViewController @end
+
+@interface UICollectionView:UIScrollView @end
+@implementation UICollectionView @end
+@interface UICollectionViewCell:UIView @end
+@implementation UICollectionViewCell @end
+static CGRect DYYYRotationTraceRect(UIView *v, NSString *op, CGRect r, NSString *why){return r;}
+#ifdef __APPLE__
+typedef NSMutableArray ReplayList;
+#else
+typedef NSArray ReplayList;
+@interface NSArray(CountForReplay)
+- (NSUInteger)count;
+@end
+@implementation NSArray(CountForReplay)
+- (NSUInteger)count{return _count;}
+@end
+#endif
+@interface UIControl:UIView @end
+@implementation UIControl @end
+@interface UILabel:UIView @end
+@implementation UILabel @end
+@interface AWENormalModeTabBarGeneralButton:UIControl {NSInteger _status;}
+@property NSInteger status;
+@end
+@implementation AWENormalModeTabBarGeneralButton
+@synthesize status=_status;
+@end
+@interface DYYYFloatingButtonCoordinator:NSObject
++ (BOOL)isControllerVisible:(UIViewController *)c;
+@end
+@implementation DYYYFloatingButtonCoordinator
++ (BOOL)isControllerVisible:(UIViewController *)c{return c.viewIfLoaded.window && !c.viewIfLoaded.hidden;}
+@end

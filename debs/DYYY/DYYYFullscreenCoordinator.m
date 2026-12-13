@@ -103,7 +103,7 @@
 @property(nonatomic, assign) CGRect nativeHostParentBounds;
 @property(nonatomic, assign) BOOL hasNativeHostFrame;
 @property(nonatomic, assign) CGRect fullscreenHostFrame;
-@property(nonatomic, strong) NSMapTable<UIView *, NSDictionary *> *bottomBackgrounds;
+@property(nonatomic, strong) NSMapTable<UIView *, NSMutableDictionary *> *bottomBackgrounds;
 @property(nonatomic, weak) UIView *transparentBottomBar;
 @property(nonatomic, assign) BOOL applyingBottomBackground;
 @property(nonatomic, assign) BOOL updatingBottomBar;
@@ -125,7 +125,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 @end
 
 @implementation DYYYFullscreenCoordinator
-+ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.24"; }
++ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.25"; }
 + (BOOL)isLiveTransitionActiveForController:(UIViewController *)controller {
     for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
         UIView *root=controller.viewIfLoaded;
@@ -440,6 +440,19 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         @try { [self resizeHomeFeed:t state:s]; }
         @catch (__unused NSException *exception) { return; }
         // One independent verification covers a native rollback even without a second callback.
+#if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+        static unsigned verified[2];
+        unsigned route=[self hasPreviewInFeed:t] ? 1 : 0;
+        if (verified[route]<8 && s.homeEpoch==epoch && t.window==window && DYYYRotationTraceEnabled()) {
+            verified[route]++;
+            CGFloat want=target.size.height, actual=t.bounds.size.height;
+            CGFloat bottom=CGRectGetMaxY([t convertRect:t.bounds toView:window]);
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+                @try { DYYYNSLog(@"[DYYYFeed] v=%@ phase=after preview=%u resize=%d target=%.1f list=%.1f bottom=%.1f",DYYY_VERSION,route,resize,want,actual,bottom); }
+                @catch (__unused NSException *exception) {}
+            });
+        }
+#endif
         if (resize && s.homeEpoch==epoch && s.homeWrites<2) [self queueHomeFeed:t state:s delay:YES];
     };
     if (delay) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 80 * NSEC_PER_MSEC),dispatch_get_main_queue(),check);
@@ -882,6 +895,20 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         state.applying = NO;
     }
 }
+// The skin may cover only the 49pt button strip; the safe area is a separate surface.
++ (BOOL)barDecoration:(CGRect)r bounds:(CGRect)b skin:(BOOL)skin direct:(BOOL)direct protected:(BOOL)protectedView {
+    if (protectedView || ![DYYYFullscreenGeometry isFiniteLayoutRect:r] ||
+        ![DYYYFullscreenGeometry isFiniteLayoutRect:b] || fabs(r.origin.x-b.origin.x)>1 ||
+        fabs(r.size.width-b.size.width)>1 || !CGRectIntersectsRect(r,b)) return NO;
+    if (skin) return YES;
+    return direct && ((r.size.height<=1 && fabs(r.origin.y-b.origin.y)<=1) ||
+        (fabs(r.origin.y-b.origin.y)<=1 && fabs(r.size.height-b.size.height)<=1));
+}
+// Skip the entire control subtree, including its title and touch surface.
++ (BOOL)protectedBarView:(UIView *)view button:(Class)button {
+    return [view isKindOfClass:[UIControl class]] || [view isKindOfClass:[UILabel class]] ||
+        (button && [view isKindOfClass:button]);
+}
 + (void)layoutBottomBar:(UIView *)bar controller:(UIViewController *)controller enabled:(BOOL)enabled {
     DYYYFullscreenPlayerState *state = [self state:bar];
     if (state.updatingBottomBar) return;
@@ -906,29 +933,41 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             return;
         }
         if (!state.bottomBackgrounds) state.bottomBackgrounds = [NSMapTable weakToStrongObjectsMapTable];
+        UIView *skin = !controller && [bar respondsToSelector:@selector(skinContainerView)] ? [(AWENormalModeTabBar *)bar skinContainerView] : nil;
+        Class button = NSClassFromString(@"AWENormalModeTabBarGeneralButton");
         NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:bar];
         for (NSUInteger i = 0; i < queue.count && i < 32; i++) {
             UIView *view = queue[i];
             CGRect rect = [view convertRect:view.bounds toView:bar];
             BOOL coversBar = rect.size.width >= bar.bounds.size.width - 1 && rect.size.height >= bar.bounds.size.height - 1;
             BOOL decoration = ![view isKindOfClass:[UIControl class]] && ![view isKindOfClass:[UILabel class]];
-            BOOL background = view == bar || [view isKindOfClass:[UIVisualEffectView class]] ||
+            if (!controller && view!=bar && [self protectedBarView:view button:button]) continue;
+            BOOL surface = !controller && view!=bar && [self barDecoration:rect bounds:bar.bounds skin:view==skin
+                direct:view.superview==bar && [view class]==[UIView class] protected:!decoration];
+            BOOL background = surface || view == bar || [view isKindOfClass:[UIVisualEffectView class]] ||
                 [NSStringFromClass(view.class) containsString:@"Background"] || (decoration && coversBar);
             if (background) {
-                UIView *skin = [bar respondsToSelector:@selector(skinContainerView)] ? [(AWENormalModeTabBar *)bar skinContainerView] : nil;
-                BOOL backgroundOnly = view != bar && (view == skin || [NSStringFromClass(view.class) containsString:@"Background"] || [view isKindOfClass:[UIImageView class]]);
+                BOOL backgroundOnly = view != bar && (surface || (coversBar && ([NSStringFromClass(view.class) containsString:@"Background"] || [view isKindOfClass:[UIImageView class]])));
+                // Never hide a container that may own text, buttons or touch targets.
+                if (!controller && view.subviews.count) backgroundOnly = NO;
                 if (![state.bottomBackgrounds objectForKey:view]) {
                     UIVisualEffect *effect = [view isKindOfClass:[UIVisualEffectView class]] ? ((UIVisualEffectView *)view).effect : nil;
                     NSMutableDictionary *saved = [@{@"color": view.backgroundColor ?: [NSNull null], @"opaque": @(view.opaque), @"effect": effect ?: [NSNull null]} mutableCopy];
-                    if (coversBar && backgroundOnly) saved[@"hidden"] = @(view.hidden);
+                    if (backgroundOnly) saved[@"hidden"] = @(view.hidden);
                     [state.bottomBackgrounds setObject:saved forKey:view];
+                }
+                NSMutableDictionary *entry = [state.bottomBackgrounds objectForKey:view];
+                if (backgroundOnly && !entry[@"hidden"]) entry[@"hidden"] = @(view.hidden);
+                if (!backgroundOnly && entry[@"hidden"]) {
+                    view.hidden = [entry[@"hidden"] boolValue];
+                    [entry removeObjectForKey:@"hidden"];
                 }
                 DYYYFullscreenPlayerState *target = [self state:view];
                 target.transparentBottomBar = bar;
                 target.applyingBottomBackground = YES;
                 if (view.backgroundColor && CGColorGetAlpha(view.backgroundColor.CGColor) > 0) view.backgroundColor = UIColor.clearColor;
                 if (view.opaque) view.opaque = NO;
-                if (coversBar && backgroundOnly && !view.hidden) view.hidden = YES;
+                if (backgroundOnly && !view.hidden) view.hidden = YES;
                 if ([view isKindOfClass:[UIVisualEffectView class]] && ((UIVisualEffectView *)view).effect) ((UIVisualEffectView *)view).effect = nil;
                 target.applyingBottomBackground = NO;
             }
@@ -1086,6 +1125,15 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 }
 + (void)layoutRootTabBar:(UIView *)bar {
     BOOL playback = NO;
+    if (bar.window && DYYYGetBool(@"DYYYEnableFullScreen")) {
+        Class type=NSClassFromString(@"AWENormalModeTabBarGeneralButton");
+        for (UIView *child in bar.subviews) {
+            if (!type || ![child isKindOfClass:type] || child.hidden || ![child respondsToSelector:@selector(status)]) continue;
+            if ([(AWENormalModeTabBarGeneralButton *)child status]==2 && [child.accessibilityLabel isEqualToString:@"首页"]) {
+                playback=YES;break;
+            }
+        }
+    }
     DYYYFullscreenPlayerState *state = objc_getAssociatedObject(bar, @selector(state:));
     if ([self hasCommentInWindow:bar.window] && state.bottomBarEnabled) playback = YES;
     if (!playback) for (UIViewController *controller in [self interactions].allObjects) {
@@ -1117,7 +1165,9 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     if (!view.window || ![self view:view spansWidthOf:parent]) return;
     [[self interactions] addObject:controller];
     for (UIView *bar in [self tabBars].allObjects) if (bar.window == view.window) [self layoutRootTabBar:bar];
-    if ([self isImageContentController:controller]) return;
+    // Image captions and video controls share the same per-cell bar edge.
+    // Preserve the original image layout while comments own the viewport.
+    if ([self isImageContentController:controller] && [self hasCommentInWindow:view.window]) return;
     DYYYFullscreenPlayerState *state = [self state:view];
     if (state.applying) return;
     state.owner = controller;
@@ -1370,6 +1420,30 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     if (![self keepsMediaHostFullscreen:view state:state]) return DYYYRotationTracePoint(view,center,@"native-host");
     return DYYYRotationTracePoint(view,CGPointMake(CGRectGetMidX(state.fullscreenHostFrame), CGRectGetMidY(state.fullscreenHostFrame)),@"fullscreen-host");
 }
+// Only normalize the incoming frame. No nested setter, scrolling, or layout requests.
++ (CGRect)homeFeedFrame:(UIView *)table proposed:(CGRect)frame state:(DYYYFullscreenPlayerState *)s {
+    UIWindow *w=table.window;
+    UIView *p=table.superview;
+    CGFloat h=s.pendingBottomBarHeight;
+    UIViewController *owner=s.homeOwner;
+    if (!w || !p || !owner || s.mediaHost || table.hidden || p.hidden ||
+        w!=s.homeWindow || p!=s.homeParent || !CGRectEqualToRect(w.bounds,s.homeViewport) ||
+        !UIEdgeInsetsEqualToEdgeInsets(w.safeAreaInsets,s.homeSafeArea) ||
+        !isfinite(h) || h<=0 || h>=w.bounds.size.height*.2 ||
+        fabs(CGRectGetMaxY(p.bounds)-CGRectGetMaxY(frame)-h)>1 ||
+        fabs(frame.origin.y-p.bounds.origin.y)>1 || fabs(frame.origin.x-p.bounds.origin.x)>1 ||
+        fabs(frame.size.width-p.bounds.size.width)>1 || !CGAffineTransformIsIdentity(p.transform) ||
+        !DYYYGetBool(@"DYYYEnableFullScreen") || [self hasCommentInWindow:w] ||
+        [self state:w].feedGeneration!=s.homeGeneration ||
+        [DYYYUtils firstAvailableViewControllerFromView:table]!=owner || ![self isHomeFeed:table owner:owner]) return frame;
+    CGRect screen=[p convertRect:p.bounds toView:w];
+    if (![DYYYFullscreenGeometry isFiniteLayoutRect:screen] ||
+        fabs(screen.origin.x-w.bounds.origin.x)>1 || fabs(screen.origin.y-w.bounds.origin.y)>1 ||
+        fabs(screen.size.width-w.bounds.size.width)>1 || fabs(screen.size.height-w.bounds.size.height)>1 ||
+        fabs(screen.size.height-p.bounds.size.height)>1) return frame;
+    frame.size.height=CGRectGetMaxY(p.bounds)-frame.origin.y;
+    return frame;
+}
 + (CGRect)frameForInteractionView:(UIView *)view proposed:(CGRect)frame {
     // 普通视图直接放行；已注册视图先使窗口快照失效，再决定是否冻结。
     DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));
@@ -1381,6 +1455,10 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         state.closedInteractionSize = CGSizeZero;
         state.closedInteractionParent = nil;
         return DYYYRotationTraceRect(view,@"frame",frame,@"yield-or-invalid");
+    }
+    if (state.feedSubject && state.homeWindow && !state.mediaHost) {
+        CGRect adjusted=[self homeFeedFrame:view proposed:frame state:state];
+        return DYYYRotationTraceRect(view,@"frame",adjusted,CGRectEqualToRect(frame,adjusted)?@"feed-native":@"feed-extend");
     }
     if (state.mediaHost && view.superview && view.window && CGAffineTransformIsIdentity(view.transform)) {
         state.nativeHostFrame = frame;

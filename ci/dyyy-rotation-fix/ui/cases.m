@@ -6,8 +6,8 @@ static void Smoke(void){
  Drain();CHECK(t->_writes==1,"queued table writes once");CHECK(fabs(t.frame.size.height-797)<.01,"portrait fullscreen height");
  CHECK(![DYYYFullscreenCoordinator state:t].feedPending,"pending cleared");
 }
-static void EdgeCases(void),HomeCases(void),FeedAsync(void),FeedSnapshot(void),YieldCases(void),PortraitCases(void),TransitionCases(void),LiveMapping(void),LiveRejects(void),EndWithoutTable(void),LiveQueuedGuards(void),FieldCases(void);
-int main(void){Smoke();FeedAsync();FeedSnapshot();YieldCases();PortraitCases();TransitionCases();LiveMapping();LiveRejects();EndWithoutTable();LiveQueuedGuards();FieldCases();HomeCases();EdgeCases();printf("checks=%lu failures=%lu\n",checks,failures);return failures?1:0;}
+static void OverlayCases(void),EdgeCases(void),HomeCases(void),FeedAsync(void),FeedSnapshot(void),YieldCases(void),PortraitCases(void),TransitionCases(void),LiveMapping(void),LiveRejects(void),EndWithoutTable(void),LiveQueuedGuards(void),FieldCases(void);
+int main(void){Smoke();FeedAsync();FeedSnapshot();YieldCases();PortraitCases();TransitionCases();LiveMapping();LiveRejects();EndWithoutTable();LiveQueuedGuards();FieldCases();HomeCases();EdgeCases();OverlayCases();printf("checks=%lu failures=%lu\n",checks,failures);return failures?1:0;}
 
 // Feed table scheduling / snapshot / native-yield cases.
 typedef struct {UIWindow *w;UIView *root,*table;UIViewController *owner;} Feed;
@@ -413,4 +413,80 @@ static void EdgeCases(void){
  gFS=NO;LayoutHome(f);Drain();CHECK(f.root.clipsToBounds,"feed edge restore clip after switch");
  f=Edge(YES);f.root->_subcount=2;f.root.clipsToBounds=YES;LayoutHome(f);Drain();
  CHECK(f.root.clipsToBounds&&!Pending(),"feed edge shared host stays clipped");
+}
+
+static void OverlayCases(void){
+ Feed f=Edge(NO);gComment=NO;gTabBars=ReplayCollection();
+ UIView *bar=MakeView(CGRectMake(0,761,390,83),f.w,f.w);[(id)gTabBars addObject:bar];
+ UIView *host=MakeView(f.root.bounds,f.root,f.w),*info=MakeView(CGRectMake(0,0,390,678),host,f.w);
+ UIViewController *c=MakeController(info);c.referString=@"homepage_hot";
+ for(int i=0;i<8;i++){
+  c.image=i%2==0;CGFloat height=(i%4<2)?761:844;
+  host->_frame.size.height=host->_bounds.size.height=height;
+  info->_frame.size.height=info->_bounds.size.height=c.image?height-83:height;
+  [DYYYFullscreenCoordinator layoutInteraction:c];
+  if(c.image)CHECK(info.frame.size.height==761,"image inset already reserved or overlapping");
+  else CHECK(info.frame.size.height==761,"video shares bottom guide");
+  NSUInteger n=info->_writes;[DYYYFullscreenCoordinator layoutInteraction:c];
+  CHECK(info->_writes==n,"image inset no redundant writes");
+ }
+ c.image=YES;host->_frame.size.height=host->_bounds.size.height=800;info->_frame.origin.y=47;
+ [DYYYFullscreenCoordinator layoutInteraction:c];CHECK(info.frame.size.height==714,"image inset partial overlap and local origin");
+ CHECK(!bar->_writes&&!bar.hidden,"image inset bar not repositioned");
+ f=Edge(NO);LayoutHome(f);Drain();UITableView *t=(UITableView *)f.table;
+ CHECK(!t.pagingEnabled&&t.bounds.size.height==844,"feed proposal matches observed nonpaging route");
+ CGRect shortPage=CGRectMake(0,0,390,761);NSUInteger writes=t->_writes;
+ for(int i=0;i<12;i++)t.frame=shortPage;
+ CHECK(t.frame.size.height==844,"feed proposal retains full height across repeated requests");
+ CHECK(t->_writes==writes+12&&!Pending()&&!t->offsetWrites,"feed proposal never recursively writes or shifts");
+ for(int i=0;i<13;i++){
+  f=Edge(NO);LayoutHome(f);Drain();t=(UITableView *)f.table;CGRect next=shortPage;
+  switch(i){
+   case 0:gComment=YES;break;case 1:gFS=NO;break;case 2:t.dragging=YES;break;
+   case 3:t.decelerating=YES;break;case 4:f.owner.transitionCoordinator=[Transition new];break;
+   case 5:f.w.windowScene.interfaceOrientation=3;break;case 6:t.hidden=YES;break;
+   case 7:next.size.height=700;break;case 8:next.origin.x=20;break;
+   case 9:f.owner.referString=@"search_result";break;
+   case 10:f.owner.parentViewController=[IESLiveAudienceViewController new];break;
+   case 11:t.window=nil;break;case 12:f.root->_frame.origin.x=390;break;
+  }
+  t.frame=next;CHECK(CGRectEqualToRect(t.frame,next),"feed proposal yields unsafe geometry");gComment=NO;
+ }
+ f=Edge(NO);f.root.testController=[AWELiveNewPreStreamViewController new];LayoutHome(f);Drain();
+ f.table.frame=shortPage;CHECK(f.table.frame.size.height==844,"feed proposal preview rollback");
+
+ CGRect b=CGRectMake(0,0,390,83),strip=CGRectMake(0,0,390,49),hair=CGRectMake(0,0,390,0.5);
+ CHECK([DYYYFullscreenCoordinator barDecoration:strip bounds:b skin:YES direct:NO protected:NO],"tab skin shorter than safe-area bar");
+ CHECK([DYYYFullscreenCoordinator barDecoration:b bounds:b skin:NO direct:YES protected:NO],"tab plain background");
+ CHECK([DYYYFullscreenCoordinator barDecoration:hair bounds:b skin:NO direct:YES protected:NO],"tab border");
+ CHECK(![DYYYFullscreenCoordinator barDecoration:b bounds:b skin:YES direct:YES protected:YES],"tab control not a background");
+ CHECK(![DYYYFullscreenCoordinator barDecoration:CGRectMake(0,0,195,49) bounds:b skin:NO direct:YES protected:NO],"tab half width text column");
+ CHECK(![DYYYFullscreenCoordinator barDecoration:CGRectMake(0,-90,390,83) bounds:b skin:YES direct:YES protected:NO],"tab unrelated view");
+ // Replay the production homepage selection path even without a registered video controller.
+ gInteractions=ReplayCollection();gHideBg=NO;gComment=NO;gFS=YES;
+ AWENormalModeTabBarGeneralButton *home=[AWENormalModeTabBarGeneralButton new];
+ AWENormalModeTabBarGeneralButton *mine=[AWENormalModeTabBarGeneralButton new];
+ home.accessibilityLabel=@"首页";mine.accessibilityLabel=@"我";home.status=2;
+ bar->_children=ReplayCollection();[(ReplayList *)bar->_children addObject:home];[(ReplayList *)bar->_children addObject:mine];
+ [DYYYFullscreenCoordinator layoutRootTabBar:bar];
+ CHECK([DYYYFullscreenCoordinator state:bar].bottomBarEnabled,"tab active home without video controller");
+ home.status=0;mine.status=2;gComment=YES;[DYYYFullscreenCoordinator layoutRootTabBar:bar];
+ CHECK([DYYYFullscreenCoordinator state:bar].bottomBarEnabled,"tab stable during comment transition");
+ gComment=NO;[DYYYFullscreenCoordinator layoutRootTabBar:bar];
+ CHECK(![DYYYFullscreenCoordinator state:bar].bottomBarEnabled,"tab mine restores default");
+ gHideBg=YES;gFS=NO;[DYYYFullscreenCoordinator layoutRootTabBar:bar];
+ CHECK([DYYYFullscreenCoordinator state:bar].bottomBarEnabled,"tab independent hide setting");
+ gHideBg=NO;home.status=2;mine.status=0;[DYYYFullscreenCoordinator layoutRootTabBar:bar];
+ CHECK(![DYYYFullscreenCoordinator state:bar].bottomBarEnabled,"tab fullscreen off");
+ gFS=YES;home.hidden=YES;[DYYYFullscreenCoordinator layoutRootTabBar:bar];
+ CHECK(![DYYYFullscreenCoordinator state:bar].bottomBarEnabled,"tab hidden home excluded");
+ home.hidden=NO;[DYYYFullscreenCoordinator layoutRootTabBar:bar];
+ CHECK([DYYYFullscreenCoordinator state:bar].bottomBarEnabled,"tab home returns");
+ Class button=[AWENormalModeTabBarGeneralButton class];
+ CHECK([DYYYFullscreenCoordinator protectedBarView:home button:button],"tab protects home");
+ CHECK([DYYYFullscreenCoordinator protectedBarView:mine button:button],"tab protects mine");
+ CHECK([DYYYFullscreenCoordinator protectedBarView:[UILabel new] button:button],"tab protects labels");
+ CHECK([DYYYFullscreenCoordinator protectedBarView:[UIControl new] button:button],"tab protects custom controls");
+ CHECK(![DYYYFullscreenCoordinator protectedBarView:[UIView new] button:button],"tab decoration still eligible");
+ CHECK(!home.hidden&&!mine.hidden&&!home->_writes&&!mine->_writes,"tab button frames unchanged");
 }
