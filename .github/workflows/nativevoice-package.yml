@@ -356,7 +356,7 @@ jobs:
           echo "dylib_bytes=$(stat -f%z "$DY/LocalNativeVoice.dylib")" | tee "$OUT_DIR/dylib-size.txt"
           # The export list must stay minimal: only the four transport entry
           # points are reachable from outside this dylib.
-          llvm-nm --defined-only --extern-only "$DY/LocalNativeVoice.dylib" > "$OUT_DIR/dylib-exports.txt"
+          nm -gU "$DY/LocalNativeVoice.dylib" > "$OUT_DIR/dylib-exports.txt"
           python3 - "$OUT_DIR/dylib-exports.txt" <<'PY'
           import pathlib, sys
           lines = [l.split() for l in pathlib.Path(sys.argv[1]).read_text().splitlines() if l.split()]
