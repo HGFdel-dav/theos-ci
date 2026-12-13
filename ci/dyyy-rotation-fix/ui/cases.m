@@ -6,8 +6,8 @@ static void Smoke(void){
  Drain();CHECK(t->_writes==1,"queued table writes once");CHECK(fabs(t.frame.size.height-797)<.01,"portrait fullscreen height");
  CHECK(![DYYYFullscreenCoordinator state:t].feedPending,"pending cleared");
 }
-static void FeedAsync(void),FeedSnapshot(void),YieldCases(void),PortraitCases(void),TransitionCases(void),LiveMapping(void),LiveRejects(void),EndWithoutTable(void),LiveQueuedGuards(void),FieldCases(void);
-int main(void){Smoke();FeedAsync();FeedSnapshot();YieldCases();PortraitCases();TransitionCases();LiveMapping();LiveRejects();EndWithoutTable();LiveQueuedGuards();FieldCases();printf("checks=%lu failures=%lu\n",checks,failures);return failures?1:0;}
+static void HomeCases(void),FeedAsync(void),FeedSnapshot(void),YieldCases(void),PortraitCases(void),TransitionCases(void),LiveMapping(void),LiveRejects(void),EndWithoutTable(void),LiveQueuedGuards(void),FieldCases(void);
+int main(void){Smoke();FeedAsync();FeedSnapshot();YieldCases();PortraitCases();TransitionCases();LiveMapping();LiveRejects();EndWithoutTable();LiveQueuedGuards();FieldCases();HomeCases();printf("checks=%lu failures=%lu\n",checks,failures);return failures?1:0;}
 
 // Feed table scheduling / snapshot / native-yield cases.
 typedef struct {UIWindow *w;UIView *root,*table;UIViewController *owner;} Feed;
@@ -293,4 +293,64 @@ static void FieldCases(void){
  [DYYYFullscreenCoordinator reconcileDetailPaging:f.owner];CHECK(t->updates==5,"identity transition cannot rebuild page cache");
  f.owner.transitionCoordinator=nil;gFS=NO;
  CHECK([DYYYFullscreenCoordinator heightForDetailRow:704 table:t controller:f.owner]==704,"disabled layout returns native row height");
+}
+
+static Feed Home(void){ Feed f=NewFeed(); f.owner.referString=@"homepage_hot"; return f; }
+static void LayoutHome(Feed f){[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];}
+static void ResetShort(UIView *v){v->_frame.size.height=600;v->_bounds.size.height=600;}
+static void FollowHeight(UIView *v){UITableView *t=(UITableView *)v;t->cached=v.bounds.size.height;t.contentSize=CGSizeMake(390,5*t->cached);}
+static void HomeCases(void){
+ Feed f=Home();LayoutHome(f);CHECK(!f.table->_writes&&Pending()==1,"home exits layout first");
+ RunNext();CHECK(f.table.frame.size.height==797,"home initial coverage");
+ ResetShort(f.table);Drain();CHECK(f.table.frame.size.height==797&&f.table->_writes==2,"home rollback without callback");
+ for(int i=0;i<20;i++){ResetShort(f.table);LayoutHome(f);Drain();}
+ CHECK(f.table->_writes==2&&!Pending(),"home persistent rollback is bounded");
+ UITableView *t=(UITableView *)f.table;
+ t.tracking=YES;LayoutHome(f);RunNext();t.tracking=NO;t.dragging=YES;RunNext();
+ t.dragging=NO;t.decelerating=YES;RunNext();CHECK(t->_writes==2,"home hands off while moving");
+ t.decelerating=NO;Drain();CHECK(t.frame.size.height==797&&t->_writes==3,"home auto resume");
+ f=Home();LayoutHome(f);f.table->_frame.origin.y=54;LayoutHome(f);CHECK(Pending()==1,"home coalesce");Drain();
+ CHECK(f.table.frame.origin.y==54&&f.table.frame.size.height==790,"home newest geometry");
+ f=Home();gAnimation=.25;LayoutHome(f);RunNext();gAnimation=0;Drain();CHECK(f.table->_writes==1,"home animation release");
+ f=Home();t=(UITableView *)f.table;t.dragging=YES;LayoutHome(f);Drain();CHECK(!Pending()&&!t->_writes,"home bounded wait");
+ for(int i=0;i<10;i++){
+  f=Home();LayoutHome(f);
+  switch(i){
+   case 0:f.table.window=nil;break;
+   case 1:f.table.superview=MakeView(f.root.bounds,f.w,f.w);break;
+   case 2:f.root.testController=MakeController(f.root);break;
+   case 3:f.owner.referString=@"search_result";break;
+   case 4:gFS=NO;break;
+   case 5:gComment=YES;break;
+   case 6:f.w.windowScene.interfaceOrientation=3;break;
+   case 7:f.owner.transitionCoordinator=[Transition new];break;
+   case 8:f.table.hidden=YES;break;
+   case 9:[DYYYFullscreenCoordinator beginLiveTransition:f.owner coordinator:[Transition new]];break;
+  }
+  Drain();CHECK(!f.table->_writes&&!Pending(),"home stale or unsafe request discarded");gComment=NO;
+ }
+ f=Home();f.owner.parentViewController=[AFDPlayRemoteFeedTableViewController new];
+ CHECK(![DYYYFullscreenCoordinator isHomeFeed:f.table owner:f.owner],"home excludes remote");
+ f=NewFeed();f.root.testController=[AWEFeedTableViewController new];
+ CHECK([DYYYFullscreenCoordinator isHomeFeed:f.table owner:f.root.testController],"home owner fallback");
+ for(int i=0;i<10;i++){
+  f=Home();t=(UITableView *)f.table;t.pagingEnabled=YES;t->cached=600;t->index=i==9?3:1;
+  t->visible=[UITableViewCell new];t.adjustedContentInset=(UIEdgeInsets){14,0,0,0};
+  t.contentOffset=CGPointMake(2,600*t->index-14);gAfterFrameWrite=FollowHeight;
+  if(i==7)t.contentOffset=CGPointMake(2,608);
+  if(i==0||i==8)gAfterFrameWrite=NULL;
+  LayoutHome(f);RunNext();
+  if(i==0){CHECK(!t->offsetWrites,"home no early adjustment before row update");FollowHeight(t);}
+  switch(i){
+   case 1:t->visible=[UITableViewCell new];break;
+   case 2:t.contentOffset=CGPointMake(2,712);break;
+   case 3:t.tracking=YES;break;
+   case 4:t->changing=YES;break;
+   case 5:t->index=2;break;
+   case 6:f.w.windowScene.interfaceOrientation=3;break;
+  }
+  Drain();
+  if(i==0)CHECK(t->offsetWrites==1&&t.contentOffset.y==783&&t.contentOffset.x==2,"home aligns same cell and top inset");
+  else CHECK(!t->offsetWrites,"home refuses stale, uncertain, large or moving page correction");
+ }
 }

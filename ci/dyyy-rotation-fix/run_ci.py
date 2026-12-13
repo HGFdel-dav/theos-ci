@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""41.1.22: current source runs first. Never substitute a passing parent for it."""
+"""41.1.23 first, then direct-parent UI (41.1.22), then full history (41.1.21)."""
 import argparse,hashlib,json,os,platform,re,shutil,subprocess,sys,tempfile
 from pathlib import Path
 sys.dont_write_bytecode=True
-from inputs import ROOT, META, PARENT, VERSION, git, require, validate, original, row
+from collections import Counter
+from inputs import ROOT, META, PARENT, HISTORY, VERSION, git, require, validate, original, row
 HERE=Path(__file__).resolve().parent
 LEGACY=ROOT/'ci/dyyy-rotation-diagnostic'
 sys.path.insert(0,str(LEGACY))
@@ -12,16 +13,16 @@ from check_scope import baseline_blobs
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def load(p):return json.loads(p.read_bytes())
 
-def restore(dest):
-    """Restore approved parent in isolation. No checkout or ref write in user's repo."""
-    files=original(ROOT)['files'];manifest=git(ROOT,['cat-file','blob',PARENT+':'+META])
+def restore(dest,commit):
+    """Separate detached fixtures; never call the 189-input runner recursively."""
+    files=original(ROOT,commit)['files'];manifest=git(ROOT,['cat-file','blob',commit+':'+META])
     for name,data in baseline_blobs(ROOT,files):
         p=dest/name;p.parent.mkdir(parents=True,exist_ok=True)
         p.write_bytes(data);p.chmod(files[name]['mode'])
         require(row(dest,name)==files[name],'parent mismatch '+name)
     (dest/META).write_bytes(manifest)
     db=dest/'.git';(db/'objects/info').mkdir(parents=True);(db/'refs').mkdir()
-    (db/'HEAD').write_text(PARENT+'\n');(db/'config').write_text('[core]\n\tbare=false\n')
+    (db/'HEAD').write_text(commit+'\n');(db/'config').write_text('[core]\n\tbare=false\n')
     stores=[];seen=set()
     def add(path):
         path=path.resolve()
@@ -33,7 +34,27 @@ def restore(dest):
         stores.append(str(path))
     add(ROOT/git(ROOT,['rev-parse','--git-path','objects']).decode().strip())
     (db/'objects/info/alternates').write_text(''.join(s+'\n' for s in stores))
-    require(git(dest,['rev-parse','HEAD']).decode().strip()==PARENT,'incorrect fixture head')
+    require(git(dest,['rev-parse','HEAD']).decode().strip()==commit,'incorrect fixture head')
+
+def layout_count(path,mode):
+    ok=load(path/'RESULT.json');m=re.fullmatch(r'checks=(\d+) failures=0\n',ok['output'])
+    require(m and ok['mode']==mode and ok['compile_exit']==ok['run_exit']==0,'incomplete layout checks')
+    return int(m[1])
+
+def check_cases(path):
+    # Compare the old CHECK expressions and labels, not just a padded run total.
+    cases='ci/dyyy-rotation-fix/ui/cases.m'
+    def checks(text):return Counter(re.findall(r'\bCHECK\([^;]+?\);',text))
+    old=checks(git(ROOT,['cat-file','blob',PARENT+':'+cases]).decode())
+    current=checks((ROOT/cases).read_text())
+    require(old and not (old-current),'old layout checks removed or changed')
+    require(not (current-checks((path/'replay.m').read_text())),'layout checks missing from replay')
+
+def check_mutant(path,mode,reason):
+    bad=load(path/'RESULT.json')
+    require(bad['mode']==mode and bad['compile_exit']==0 and bad['run_exit']==1 and
+            any(line.startswith('FAIL ') and reason in line for line in bad['output'].splitlines()),
+            'mutant not rejected by expected behavior: '+path.name)
 
 def audit_prior(path,source_only):
     top=load(path/'RESULT.json');record=top
@@ -82,12 +103,12 @@ def main():
         mode='native' if native else 'gnu-host'
         ui=HERE/'ui/run.py'
         run('layout',ui,'--mode',mode,'--output',out/'layout')
-        ok=load(out/'layout/RESULT.json');m=re.fullmatch(r'checks=(\d+) failures=0\n',ok['output'])
-        require(m and int(m[1])>=163 and ok['mode']==mode and ok['compile_exit']==ok['run_exit']==0,'incomplete layout checks')
-        result['layout_assertions']=int(m[1]);result['layout_mode']=mode
-        for name,reason in [('feed-snapshot','changed snapshot rejects queued write'),('identity-transition','identity transition still yields'),('live-media-map','wrong media/hierarchy')]:
+        count=layout_count(out/'layout',mode);require(count>=163+10,'incomplete layout checks: expected 163 + at least 10')
+        check_cases(out/'layout')
+        result['layout_assertions']=count;result['layout_mode']=mode
+        for name,reason in [('feed-snapshot','changed snapshot rejects queued write'),('identity-transition','identity transition still yields'),('live-media-map','wrong media/hierarchy'),('home-resume','home auto resume')]:
             run(name,ui,'--mode',mode,'--mutant',name,'--output',out/name,want=1)
-            bad=load(out/name/'RESULT.json');require(bad['compile_exit']==0 and bad['run_exit']==1 and reason in bad['output'],'mutant not rejected by expected behavior: '+name)
+            check_mutant(out/name,mode,reason)
         run('store-home',HERE/'store/run.py','--output',out/'store-home')
         home=load(out/'store-home/RESULT.json');result['home']=home['summary']
         require(result['home']['passed']==32 and not home['failures'],'missing sandbox cases')
@@ -99,9 +120,22 @@ def main():
         require(trace['ok'] and len(trace['cases'])==17,'wrong trace count');result['trace_cases']=len(trace['cases'])
         if native:require(trace['apple_foundation_executed'],'Apple trace not executed')
         if not native:require(len(trace['mutants'])==2 and all(x['behavior_rejected'] for x in trace['mutants']),'trace mutants missing')
+        with tempfile.TemporaryDirectory(prefix='dyyy-exact-41122-') as td:
+            fixture=Path(td)/'source';restore(fixture,PARENT)
+            run('direct-parent-inputs','ci/dyyy-four-work/check_inputs.py',cwd=fixture)
+            parent=load(out/'direct-parent-inputs.log')
+            require(parent['status']=='EXACT_COMMITTED_INPUTS_PASS' and parent['files']==189 and parent['source']==88 and parent['version']=='41.1.22' and parent['parent']==HISTORY,'wrong direct parent inputs')
+            run('direct-parent-layout','ci/dyyy-rotation-fix/ui/run.py','--mode',mode,'--output',out/'direct-parent-layout',cwd=fixture)
+            prior_count=layout_count(out/'direct-parent-layout',mode)
+            require(prior_count==163 and count-prior_count>=10,'missing baseline or new layout assertions')
+            result['direct_parent']=dict(commit=PARENT,inputs=parent,layout_assertions=prior_count)
+            result['added_layout_assertions']=count-prior_count
         with tempfile.TemporaryDirectory(prefix='dyyy-exact-41121-') as td:
-            fixture=Path(td)/'source';restore(fixture)
+            fixture=Path(td)/'source';restore(fixture,HISTORY)
             run('parent-inputs','ci/dyyy-four-work/check_inputs.py',cwd=fixture)
+            history=load(out/'parent-inputs.log')
+            require(history['status']=='EXACT_COMMITTED_INPUTS_PASS' and history['files']==180 and history['source']==88 and history['version']=='41.1.21','wrong full history inputs')
+            result['full_history']=dict(commit=HISTORY,inputs=history)
             legacy_out=out/'original-180'
             run('parent-regressions','ci/dyyy-four-work/run_ci.py','--output',legacy_out,*(['--source-only'] if args.source_only else []),cwd=fixture,timeout=4200)
             result['prior']=audit_prior(legacy_out,args.source_only)

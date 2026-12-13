@@ -1,8 +1,35 @@
+// Deterministic scheduling: advance one delayed callback per RunNext, no wall-clock assertion.
+#ifdef dispatch_after
+#undef dispatch_after
+#endif
+#define dispatch_after(when,queue,block) dispatch_async(dispatch_get_main_queue(),block)
+@compatibility_alias AWEPlayInteractionViewController UIViewController;
+#ifndef __APPLE__
+@interface NXConstantString(HomeLength)
+- (NSUInteger)length;
+@end
+@implementation NXConstantString(HomeLength)
+- (NSUInteger)length{return strlen([self cString]);}
+@end
+#endif
+@interface AWEFeedTableViewController:UIViewController @end
+@implementation AWEFeedTableViewController @end
+@interface AFDPlayRemoteFeedTableViewController:AWEFeedTableViewController @end
+@implementation AFDPlayRemoteFeedTableViewController @end
+@interface UITableViewCell:UIView @end
+@implementation UITableViewCell @end
 // Minimal paging fixture; production height and reconciliation methods are extracted intact.
-@interface UIScrollView:UIView { BOOL _tracking, _dragging, _decelerating; }
+@interface UIScrollView:UIView { @public CGPoint _off; CGSize _size; UIEdgeInsets _inset; NSInteger offsetWrites; BOOL _paging; BOOL _tracking, _dragging, _decelerating; }
+@property CGPoint contentOffset;
+@property CGSize contentSize;
+@property UIEdgeInsets adjustedContentInset;
+@property BOOL pagingEnabled;
+- (void)setContentOffset:(CGPoint)p animated:(BOOL)animated;
 @property BOOL tracking, dragging, decelerating;
 @end
 @implementation UIScrollView
+@synthesize contentOffset=_off,contentSize=_size,adjustedContentInset=_inset,pagingEnabled=_paging;
+- (void)setContentOffset:(CGPoint)p animated:(BOOL)animated{_off=p;_bounds.origin=p;offsetWrites++;}
 @synthesize tracking=_tracking, dragging=_dragging, decelerating=_decelerating;
 @end
 #ifndef __APPLE__
@@ -36,8 +63,11 @@
 @implementation UIView(TestPage)
 + (void)performWithoutAnimation:(ReplayBlock)b {b();}
 @end
-@interface UITableView:UIScrollView { @public CGFloat cached; NSInteger updates; NSInteger page; NSInteger index; }
+@interface UITableView:UIScrollView { @public UITableViewCell *visible; BOOL changing; CGFloat cached; NSInteger updates; NSInteger page; NSInteger index; }
 @property(readonly) NSInteger numberOfSections;
+@property(readonly) BOOL hasUncommittedUpdates;
+- (UITableViewCell *)cellForRowAtIndexPath:(NSIndexPath *)p;
+- (NSIndexPath *)indexPathForRowAtPoint:(CGPoint)p;
 - (NSInteger)numberOfRowsInSection:(NSInteger)section;
 - (CGRect)rectForRowAtIndexPath:(NSIndexPath *)path;
 - (void)beginUpdates;
@@ -45,6 +75,9 @@
 - (void)layoutIfNeeded;
 @end
 @implementation UITableView
+- (BOOL)hasUncommittedUpdates{return changing;}
+- (UITableViewCell *)cellForRowAtIndexPath:(NSIndexPath *)p{return p.row==index ? visible : nil;}
+- (NSIndexPath *)indexPathForRowAtPoint:(CGPoint)p{return cached>0 ? [NSIndexPath indexPathForRow:(NSInteger)floor(p.y/cached) inSection:0] : nil;}
 - (NSInteger)numberOfSections{return 1;}
 - (NSInteger)numberOfRowsInSection:(NSInteger)section{return 5;}
 - (CGRect)rectForRowAtIndexPath:(NSIndexPath *)path{return CGRectMake(0,path.row*cached,390,cached);}

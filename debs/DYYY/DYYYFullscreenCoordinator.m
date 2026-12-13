@@ -29,6 +29,17 @@
 @property(nonatomic, assign) CGPoint captionNativeCenter;
 @property(nonatomic, assign) CGPoint captionAppliedCenter;
 @property(nonatomic, assign) BOOL applying;
+@property(nonatomic, weak) UIView *homeParent;
+@property(nonatomic, weak) UIViewController *homeOwner;
+@property(nonatomic, weak) UIWindow *homeWindow;
+@property(nonatomic, assign) CGRect homeViewport;
+@property(nonatomic, assign) UIEdgeInsets homeSafeArea;
+@property(nonatomic, assign) NSUInteger homeGeneration;
+@property(nonatomic, assign) NSUInteger homeEpoch;
+@property(nonatomic, assign) NSUInteger homeWrites;
+@property(nonatomic, assign) NSUInteger homeWaits;
+@property(nonatomic, assign) BOOL homePending;
+@property(nonatomic, assign) BOOL homeMoving;
 @property(nonatomic, assign) BOOL feedPending;
 @property(nonatomic, assign) BOOL feedSubject;
 @property(nonatomic, assign) NSUInteger feedGeneration;
@@ -109,7 +120,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 @end
 
 @implementation DYYYFullscreenCoordinator
-+ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.22"; }
++ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.23"; }
 + (BOOL)isLiveTransitionActiveForController:(UIViewController *)controller {
     for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
         UIView *root=controller.viewIfLoaded;
@@ -228,6 +239,150 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     }
     return controller != nil;
 }
++ (BOOL)isHomeFeed:(UIView *)table owner:(UIViewController *)owner {
+    if (!owner || ![table isKindOfClass:[UIScrollView class]]) return NO;
+    BOOL home=NO;
+    Class feed=NSClassFromString(@"AWEFeedTableViewController");
+    Class detail=NSClassFromString(@"AWEAwemeDetailTableViewController");
+    Class remote=NSClassFromString(@"AFDPlayRemoteFeedTableViewController");
+    Class live=NSClassFromString(@"IESLiveAudienceViewController");
+    UIViewController *node=owner;
+    for (NSUInteger depth=0;node && depth<16;depth++,node=node.parentViewController) {
+        if ((detail && [node isKindOfClass:detail]) || (remote && [node isKindOfClass:remote]) ||
+            (live && [node isKindOfClass:live])) return NO;
+        if (feed && [node isKindOfClass:feed]) home=YES;
+    }
+    if (node) return NO;
+    NSString *source=[self contentSourceForController:owner];
+    return source ? [source isEqualToString:@"homepage_hot"] : home;
+}
+// Do not infer a video from round(offset / height). Only follow an actual settled cell.
++ (void)resizeHomeFeed:(UIScrollView *)scroll state:(DYYYFullscreenPlayerState *)state {
+    UITableView *table=[scroll isKindOfClass:[UITableView class]] ? (UITableView *)scroll : nil;
+    CGFloat height=scroll.bounds.size.height;
+    CGPoint old=scroll.contentOffset;
+    CGFloat top=scroll.adjustedContentInset.top;
+    NSIndexPath *path=nil;
+    UITableViewCell *cell=nil;
+    NSInteger count=0;
+    if (table && table.pagingEnabled && !table.hasUncommittedUpdates && table.numberOfSections==1 &&
+        isfinite(height) && height>0 && isfinite(old.x) && isfinite(old.y) && isfinite(top)) {
+        count=[table numberOfRowsInSection:0];
+        path=[table indexPathForRowAtPoint:CGPointMake(CGRectGetMidX(table.bounds),old.y+top+height*0.5)];
+        if (path && path.row>=0 && path.row<count) {
+            CGRect row=[table rectForRowAtIndexPath:path];
+            if ([DYYYFullscreenGeometry isFiniteLayoutRect:row] && fabs(row.size.height-height)<=0.5 &&
+                fabs(row.origin.y-old.y-top)<=0.5) cell=[table cellForRowAtIndexPath:path];
+        }
+    }
+    UIView *parent=scroll.superview;
+    UIWindow *window=scroll.window;
+    UIViewController *owner=[DYYYUtils firstAvailableViewControllerFromView:scroll];
+    NSUInteger epoch=state.homeEpoch;
+    [self applyFeedTable:scroll bottomBarHeight:state.pendingBottomBarHeight];
+    if (!cell || !window || !parent || epoch!=state.homeEpoch || !DYYYGetBool(@"DYYYEnableFullScreen")) return;
+    // Give the native row layout time to settle. Never force layout or reload data here.
+    __weak UITableView *weakTable=table;
+    __weak UIView *weakParent=parent;
+    __weak UIWindow *weakWindow=window;
+    __weak UIViewController *weakOwner=owner;
+    __weak UITableViewCell *weakCell=cell;
+    CGRect viewport=parent.bounds, frame=table.frame;
+    NSUInteger generation=state.homeGeneration;
+    void (^align)(void)=^{
+        UITableView *t=weakTable;
+        UITableViewCell *same=weakCell;
+        UIWindow *w=weakWindow;
+        UIViewController *controller=weakOwner;
+        DYYYFullscreenPlayerState *current=objc_getAssociatedObject(t,@selector(state:));
+        if (!t || !same || !controller || !w || !weakParent || t.superview!=weakParent || t.window!=w ||
+            !current || current.applying || current.homeEpoch!=epoch || [self state:w].feedGeneration!=generation ||
+            t.hidden || !t.pagingEnabled || !DYYYGetBool(@"DYYYEnableFullScreen") ||
+            [DYYYUtils firstAvailableViewControllerFromView:t]!=controller || ![self isHomeFeed:t owner:controller] ||
+            [self shouldYieldNativeGeometryForView:t controller:controller] || [self hasCommentInWindow:w] ||
+            !CGRectEqualToRect(t.superview.bounds,viewport) || !CGRectEqualToRect(t.frame,frame) ||
+            t.hasUncommittedUpdates || t.numberOfSections!=1 || [t numberOfRowsInSection:0]!=count ||
+            [t cellForRowAtIndexPath:path]!=same || t.adjustedContentInset.top!=top ||
+            t.contentOffset.y!=old.y || t.contentOffset.x!=old.x) return;
+        CGRect row=[t rectForRowAtIndexPath:path];
+        CGFloat y=row.origin.y-top, h=t.bounds.size.height;
+        CGFloat end=t.contentSize.height+t.adjustedContentInset.bottom-h;
+        if (![DYYYFullscreenGeometry isFiniteLayoutRect:row] || !isfinite(h) || h<=0 ||
+            !isfinite(end) || !isfinite(y) || y < -top || y>end+0.5 || fabs(h-row.size.height)>0.5 ||
+            fabs(CGRectGetMaxY(frame)-CGRectGetMaxY(viewport))>0.5 || fabs(y-old.y)<=0.5 ||
+            fabs(y-old.y)>=h*0.5) return;
+        current.applying=YES;
+        @try { [t setContentOffset:CGPointMake(old.x,y) animated:NO]; }
+        @catch (__unused NSException *exception) { return; }
+        @finally { current.applying=NO; }
+    };
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 34 * NSEC_PER_MSEC),dispatch_get_main_queue(),align);
+}
+// One coalesced check, never a frame setter inside the table's layout stack.
++ (void)queueHomeFeed:(UIScrollView *)table state:(DYYYFullscreenPlayerState *)state delay:(BOOL)delay {
+    if (state.homePending) return;
+    state.homePending=YES;
+    __weak UIScrollView *weakTable=table;
+    NSUInteger epoch=state.homeEpoch;
+    void (^check)(void)=^{
+        UIScrollView *t=weakTable;
+        DYYYFullscreenPlayerState *s=objc_getAssociatedObject(t,@selector(state:));
+        if (!s || s.homeEpoch!=epoch) return;
+        s.homePending=NO;
+        UIWindow *window=t.window;
+        UIViewController *owner=s.homeOwner;
+        if (!window || window!=s.homeWindow || !t.superview || t.superview!=s.homeParent ||
+            !owner || [DYYYUtils firstAvailableViewControllerFromView:t]!=owner || t.hidden || s.applying ||
+            [self state:window].feedGeneration!=s.homeGeneration || !DYYYGetBool(@"DYYYEnableFullScreen") ||
+            ![self isHomeFeed:t owner:owner] || [self hasCommentInWindow:window]) return;
+        BOOL moving=t.tracking || t.dragging || t.decelerating;
+        if ([self shouldYieldNativeGeometryForView:t controller:owner]) {
+            if (moving) { s.homeMoving=YES;s.homeWrites=0; }
+            if (s.homeWaits>0 && window.bounds.size.width<window.bounds.size.height &&
+                !UIInterfaceOrientationIsLandscape(window.windowScene.interfaceOrientation)) {
+                s.homeWaits--;
+                [self queueHomeFeed:t state:s delay:YES];
+            }
+            return;
+        }
+        s.homeMoving=NO;
+        // Recompute from today's geometry instead of discarding a newer proposal.
+        CGRect target=[DYYYFullscreenGeometry feedFrame:t.frame inParentBounds:t.superview.bounds bottomInset:0];
+        if (CGRectIsNull(target) || fabs(target.size.height-t.frame.size.height)<=0.5) return;
+        if (s.homeWrites>=2) return;
+        s.homeWrites++;
+        @try { [self resizeHomeFeed:t state:s]; }
+        @catch (__unused NSException *exception) { return; }
+        // One independent verification covers a native rollback even without a second callback.
+        if (s.homeEpoch==epoch && s.homeWrites<2) [self queueHomeFeed:t state:s delay:YES];
+    };
+    if (delay) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 80 * NSEC_PER_MSEC),dispatch_get_main_queue(),check);
+    else dispatch_async(dispatch_get_main_queue(),check);
+}
++ (void)requestHomeFeed:(UIScrollView *)table owner:(UIViewController *)owner state:(DYYYFullscreenPlayerState *)state {
+    UIWindow *window=table.window;
+    NSUInteger generation=[self state:window].feedGeneration;
+    if (state.homeOwner!=owner || state.homeParent!=table.superview || state.homeWindow!=window ||
+        state.homeGeneration!=generation || !CGRectEqualToRect(state.homeViewport,window.bounds) ||
+        !UIEdgeInsetsEqualToEdgeInsets(state.homeSafeArea,window.safeAreaInsets)) {
+        state.homeEpoch++;state.homePending=NO;state.homeWrites=0;state.homeMoving=NO;
+        state.homeOwner=owner;state.homeParent=table.superview;state.homeWindow=window;
+        state.homeViewport=window.bounds;state.homeSafeArea=window.safeAreaInsets;state.homeGeneration=generation;
+    }
+    BOOL moving=table.tracking || table.dragging || table.decelerating;
+    if (moving && !state.homeMoving) {
+        state.homeEpoch++;state.homePending=NO;state.homeMoving=YES;state.homeWrites=0;
+    }
+    if (state.homePending || state.homeWrites>=2 || table.hidden) return;
+    BOOL defer=[self shouldYieldNativeGeometryForView:table controller:owner];
+    if (!defer) {
+        state.homeMoving=NO;
+        CGRect target=[DYYYFullscreenGeometry feedFrame:table.frame inParentBounds:table.superview.bounds bottomInset:0];
+        if (CGRectIsNull(target) || fabs(target.size.height-table.frame.size.height)<=0.5) return;
+    }
+    state.homeWaits=12;
+    [self queueHomeFeed:table state:state delay:defer || state.homeWrites>0];
+}
 + (void)layoutFeedTable:(UIView *)table bottomBarHeight:(CGFloat)bottomBarHeight {
     if (![NSThread isMainThread] || !table.window || !table.superview) return;
     DYYYFullscreenPlayerState *state=[self state:table];
@@ -251,6 +406,15 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         }
     }
     BOOL fullscreen=DYYYGetBool(@"DYYYEnableFullScreen");
+    UIViewController *owner=[DYYYUtils firstAvailableViewControllerFromView:table];
+    if (fullscreen && [self isHomeFeed:table owner:owner]) {
+        state.hasFeedAttempt=NO;
+        [self requestHomeFeed:(UIScrollView *)table owner:owner state:state];
+        return;
+    }
+    if (state.homeWindow || state.homePending) {
+        state.homeEpoch++;state.homePending=NO;state.homeWindow=nil;
+    }
     if ([UIView inheritedAnimationDuration]>0 || [self shouldYieldNativeGeometryForView:table controller:nil]) {
         state.hasFeedAttempt=NO;return;
     }
@@ -281,7 +445,8 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         if (!pending) return;
         @try {
             DYYYFullscreenPlayerState *currentGate=objc_getAssociatedObject(window,@selector(state:));
-            if (!parent || !window || currentTable.window!=window || currentTable.superview!=parent ||
+            if ((DYYYGetBool(@"DYYYEnableFullScreen") && [self isHomeFeed:currentTable owner:weakFeedOwner]) ||
+                !parent || !window || currentTable.window!=window || currentTable.superview!=parent ||
                 generation!=currentGate.feedGeneration || [DYYYUtils firstAvailableViewControllerFromView:currentTable]!=weakFeedOwner ||
                 !CGRectEqualToRect(parent.bounds,parentBounds) || !CGRectEqualToRect(window.bounds,windowBounds) ||
                 !UIEdgeInsetsEqualToEdgeInsets(window.safeAreaInsets,safe) || !CGRectEqualToRect(currentTable.frame,current) ||

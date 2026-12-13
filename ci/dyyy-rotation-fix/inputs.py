@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Exact 41.1.22 local/committed inputs; original 41.1.21 assets protected."""
+"""Exact 41.1.23 inputs. The direct parent is not the 180-input history fixture."""
 import hashlib,json,pathlib,subprocess,sys,os
 sys.dont_write_bytecode=True
 ROOT=pathlib.Path(__file__).resolve().parents[2]
-PARENT='cdd945c63155579b61a3db440713748c44b1c4ec';VERSION='41.1.22';META='ci/dyyy-four-work/INPUTS.json'
-ADAPTERS={'ci/dyyy-four-work/check_inputs.py','ci/dyyy-four-work/run_ci.py'}
-PRODUCT_EDITS={'debs/DYYY/'+n for n in ['DYYY.xm','DYYYFullscreenCoordinator.h','DYYYFullscreenCoordinator.m','DYYYConstants.h','control','DYYYRotationTrace.m','DYYYRotationTraceStore.c','DYYYRotationTraceStore.h']}
+PARENT='9679751c857722c8e02df45dd01b0dfa5d60a8e7'
+HISTORY='cdd945c63155579b61a3db440713748c44b1c4ec'
+VERSION='41.1.23';META='ci/dyyy-four-work/INPUTS.json'
+CI_EDITS={'ci/dyyy-rotation-fix/'+n for n in ('inputs.py','run_ci.py','ui/support.inc','ui/paging.inc','ui/cases.m','ui/run.py')}
+PRODUCT_EDITS={'debs/DYYY/'+n for n in ('DYYYFullscreenCoordinator.m','DYYYConstants.h','control')}
+EDITABLE=CI_EDITS|PRODUCT_EDITS
 class Refused(ValueError):pass
 def require(ok,msg):
     if not ok:raise Refused(msg)
 def git(root,args):
-    return subprocess.check_output(['git','-c','protocol.allow=never',*args],cwd=root,stderr=subprocess.PIPE,timeout=45,env=dict(os.environ,GIT_NO_LAZY_FETCH='1',GIT_TERMINAL_PROMPT='0'))
+    return subprocess.check_output(['git','--no-replace-objects','-c','protocol.allow=never',*args],cwd=root,stderr=subprocess.PIPE,timeout=45,env=dict(os.environ,GIT_NO_LAZY_FETCH='1',GIT_TERMINAL_PROMPT='0'))
 def safe_path(root,name):
     pure=pathlib.PurePosixPath(name)
     require(not pure.is_absolute() and pure.as_posix()==name and '..' not in pure.parts,'unsafe name')
@@ -21,23 +24,29 @@ def safe_path(root,name):
 
 def row(root,n):
     p=safe_path(root,n);b=p.read_bytes();return {'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest(),'mode':p.stat().st_mode&511,'git_blob':hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()}
-def original(root):
-    m=json.loads(git(root,['cat-file','blob',PARENT+':'+META]));require(len(m['files'])==179 and m['version']=='41.1.21','wrong original180');return m
+def original(root,commit=PARENT):
+    require(commit in (PARENT,HISTORY),'unapproved baseline')
+    m=json.loads(git(root,['cat-file','blob',commit+':'+META]))
+    if commit==PARENT:
+        require(m['version']=='41.1.22' and m['parent']==HISTORY and len(m['files'])==188,'wrong parent189')
+    else:
+        require(m['version']=='41.1.21' and len(m['files'])==179,'wrong original180')
+    return m
 
 def inventory(root):
-    old=original(root)['files'];names=set(old)
+    old=original(root)['files']
+    ci=set()
     for p in (root/'ci').rglob('*'):
-        if p.is_file() and '__pycache__' not in p.parts:names.add(str(p.relative_to(root)))
-    names.discard(META)
-    extra=names-set(old)
-    expected={'ci/dyyy-rotation-fix/'+n for n in ('inputs.py','run_ci.py','diagnostic/run.py','store/run.py','store/test_home.c','ui/cases.m','ui/paging.inc','ui/run.py','ui/support.inc')}
-    require(extra==expected,'extra or missing inputs: '+str(sorted(extra^expected)))
-    require({str(p.relative_to(root)) for p in (root/'debs/DYYY').iterdir()}=={n for n in old if n.startswith('debs/DYYY/')},'product paths differ')
-    require(len([n for n in old if n.startswith('debs/DYYY/')])==88,'not complete88')
-    files={n:row(root,n) for n in sorted(names)}
+        require(not p.is_symlink(),'symlink: '+str(p))
+        if p.is_file() and '__pycache__' not in p.parts:ci.add(str(p.relative_to(root)))
+    expected={n for n in old if n.startswith('ci/')}|{META}
+    require(ci==expected,'extra or missing CI inputs: '+str(sorted(ci^expected)))
+    product={n for n in old if n.startswith('debs/DYYY/')}
+    require(len(product)==88 and {str(p.relative_to(root)) for p in (root/'debs/DYYY').iterdir()}==product,'product paths differ from complete88')
+    files={n:row(root,n) for n in sorted(old)}
     for n,r in old.items():
-        if n not in ADAPTERS|PRODUCT_EDITS:require(files[n]==r,'protected original changed: '+n)
-    require(all(v['mode'] in [420,493] for v in files.values()),'unsafe modes')
+        require(files[n]['mode']==r['mode'] in (420,493),'input mode changed: '+n)
+        if n not in EDITABLE:require(files[n]==r,'protected parent input changed: '+n)
     return files
 
 def candidate_bytes(root=ROOT):
@@ -46,13 +55,17 @@ def candidate_bytes(root=ROOT):
 
 def validate(root=ROOT,local_candidate=False):
     root=pathlib.Path(root).resolve();require(git(root,['rev-parse','--show-toplevel']).decode().strip()==str(root),'root mismatch')
-    m=json.loads((root/META).read_bytes());require(m.get('version')==VERSION and m.get('parent')==PARENT,'version/parent mismatch')
+    meta=safe_path(root,META);require(meta.stat().st_mode&511==420,'manifest mode')
+    raw=meta.read_bytes();m=json.loads(raw);require(m.get('version')==VERSION and m.get('parent')==PARENT,'version/parent mismatch')
     head=git(root,['rev-parse','HEAD']).decode().strip()
     if local_candidate:require(head==PARENT,'local HEAD must remain exact approved parent')
     else:
         parents=git(root,['cat-file','commit','HEAD']).split(b'\n\n',1)[0].splitlines();parents=[p[7:].decode() for p in parents if p.startswith(b'parent ')]
         require(parents==[PARENT],'not approved single parent')
-        require(git(root,['cat-file','blob','HEAD:'+META])==(root/META).read_bytes(),'not committed manifest')
+        require(git(root,['cat-file','blob','HEAD:'+META])==raw,'not committed manifest')
+        changes=git(root,['diff-tree','--no-renames','--no-commit-id','--name-only','-r','-z',PARENT,head])
+        unexpected={n.decode() for n in changes.split(b'\0') if n}-EDITABLE-{META}
+        require(not unexpected,'unapproved committed paths: '+str(sorted(unexpected)))
     current=inventory(root);require(m.get('files')==current,'manifest does not match current bytes/modes/paths')
     if not local_candidate:
         entries={}
