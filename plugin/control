@@ -1,0 +1,9 @@
+Package: com.local.systemkeyboardunifier
+Name: 统一键盘增强
+Version: 0.1.1
+Architecture: iphoneos-arm64e
+Description: 独立重实现候选；副字符实验模块（非正式成品）
+Maintainer: Local
+Author: Local
+Section: Tweaks
+Depends: mobilesubstrate, preferenceloader
