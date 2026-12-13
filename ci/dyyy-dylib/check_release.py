@@ -2,7 +2,7 @@
 """Bind the simplified delivery name to source/runtime version; no signing or execution."""
 from pathlib import Path
 import argparse,json,re,struct
-VERSION='41.1.24'
+VERSION='41.1.25'
 IMAGE='DYYY-'+VERSION+'.dylib'
 def check_image(data,version=VERSION):
  if data[:4]!=bytes.fromhex('cffaedfe'):raise ValueError('release version needs thin Mach-O')
