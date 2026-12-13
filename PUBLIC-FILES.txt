@@ -2,6 +2,7 @@
 CANDIDATE-INPUTS.json
 PUBLIC-FILES.txt
 SOURCE-INPUTS.sha256
+ci/appearance_foundation.m
 ci/bindings_foundation.m
 ci/check_next.py
 ci/cloud_foundation.m
@@ -30,6 +31,11 @@ plugin/Sources/LocalSystemKeyboardUnifierABI.m
 plugin/Sources/LocalSystemKeyboardUnifierActions.m
 plugin/Sources/LocalSystemKeyboardUnifierAppearance.h
 plugin/Sources/LocalSystemKeyboardUnifierAppearance.m
+plugin/Sources/LocalSystemKeyboardUnifierAppearanceCore.c
+plugin/Sources/LocalSystemKeyboardUnifierAppearanceCore.h
+plugin/Sources/LocalSystemKeyboardUnifierAppearancePreferences.h
+plugin/Sources/LocalSystemKeyboardUnifierAppearanceTraits.m
+plugin/Sources/LocalSystemKeyboardUnifierAppearanceViews.m
 plugin/Sources/LocalSystemKeyboardUnifierBindings.h
 plugin/Sources/LocalSystemKeyboardUnifierCloudCodec.h
 plugin/Sources/LocalSystemKeyboardUnifierCloudCodec.m
@@ -57,6 +63,7 @@ plugin/control
 plugin/layout/Library/PreferenceLoader/Preferences/LocalSystemKeyboardUnifierPrefs.plist
 plugin/scripts/doctor.py
 plugin/scripts/icon_art.py
+plugin/tests/appearance_native.c
 plugin/tests/cloud_lifecycle.c
 plugin/tests/cloud_native.c
 plugin/tests/cloud_run_lifecycle.py
@@ -68,6 +75,7 @@ plugin/tests/rime_archive.py
 plugin/tests/rime_limits.c
 plugin/tests/rime_native.c
 plugin/tests/rime_pins.json
+plugin/tests/run_appearance.py
 plugin/tests/run_cloud.py
 plugin/tests/run_gesture.py
 plugin/tests/run_next.py

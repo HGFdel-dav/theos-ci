@@ -33,7 +33,7 @@ check('panel_numeric_normalization','local_systemkeyboardunifier_panelValue(key,
 check('panel_pslist_cache','if (!_specifiers)' in prefs and '_specifiers=items' in prefs and 'PSListController' in (r/'plugin'/(name+'Prefs')/(name+'RootListController.h')).read_text())
 for p in (r/'plugin').rglob('*.plist'):plistlib.loads(p.read_bytes())
 info=plistlib.loads((r/'plugin'/(name+'Prefs')/'Resources/Info.plist').read_bytes());panel=plistlib.loads((r/'plugin'/(name+'Prefs')/('Resources/'+name+'Root.plist')).read_bytes())
-check('version_unified',info['CFBundleVersion']==info['CFBundleShortVersionString']=='0.1.2' and 'Version: 0.1.2\n' in (r/'plugin/control').read_text())
+check('version_unified',info['CFBundleVersion']==info['CFBundleShortVersionString']=='0.1.3' and 'Version: 0.1.3\n' in (r/'plugin/control').read_text())
 sliders={x.get('key') for x in panel['items'] if x['cell']=='PSSliderCell'}
 check('four_numeric_controls',sliders=={'swipeThreshold','holdDelayMS','symbolFontSize','symbolOpacity'})
 check('unimplemented_features_stay_disabled',all(not x.get('enabled',True)for x in panel['items'] if '待接入' in x.get('label','')))
@@ -43,6 +43,17 @@ units=[str(p.relative_to(r/'plugin'))for directory in ['Sources','Hooks']for p i
 check('all_product_units_listed',all(p in make for p in units))
 sh=(r/'ci/native.sh').read_text()
 check('old_tests_and_new_in_ci',all(x in sh for x in ['run_cloud run_gesture cloud_run_lifecycle run_next','ci/schema_foundation.m','ci/cloud_foundation.m','ci/bindings_foundation.m','plugin/tests/rime_limits.c']))
+v=(source/(name+'AppearanceViews.m')).read_text();tr=(source/(name+'AppearanceTraits.m')).read_text();core=(source/(name+'AppearanceCore.c')).read_text()
+buttons=[x for x in panel['items'] if x.get('colorKey')]
+colors={x['colorKey']:x['colorDefault']for x in buttons}
+check('all_four_color_editors',len(buttons)==4 and colors=={'darkBackgroundColor':'#1C1C1E','lightBackgroundColor':'#F2F2F7','nativeCandidateGradientStartHex':'#0A84FF','nativeCandidateGradientEndHex':'#BF5AF2'} and all(x['action']=='local_systemkeyboardunifier_editColor:' for x in buttons))
+check('defaults_wired',all(k in v and val in (core if 'Background' in k else v) for k,val in colors.items()) and 'styleColor(p[key] ?: fallback)' in v)
+check('appearance_opt_in',all(sum(x.get('key')==k and x.get('default') is False and x.get('enabled',True) for x in panel['items'])==1 and k in v+tr for k in ('customBackgroundEnabled','nativeCandidateGradientEnabled','hideNativeTapShadowEnabled')))
+check('editor_cancel_save_remove',all(x in prefs.split('editColor:')[1] for x in ['UIAlertActionStyleCancel handler:nil','validAppearanceColor(key,text)','save:nil key:key','save:text key:key']))
+check('view_readbacks',v.count('local_systemkeyboardunifier_styleConfirm(')==3 and 'colorWithPatternImage:image' in v and 'backgroundDefault(target)' in v)
+check('view_cleanup',all(x in v for x in ['didMoveToWindow','UIKeyboardWillHideNotification','LocalSystemKeyboardUnifierPreferencesChanged','styleResizeBudget','weakObjectsHashTable','styleTarget(master','isSecureTextEntry','UIInputSetHostView']))
+check('shared_traits', 'if(!local_systemkeyboardunifier_hasSharedTraits()&&' in tr and 'shadowTraits(self,cmd,key,plane,(IMP)local_systemkeyboardunifier_traitsIMP)' in s and 'styleLeaveKey(' in tr)
+check('appearance_regression_in_ci','run_next run_appearance; do' in sh and 'ci/appearance_foundation.m' in sh and '"$out/appearance-$opt"' in sh)
 # Return NOT_RUN explicitly, never make the strict Apple gate green locally.
 record={'scope':'local AST/plist/structure and textual adapter wiring; not Objective-C compilation or UI execution','checks':checks,'native_apple':'NOT_RUN','ios_compile':'NOT_RUN','units':units,'inputs':{str(p.relative_to(r)):hashlib.sha256(p.read_bytes()).hexdigest()for p in [source/(name+'Runtime.m'),source/(name+'Bindings.h'),source/(name+'Gesture.c'),r/'ci/native.sh']}}
 (out/'RESULT.json').write_text(json.dumps(record,ensure_ascii=False,indent=2)+'\n');print('PASS',len(checks),'local source checks; Apple UIKit/Foundation NOT_RUN')

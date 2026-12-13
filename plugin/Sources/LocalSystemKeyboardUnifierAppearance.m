@@ -44,6 +44,8 @@ static void local_systemkeyboardunifier_hook(Class c,const char *name,const char
 }
 void local_systemkeyboardunifier_installAppearance(void) {
  if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_VALIDATED)return;
+ local_systemkeyboardunifier_installViewAppearance();
+ local_systemkeyboardunifier_installTraitAppearance();
  local_systemkeyboardunifier_hook(objc_getClass("UIKeyboardCandidateViewStyle"),"highlightedBackgroundColor","@",@[],(IMP)local_systemkeyboardunifier_highlight,(IMP *)&local_systemkeyboardunifier_oldHighlight);
  local_systemkeyboardunifier_hook(objc_getClass("UIKeyboardCandidateViewStyle"),"lineColor","@",@[],(IMP)local_systemkeyboardunifier_line,(IMP *)&local_systemkeyboardunifier_oldLine);
  local_systemkeyboardunifier_hook(objc_getClass("UIKeyboardImpl"),"shouldShowDictationKey","B",@[],(IMP)local_systemkeyboardunifier_dictation,(IMP *)&local_systemkeyboardunifier_oldDictation);

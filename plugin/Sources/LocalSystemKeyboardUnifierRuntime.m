@@ -380,9 +380,10 @@ static void local_systemkeyboardunifier_hold(id self,SEL cmd) {
 }
 static id local_systemkeyboardunifier_oldTraits(id,SEL,id,id);
 static id (*local_systemkeyboardunifier_traitsIMP)(id,SEL,id,id);
+BOOL local_systemkeyboardunifier_hasSharedTraits(void){return local_systemkeyboardunifier_traitsIMP!=NULL;}
 static char local_systemkeyboardunifier_traitKey;
 static id local_systemkeyboardunifier_oldTraits(id self,SEL cmd,id key,id plane) {
- id traits=local_systemkeyboardunifier_traitsIMP(self,cmd,key,plane);
+ id traits=local_systemkeyboardunifier_shadowTraits(self,cmd,key,plane,(IMP)local_systemkeyboardunifier_traitsIMP);
  if(traits&&NSThread.isMainThread){
   objc_setAssociatedObject(traits,&local_systemkeyboardunifier_traitKey,key,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   objc_setAssociatedObject(traits,&local_systemkeyboardunifier_traitPlaneKey,plane,OBJC_ASSOCIATION_RETAIN_NONATOMIC);

@@ -1,6 +1,7 @@
 #import "LocalSystemKeyboardUnifierRootListController.h"
 #import "LocalSystemKeyboardUnifierPreferences.h"
 #import "LocalSystemKeyboardUnifierBindings.h"
+#import "LocalSystemKeyboardUnifierAppearancePreferences.h"
 #import <Preferences/PSSpecifier.h>
 #import <UIKit/UIKit.h>
 
@@ -71,6 +72,31 @@
             }];
         }];
     }]];[self presentViewController:input animated:YES completion:nil];
+}
+- (void)local_systemkeyboardunifier_editColor:(PSSpecifier *)specifier {
+    NSString *key=[specifier propertyForKey:@"colorKey"];
+    if(!local_systemkeyboardunifier_appearanceColorKey(key))return;
+    NSDictionary *values=local_systemkeyboardunifier_readPreferences();
+    NSString *value=values[key] ?: [specifier propertyForKey:@"colorDefault"];
+    UIAlertController *input=[UIAlertController alertControllerWithTitle:[specifier propertyForKey:@"label"]
+        message:@"输入 #RRGGBB 或 #RRGGBBAA；末两位为不透明度。确认后才保存，恢复默认只移除此颜色。" preferredStyle:UIAlertControllerStyleAlert];
+    [input addTextFieldWithConfigurationHandler:^(UITextField *field){
+        field.text=value;field.placeholder=@"#0A84FFFF";
+        field.autocorrectionType=UITextAutocorrectionTypeNo;field.spellCheckingType=UITextSpellCheckingTypeNo;
+        field.autocapitalizationType=UITextAutocapitalizationTypeAllCharacters;
+    }];
+    [input addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [input addAction:[UIAlertAction actionWithTitle:@"恢复默认" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){
+        [self local_systemkeyboardunifier_save:nil key:key];
+    }]];
+    [input addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        NSString *text=[input.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if(!local_systemkeyboardunifier_validAppearanceColor(key,text)){
+            [self local_systemkeyboardunifier_alert:@"颜色格式不合法，未保存"];return;
+        }
+        [self local_systemkeyboardunifier_save:text key:key];
+    }]];
+    [self presentViewController:input animated:YES completion:nil];
 }
 - (NSMutableArray *)specifiers {
     if (!_specifiers) {

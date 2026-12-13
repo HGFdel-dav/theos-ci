@@ -5,7 +5,7 @@ export CC="$(xcrun --sdk macosx --find clang)"
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export PATH="$(dirname "$CC"):$PATH"
 status=0
-for name in run_cloud run_gesture cloud_run_lifecycle run_next; do
+for name in run_cloud run_gesture cloud_run_lifecycle run_next run_appearance; do
   python3 "plugin/tests/$name.py" "$GITHUB_WORKSPACE/ci-out/$name" || status=1
 done
 for opt in O0 O2; do
@@ -29,6 +29,9 @@ for opt in O0 O2; do
   "$CC" -"$opt" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra -Werror -Iplugin/Sources \
     ci/bindings_foundation.m -framework Foundation -framework CoreFoundation -o "$out/bindings-$opt"
   "$out/bindings-$opt"
+  "$CC" -"$opt" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra -Werror -Iplugin/Sources \
+    ci/appearance_foundation.m -framework Foundation -framework CoreFoundation -o "$out/appearance-$opt"
+  "$out/appearance-$opt"
 done
 test "$status" = 0
 printf '%s\n' 'PASS native macOS Foundation and host C only; no UIKit or iOS runtime claim'

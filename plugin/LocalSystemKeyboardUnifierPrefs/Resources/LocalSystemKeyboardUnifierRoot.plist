@@ -10,7 +10,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>本地重写候选 0.1.2</string>
+			<string>本地重写候选 0.1.3</string>
 			<key>footerText</key>
 			<string>当前仅供源码和云编验证，不是已完成整合包。未完成的功能不假装可用；没有读取或迁移旧插件设置。</string>
 		</dict>
@@ -244,9 +244,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>待完成的原有功能</string>
+			<string>KeyboardX · 外观续作与待完成项</string>
 			<key>footerText</key>
-			<string>以下需求仍保留，未接通时禁止操作，避免设置了却不生效。</string>
+			<string>渐变为高亮候选文字，不是背景渐变。背景/阴影仅新增候选代码，尚未真机验证；其他禁用项仍保留目标。所有改动默认关闭。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -266,7 +266,7 @@
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>label</key>
-			<string>隐藏按键阴影 · 待接入</string>
+			<string>隐藏敲击阴影 · 未真机验证</string>
 			<key>key</key>
 			<string>hideNativeTapShadowEnabled</string>
 			<key>defaults</key>
@@ -274,13 +274,13 @@
 			<key>default</key>
 			<false/>
 			<key>enabled</key>
-			<false/>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>label</key>
-			<string>候选渐变 · 待接入</string>
+			<string>候选词文字渐变 · 未真机验证</string>
 			<key>key</key>
 			<string>nativeCandidateGradientEnabled</string>
 			<key>defaults</key>
@@ -288,7 +288,31 @@
 			<key>default</key>
 			<false/>
 			<key>enabled</key>
-			<false/>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>渐变起始颜色</string>
+			<key>action</key>
+			<string>local_systemkeyboardunifier_editColor:</string>
+			<key>colorKey</key>
+			<string>nativeCandidateGradientStartHex</string>
+			<key>colorDefault</key>
+			<string>#0A84FF</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>渐变末尾颜色</string>
+			<key>action</key>
+			<string>local_systemkeyboardunifier_editColor:</string>
+			<key>colorKey</key>
+			<string>nativeCandidateGradientEndHex</string>
+			<key>colorDefault</key>
+			<string>#BF5AF2</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -308,7 +332,7 @@
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>label</key>
-			<string>键盘背景色 · 待接入</string>
+			<string>系统键盘背景色 · 未真机验证</string>
 			<key>key</key>
 			<string>customBackgroundEnabled</string>
 			<key>defaults</key>
@@ -316,7 +340,31 @@
 			<key>default</key>
 			<false/>
 			<key>enabled</key>
-			<false/>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>浅色模式背景颜色</string>
+			<key>action</key>
+			<string>local_systemkeyboardunifier_editColor:</string>
+			<key>colorKey</key>
+			<string>lightBackgroundColor</string>
+			<key>colorDefault</key>
+			<string>#F2F2F7</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>深色模式背景颜色</string>
+			<key>action</key>
+			<string>local_systemkeyboardunifier_editColor:</string>
+			<key>colorKey</key>
+			<string>darkBackgroundColor</string>
+			<key>colorDefault</key>
+			<string>#1C1C1E</string>
 		</dict>
 		<dict>
 			<key>cell</key>
