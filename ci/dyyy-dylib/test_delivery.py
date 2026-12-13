@@ -7,10 +7,10 @@ class SealTests(unittest.TestCase):
  def setUp(self):self.t=tempfile.TemporaryDirectory(prefix='dyyy-dylib-seal-');self.r=Path(self.t.name)
  def tearDown(self):self.t.cleanup()
  def base(self):
-  (self.r/'DYYY-41.1.21.dylib').write_bytes(b'FAKE DUMMY')
+  (self.r/'DYYY-41.1.22.dylib').write_bytes(b'FAKE DUMMY')
   (self.r/'DYYY.plist').write_text('filter fixture')
   (self.r/'BUILD-INFO.txt').write_text('provenance')
-  (self.r/'SOURCE.json').write_text('{"version":"41.1.21","exact_inputs":{"version":"41.1.21"}}')
+  (self.r/'SOURCE.json').write_text('{"version":"41.1.22","exact_inputs":{"version":"41.1.22"}}')
   (self.r/'verification').mkdir();(self.r/'verification/RESULT.json').write_text('{}')
  def test_01_positive_and_readback(self):
   self.base();x=seal_delivery.build(self.r);self.assertEqual(x['status'],'THIN_DYLIB_DELIVERY_SEALED');self.assertTrue((self.r/'SHA256SUMS').is_file())
@@ -27,7 +27,7 @@ class SealTests(unittest.TestCase):
   self.base();(self.r/'evil').symlink_to(self.r/'DYYY.plist')
   with self.assertRaisesRegex(ValueError,'symlink'):seal_delivery.build(self.r)
  def test_06_labelled_name_refused(self):
-  self.base();(self.r/'DYYY-41.1.21.dylib').rename(self.r/'DYYY-41.1.21-live-cap-arm64e.dylib')
+  self.base();(self.r/'DYYY-41.1.22.dylib').rename(self.r/'DYYY-41.1.22-live-cap-arm64e.dylib')
   with self.assertRaisesRegex(ValueError,'filename must'):seal_delivery.build(self.r)
  def test_07_old_source_version_refused(self):
   self.base();(self.r/'SOURCE.json').write_text('{"version":"41.1.14","exact_inputs":{"version":"41.1.14"}}')
