@@ -234,12 +234,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Theos needs ldid (signing) and xz (payload). dpkg-deb is optional:
-          # Homebrew's dpkg fails to link on this runner image, and Theos ships
-          # dm.pl for packaging, so a dpkg failure must not block the build.
-          brew install ldid xz
-          ldid -h > /dev/null 2>&1 || { echo "ldid missing" >&2; exit 1; }
-          command -v xz > /dev/null || { echo "xz missing" >&2; exit 1; }
+          # Homebrew dropped Intel macOS bottles (Tier 3): `brew install` now
+          # builds every formula from source and `brew link` fails. Use the
+          # pinned upstream ldid binary instead of any package manager.
+          LDID_URL=https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64
+          LDID_SHA=d15baf446b7908b202210f3d852e8ba794c6fba4d7f83fe55f9db89b2a2ff9f6
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 0 --connect-timeout 20 --max-time 180 "$LDID_URL" -o "$RUNNER_TEMP/bin/ldid"
+          printf '%s  %s\n' "$LDID_SHA" "$RUNNER_TEMP/bin/ldid" | shasum -a 256 -c -
+          chmod +x "$RUNNER_TEMP/bin/ldid"
+          printf '%s\n' "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          ldid -h > /dev/null 2>&1 || { echo "ldid does not run" >&2; exit 1; }
+          printf 'ldid_sha256=%s\n' "$LDID_SHA" > "$OUT_DIR/ldid.txt"
           git clone --recursive --depth 1 https://github.com/roothide/theos.git "$HOME/theos"
           mkdir -p "$HOME/theos/sdks"
           rm -rf "$HOME/theos/sdks/iPhoneOS15.5.sdk"
@@ -254,7 +261,11 @@ jobs:
         run: |
           set -euo pipefail
           make clean > /dev/null 2>&1 || true
+          # dm.pl defaults to lzma, which needs the xz tools that Homebrew can no
+          # longer install on Intel macOS. gzip is always present and is a valid
+          # Debian payload compressor, so pin it explicitly.
           make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide \
+            THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip \
             NV_TRANSPORT_LIB="$PWD/Transport/prebuilt/arm64e/libnv_transport.a" \
             2>&1 | tee "$OUT_DIR/theos-build.txt"
           ls -l packages/
