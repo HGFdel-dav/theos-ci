@@ -103,10 +103,10 @@
       "sha256": "0b6b8f583aa0afba42158ced4207c2bdb6d7af27d1980f2ed725f5fa36cba0b3"
     },
     "ci/dyyy-four-work/check_inputs.py": {
-      "bytes": 5630,
-      "git_blob": "f4e2aa39e439bc60c37b9530934ca6d8208a74a1",
+      "bytes": 423,
+      "git_blob": "572d87cba17eaeace5bbb792508f32599c63596d",
       "mode": 420,
-      "sha256": "39441f25df3cbb918bafe77b262c51b20dc6a7e2f18d2c33a3e1fd838b5056c2"
+      "sha256": "93e4992a612eafaa2a540d5c7102038b5c8681c322d89d572de1e71113d9881e"
     },
     "ci/dyyy-four-work/hardening-baseline.json": {
       "bytes": 20057,
@@ -122,9 +122,9 @@
     },
     "ci/dyyy-four-work/run_ci.py": {
       "bytes": 509,
-      "git_blob": "533c32fca33d63a1e09473cc3e2918fa870c1c8f",
+      "git_blob": "ca004b33602880e895192954cadeed1c70c7c59a",
       "mode": 420,
-      "sha256": "bd4b3c32b12c693a1bd9da5d4670983dc7f739336d5490ec8c2257f062b47d95"
+      "sha256": "96a1ba5bde762c80bfafa93186b081cf2006a77bb2039e130bb347f5d4b777d9"
     },
     "ci/dyyy-four-work/run_hotpath_mutations.py": {
       "bytes": 2952,
@@ -528,6 +528,60 @@
       "mode": 420,
       "sha256": "298464ebb0de34a205fd68020866600896ee9bf5fb6d29671dc8141157c40bf2"
     },
+    "ci/dyyy-rotation-fix/diagnostic/run.py": {
+      "bytes": 14162,
+      "git_blob": "986ae4ab66614c2b02cabf4cc6cfeb2c68f55068",
+      "mode": 493,
+      "sha256": "1bfb1e35ebdfcd0c3a624d4529a4afa89b1ae5971709bec21e200b3e0007dd65"
+    },
+    "ci/dyyy-rotation-fix/inputs.py": {
+      "bytes": 5148,
+      "git_blob": "dd941e4752ef50abcdff70cc2e3c2d9de26bf967",
+      "mode": 420,
+      "sha256": "5cd8fd2bb7c55b9541fa4a6ac140fcbd2ad7a82f0f88263984a59086174e8ac6"
+    },
+    "ci/dyyy-rotation-fix/run_ci.py": {
+      "bytes": 8243,
+      "git_blob": "3fbffdb9aaa11277f849fe0edc8733d46ce70001",
+      "mode": 420,
+      "sha256": "c73396fc6a3d181166ae38085e2892b81a63f0af62c1a811af0e1c683ae06fbe"
+    },
+    "ci/dyyy-rotation-fix/store/run.py": {
+      "bytes": 4845,
+      "git_blob": "ee8946782a4243734a03f7a1cf2dcbd8cec271e3",
+      "mode": 420,
+      "sha256": "dc417706d4cda18c3014356594bdb1e2ea3d793813db97cfb2e659876ff47cba"
+    },
+    "ci/dyyy-rotation-fix/store/test_home.c": {
+      "bytes": 7232,
+      "git_blob": "f1465da8fe353b7fc4d0b5706f00d02eac2142f5",
+      "mode": 420,
+      "sha256": "f194e29ad4e6b0c15ded7f169acbc0efa1345e459389103b7a4dd83d4f64416f"
+    },
+    "ci/dyyy-rotation-fix/ui/cases.m": {
+      "bytes": 25291,
+      "git_blob": "f9239f48339b1e96be8da052ce177f66b733dce6",
+      "mode": 420,
+      "sha256": "3dfdf4a9c55ee2a18d260269097900fcf4e486e00b861ea5564861ec5996fb8b"
+    },
+    "ci/dyyy-rotation-fix/ui/paging.inc": {
+      "bytes": 2463,
+      "git_blob": "7ac6c2b18ad335027117282ba665a18892f7f66b",
+      "mode": 420,
+      "sha256": "998d707327ca9ed337f1f491f58724887784c077489e022e41d60ee0a1875406"
+    },
+    "ci/dyyy-rotation-fix/ui/run.py": {
+      "bytes": 11143,
+      "git_blob": "a6c047ebc001e357cbc845fe5b7ab0fdc1d897e8",
+      "mode": 420,
+      "sha256": "1e482a9af556edb4204930c227e72b96ea23c7dec56df548568099d41e66d637"
+    },
+    "ci/dyyy-rotation-fix/ui/support.inc": {
+      "bytes": 2915,
+      "git_blob": "7b32ee547d70ce04ccd032a59ec2c3123ab24091",
+      "mode": 420,
+      "sha256": "8cc707d3c57801eb3efb6ebce89b46339f827715df3280567894c1818b0746df"
+    },
     "ci/dyyy-speed-label-sync/BASELINE.json": {
       "bytes": 8315,
       "git_blob": "11b2730a4c15249cba235b6feeab3e79c43e9353",
@@ -601,10 +655,10 @@
       "sha256": "87307ef833b4039be90b49f9198e8d2e93b417f6a5f315a8ac8d4689cc26c2b6"
     },
     "debs/DYYY/DYYY.xm": {
-      "bytes": 423254,
-      "git_blob": "3ae518b3e68853f4d657acbc30c996de34022a75",
+      "bytes": 424273,
+      "git_blob": "13e23f5c7aff5f007b1b714d4a46a4331fa106ea",
       "mode": 420,
-      "sha256": "35ff9d926543055e656d8232e541404131d046b4b14118572a794a8269bb1092"
+      "sha256": "50513970d7e55b22240fbc70b80bfae2f30b7c87f4990698f4c686d2c4be9d0e"
     },
     "debs/DYYY/DYYYABTestHook.h": {
       "bytes": 1036,
@@ -698,9 +752,9 @@
     },
     "debs/DYYY/DYYYConstants.h": {
       "bytes": 1292,
-      "git_blob": "afc4de7868c30c660dde804b89e716403f75348c",
+      "git_blob": "0adedad6790c3ec2c344c83b87b8289395b7255f",
       "mode": 420,
-      "sha256": "50ee11c2d3e9a20bf1c38a4d19cc4ce500116c0674f991eaf6a0cbd8453ed772"
+      "sha256": "253353c901b16ab5a92d662c8b34275110aee3259b826c8b327586da6adef1ab"
     },
     "debs/DYYY/DYYYCustomInputView.h": {
       "bytes": 1026,
@@ -805,16 +859,16 @@
       "sha256": "3375d7bd7f354e3e6c940fe2da1f249d058bf064b049a588ba88400bdee4cfa1"
     },
     "debs/DYYY/DYYYFullscreenCoordinator.h": {
-      "bytes": 3151,
-      "git_blob": "b8c236169d87144f5495f8842676c907bcc927bf",
+      "bytes": 3627,
+      "git_blob": "e3eab8fff427aced4b3fb5b8793cbd42cbd06f0e",
       "mode": 420,
-      "sha256": "e4554be849a27ad64045c2cfa62bbba22790e603a26501b4a43264acb30b0726"
+      "sha256": "51977e49b48d55f6d054e2a4ee5ecd8f29432bedc31283f606cfd689eb8cd1fb"
     },
     "debs/DYYY/DYYYFullscreenCoordinator.m": {
-      "bytes": 81111,
-      "git_blob": "111fedf345522a8323d4cc2559b1c3ca2d279882",
+      "bytes": 104560,
+      "git_blob": "92ac3050acb6e56850eeb665a77b2c36dd13a3c0",
       "mode": 420,
-      "sha256": "022b51d832d074fac9337ba2910325cef20306eb0c29cbdaa743b8829880cb9c"
+      "sha256": "cc85a0829da2e7543a6617422a7bf4b799d1c8a621194d225f6177858f50e322"
     },
     "debs/DYYY/DYYYFullscreenGeometry.h": {
       "bytes": 728,
@@ -961,10 +1015,10 @@
       "sha256": "b62f3f3322b0b4ecc7bf7c10ebddf80a46f5e447cfc2a6d664893426416c467c"
     },
     "debs/DYYY/DYYYRotationTrace.m": {
-      "bytes": 17810,
-      "git_blob": "55582c19b08de52295864728a912cbe2678444a0",
+      "bytes": 18315,
+      "git_blob": "9b75f8f7e9ecc6e30d13916681b910b762b778f9",
       "mode": 420,
-      "sha256": "4fdcb3065938419f64c06f712553a243d84b17ba39576ac5990815e9f2703c5c"
+      "sha256": "32e0f9940ec13c0b6a4049124e92aebaf930925f7d0e03f0e6ffc3253a106b86"
     },
     "debs/DYYY/DYYYRotationTracePolicy.h": {
       "bytes": 1593,
@@ -973,16 +1027,16 @@
       "sha256": "9807d7d886ab95d7a5db039da06afceaec0e78c6d195a4d2a4e98694891bf952"
     },
     "debs/DYYY/DYYYRotationTraceStore.c": {
-      "bytes": 16537,
-      "git_blob": "19bc5b7475498f297eee7a3b13e6bff99c0904a9",
+      "bytes": 17880,
+      "git_blob": "44667b2c06e97f26608c9de7a45b7f1405219182",
       "mode": 420,
-      "sha256": "0897d934fa3e884a194c2194e8a6cf16d80165d489682d0d64db91ed6af58636"
+      "sha256": "5903249dfabadca77ea5946a4fa03f37dfeff4c7c425ef161bb8dfa0085ce445"
     },
     "debs/DYYY/DYYYRotationTraceStore.h": {
-      "bytes": 3110,
-      "git_blob": "a7c5282a7a37958a7eabec071f54155e8217f636",
+      "bytes": 3766,
+      "git_blob": "96e12bc74097515cd67b01255f681ffd69bffae3",
       "mode": 420,
-      "sha256": "c4c2d41eeb4a9551ff16e54eb3e22d9deaedfff7efcda6ee956d2eef8ea497e9"
+      "sha256": "4bb7181e82c9b70198e7d76721816155dda1dd35c5fbebaa8ebf8961bc87e3d3"
     },
     "debs/DYYY/DYYYRuntimeHookInstaller.h": {
       "bytes": 1300,
@@ -1070,11 +1124,11 @@
     },
     "debs/DYYY/control": {
       "bytes": 355,
-      "git_blob": "03986675824ed834807507f3e8cd067fbc7ef646",
+      "git_blob": "c122457043392a00c6ca8138a310d1c0733b39ba",
       "mode": 420,
-      "sha256": "cdc572880481a1a7902d1b443dbfbdee9ecf9ff9c7697689ee7e69d2c9ef1201"
+      "sha256": "3b6f6775678327058bb827a1e09c79438b2b3f2fa41214ca191bd5e34a0e4f85"
     }
   },
-  "parent": "db92c41a123921bbd6ec9dbcf7462fa66e98dfa4",
-  "version": "41.1.21"
+  "parent": "cdd945c63155579b61a3db440713748c44b1c4ec",
+  "version": "41.1.22"
 }
