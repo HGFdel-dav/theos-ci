@@ -45,6 +45,8 @@ static struct {
     size_t head, count;
     DYYYRecord queue[DYYY_TRACE_QUEUE_CAPACITY];
     char directory[DYYYPathMax], name[DYYYNameMax];
+    bool in_home;
+    DYYYTraceStoreReport report;
 #ifdef DYYY_TRACE_TESTING
     atomic_bool paused;
     size_t chunk;
@@ -97,51 +99,69 @@ static void DYYYRememberError(int number) {
     atomic_compare_exchange_strong(&store.error, &empty, number);
 }
 
-/* 从根逐分量 openat；不依赖先检查、再跟随路径的易竞态流程。 */
-static int DYYYOpenDirectory(void) {
+/* 只在已打开的父目录下创建末级。两种入口共用权限和链接检查。 */
+static const int DYYYDirectoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+
+static int DYYYOpenLeaf(int parent, const char *name) {
+    bool created = mkdirat(parent, name, 0700) == 0;
+    if (!created && errno != EEXIST) return -1;
+    int leaf = openat(parent, name, DYYYDirectoryFlags);
+    if (leaf < 0) return -1;
+    struct stat info;
+    if (fstat(leaf, &info) != 0) goto fail;
+    if (info.st_uid != geteuid() || (info.st_mode & 0077) != 0) {
+        errno = EPERM; goto fail;
+    }
+    if (created && fchmod(leaf, 0700) != 0) goto fail;
+    return leaf;
+fail: {
+        int saved = errno; close(leaf); errno = saved; return -1;
+    }
+}
+
+/* 消耗 parent；保留打开失败的错误码。 */
+static int DYYYDescend(int parent, const char *part, bool leaf) {
+    int next = leaf ? DYYYOpenLeaf(parent, part) : openat(parent, part, DYYYDirectoryFlags);
+    int saved = errno;
+    close(parent);
+    errno = saved;
+    return next;
+}
+
+static int DYYYOpenDirectory(const char **stage) {
+    if (store.in_home) {
+        /* 仅上游交给系统解析。已拒绝尾斜杠和点分量，O_NOFOLLOW 保护 home 本身。
+         * 不打开沙盒外的祖先目录；从拿到 home fd 起仅按固定单分量访问。 */
+        *stage = "home";
+        int home = open(store.directory, DYYYDirectoryFlags);
+        if (home < 0) return -1;
+        *stage = "library";
+        int library = DYYYDescend(home, "Library", false);
+        if (library < 0) return -1;
+        *stage = "leaf";
+        return DYYYDescend(library, "DYYYRotationDiagnostics", true);
+    }
+
+    /* 仅旧通用入口沿用 Apple 的固定 /var/ 别名；仍从根逐级拒绝链接。
+     * DYYYPathValid 已将输入（含结尾零）限制在 DYYYPathMax 字节内。 */
     char path[DYYYPathMax + 8];
 #if defined(__APPLE__)
-    /* 仅识别系统 /var -> /private/var；不 realpath 用户目录或跟随其他软链。 */
     if (strncmp(store.directory, "/var/", 5) == 0) {
         memcpy(path, "/private", 8);
         memcpy(path + 8, store.directory, strlen(store.directory) + 1);
     } else
 #endif
     memcpy(path, store.directory, strlen(store.directory) + 1);
-    int parent = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (parent < 0) return -1;
+    int parent = open("/", DYYYDirectoryFlags);
     char *part = path + 1;
-    for (;;) {
+    while (parent >= 0) {
         char *slash = strchr(part, '/');
-        if (slash) *slash = '\0';
-        bool last = slash == NULL, created = false;
-        if (last) {
-            if (mkdirat(parent, part, 0700) == 0) created = true;
-            else if (errno != EEXIST) goto fail;
-        }
-        int next = openat(parent, part,
-                          O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-        if (next < 0) goto fail;
-        if (last) {
-            struct stat info;
-            if (fstat(next, &info) != 0) {
-                int saved = errno; close(next); errno = saved; goto fail;
-            }
-            if (info.st_uid != geteuid() || (info.st_mode & 0077) != 0) {
-                close(next); errno = EPERM; goto fail;
-            }
-            if (created && fchmod(next, 0700) != 0) {
-                int saved = errno; close(next); errno = saved; goto fail;
-            }
-        }
-        close(parent);
-        if (last) return next;
-        parent = next;
+        if (!slash) return DYYYDescend(parent, part, true);
+        *slash = '\0';
+        parent = DYYYDescend(parent, part, false);
         part = slash + 1;
     }
-fail: {
-        int saved = errno; close(parent); errno = saved; return -1;
-    }
+    return -1;
 }
 
 static int DYYYNewestFirst(const void *left, const void *right) {
@@ -286,14 +306,18 @@ static bool DYYYWriteRecord(int file, const DYYYRecord *record, size_t offset) {
 static void *DYYYWriter(void *unused) {
     (void)unused;
     int directory = -1, file = -1;
+    const char *stage = "directory";
     size_t file_bytes = 0, prior_count = 0;
     DYYYFile prior[DYYY_TRACE_DIRECTORY_ENTRY_MAX];
     DYYYRecord record;
 #ifdef DYYY_TRACE_TESTING
     DYYYWaitTestGate();
 #endif
-    directory = DYYYOpenDirectory();
-    if (directory < 0 || !DYYYPrepareFiles(directory, prior, &prior_count)) goto failure;
+    directory = DYYYOpenDirectory(&stage);
+    if (directory < 0) goto failure;
+    stage = "enumerate";
+    if (!DYYYPrepareFiles(directory, prior, &prior_count)) goto failure;
+    stage = "create";
     file = openat(directory, store.name,
                   O_WRONLY | O_NOFOLLOW | O_APPEND | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
     if (file < 0) goto failure;
@@ -309,6 +333,8 @@ static void *DYYYWriter(void *unused) {
         goto failure;
     }
     atomic_store(&store.ready, true);
+    if (store.report) store.report("ready", 0);
+    stage = "write";
     for (;;) {
         if (!DYYYTakeRecord(&record)) break;
         if (record.length > DYYY_TRACE_FILE_MAX - file_bytes) {
@@ -335,17 +361,23 @@ finished:
     atomic_store(&store.ready, false);
     DYYYDiscardQueue();
     /* close 的 EINTR 不重试：部分系统已经关闭，重试可能误关复用 fd。 */
+    if (!atomic_load(&store.error)) stage = "close";
     if (file >= 0 && close(file)) DYYYRememberError(errno);
     if (directory >= 0 && close(directory)) DYYYRememberError(errno);
+    int error = atomic_load(&store.error);
+    if (error && store.report) store.report(stage, error);
     atomic_store(&store.done, true);
     return NULL;
 }
 
-bool DYYYTraceStoreStart(const char *directory, const char *process_name) {
+static bool DYYYStart(const char *directory, const char *process_name,
+                      bool in_home, DYYYTraceStoreReport report) {
     if (!directory || !process_name || !DYYYPathValid(directory) ||
-        !DYYYNameValid(process_name)) return false;
+        !DYYYNameValid(process_name)) { errno = EINVAL; return false; }
     int initial = 0;
-    if (!atomic_compare_exchange_strong(&store.state, &initial, 1)) return false;
+    if (!atomic_compare_exchange_strong(&store.state, &initial, 1)) { errno = EALREADY; return false; }
+    store.in_home = in_home;
+    store.report = report;
     memcpy(store.directory, directory, strlen(directory) + 1);
     memcpy(store.name, process_name, strlen(process_name) + 1);
     atomic_store(&store.accepting, true);
@@ -355,10 +387,20 @@ bool DYYYTraceStoreStart(const char *directory, const char *process_name) {
         DYYYDiscardQueue();
         atomic_store(&store.done, true);
         atomic_store(&store.state, 3);
+        errno = result;
         return false;
     }
     atomic_store(&store.state, 2);
     return true;
+}
+
+bool DYYYTraceStoreStart(const char *directory, const char *process_name) {
+    return DYYYStart(directory, process_name, false, NULL);
+}
+
+bool DYYYTraceStoreStartInHome(const char *home, const char *process_name,
+                               DYYYTraceStoreReport report) {
+    return DYYYStart(home, process_name, true, report);
 }
 
 bool DYYYTraceStoreEnqueue(const char *line, size_t length) {

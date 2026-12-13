@@ -7185,20 +7185,29 @@ static void DYYYLiveDurationInstallFromInnerFeedCell(id cell) {
 %hook IESLiveAudienceViewController
 // DYYYRotationTrace-BEGIN: observe only this already-verified live controller.
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
-    uint64_t epoch=DYYYRotationTraceBegin(self,size,coordinator);
-    if (epoch) {
+    NSUInteger layoutEpoch=[DYYYFullscreenCoordinator beginLiveTransition:self coordinator:coordinator];
+    uint64_t traceEpoch=DYYYRotationTraceBegin(self,size,coordinator);
+    if (layoutEpoch || traceEpoch) {
         @try {
             __weak UIViewController *weakController=self;
             BOOL accepted=[coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
-                @try { DYYYRotationTraceEnd(weakController,epoch,context.isCancelled); } @catch (__unused NSException *e) {}
+                @try {
+                    if (layoutEpoch) [DYYYFullscreenCoordinator endLiveTransition:weakController epoch:layoutEpoch cancelled:context.isCancelled];
+                    if (traceEpoch) DYYYRotationTraceEnd(weakController,traceEpoch,context.isCancelled);
+                } @catch (__unused NSException *e) {}
             }];
-            DYYYRotationTraceBound(self,epoch,accepted);
-        } @catch (__unused NSException *e) { DYYYRotationTraceBound(self,epoch,NO); }
+            if (traceEpoch) DYYYRotationTraceBound(self,traceEpoch,accepted);
+            if (!accepted && layoutEpoch) [DYYYFullscreenCoordinator endLiveTransition:self epoch:layoutEpoch cancelled:NO];
+        } @catch (__unused NSException *e) {
+            if (traceEpoch) DYYYRotationTraceBound(self,traceEpoch,NO);
+            if (layoutEpoch) [DYYYFullscreenCoordinator endLiveTransition:self epoch:layoutEpoch cancelled:NO];
+        }
     }
     %orig(size,coordinator);
 }
 - (void)viewDidDisappear:(BOOL)animated {
     %orig(animated);
+    [DYYYFullscreenCoordinator leaveLiveTransition:self];
     DYYYRotationTraceLeave(self);
 }
 // DYYYRotationTrace-END
@@ -11434,16 +11443,19 @@ static Class tabBarButtonClass = nil;
 - (void)didMoveToSuperview {
     %orig;
     [DYYYFullscreenCoordinator captureLivePlayerGeometryEvent:@"tt2-move-super" view:(UIView *)self];
+    [DYYYFullscreenCoordinator observeLivePlayer:(UIView *)self];
 }
 
 - (void)didMoveToWindow {
     %orig;
     [DYYYFullscreenCoordinator captureLivePlayerGeometryEvent:@"tt2-move-window" view:(UIView *)self];
+    [DYYYFullscreenCoordinator observeLivePlayer:(UIView *)self];
 }
 
 - (void)layoutSubviews {
     %orig;
     [DYYYFullscreenCoordinator captureLivePlayerGeometryEvent:@"tt2-layout" view:(UIView *)self];
+    [DYYYFullscreenCoordinator observeLivePlayer:(UIView *)self];
 }
 %end
 
@@ -11453,6 +11465,7 @@ static Class tabBarButtonClass = nil;
     [DYYYFullscreenCoordinator captureLiveContainerGeometry:self media:self.mediaContainer phase:@"orient-before" orientation:orientation];
     %orig;
     [DYYYFullscreenCoordinator captureLiveContainerGeometry:self media:self.mediaContainer phase:@"orient-after" orientation:orientation];
+    [DYYYFullscreenCoordinator refreshLiveMedia:(UIView *)self];
     if (DYYYRotationTraceActive()) { @try { DYYYRotationTraceContainer((UIView *)self,self.mediaContainer,@"orient-after",orientation); } @catch (__unused NSException *e) {} }
 }
 
@@ -11461,6 +11474,7 @@ static Class tabBarButtonClass = nil;
     [DYYYFullscreenCoordinator captureLiveContainerGeometry:self media:self.mediaContainer phase:@"refresh-before" orientation:orientation];
     %orig;
     [DYYYFullscreenCoordinator captureLiveContainerGeometry:self media:self.mediaContainer phase:@"refresh-after" orientation:orientation];
+    [DYYYFullscreenCoordinator refreshLiveMedia:(UIView *)self];
     if (DYYYRotationTraceActive()) { @try { DYYYRotationTraceContainer((UIView *)self,self.mediaContainer,@"refresh-after",orientation); } @catch (__unused NSException *e) {} }
 }
 %end

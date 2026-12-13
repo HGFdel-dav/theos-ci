@@ -39,6 +39,16 @@ typedef struct {
  */
 bool DYYYTraceStoreStart(const char *directory, const char *process_name);
 
+/* 仅限应用传入系统 NSHomeDirectory()，不可用于外部提供的路径。
+ * 允许系统解析 home 上游别名；home 本身、Library、固定的
+ * DYYYRotationDiagnostics 和文件均不跟链接。只创建末级，复用同一写入器。
+ * report 可为 NULL；否则写入线程在锁外报告 ready(0) 和/或首次失败
+ * (固定阶段名、非零错误码)，不含路径。同步拒绝或线程创建失败不回调。
+ */
+typedef void (*DYYYTraceStoreReport)(const char *stage, int error);
+bool DYYYTraceStoreStartInHome(const char *home, const char *process_name,
+                               DYYYTraceStoreReport report);
+
 /* 无磁盘操作、无分配、无等待/自旋：锁忙或队列满直接返回 false。
  * line 必须可读 length 字节；长度 1..2048，不含 NUL/CR/LF。
  * 核心追加一个 LF；只校验记录边界，不解析 JSON 或校验 UTF-8。
