@@ -1,5 +1,6 @@
 #import "LocalSystemKeyboardUnifierRootListController.h"
 #import "LocalSystemKeyboardUnifierPreferences.h"
+#import "LocalSystemKeyboardUnifierBindings.h"
 #import <Preferences/PSSpecifier.h>
 #import <UIKit/UIKit.h>
 
@@ -20,12 +21,10 @@
 }
 - (BOOL)local_systemkeyboardunifier_storeBinding:(NSString *)binding action:(NSNumber *)action text:(NSString *)text {
     NSDictionary *current=local_systemkeyboardunifier_readPreferences();
-    id prior=current[@"gestureActions"], oldTexts=current[@"gestureText"];
-    NSMutableDictionary *actions=[prior isKindOfClass:NSDictionary.class]?[prior mutableCopy]:[NSMutableDictionary dictionary];
-    NSMutableDictionary *texts=[oldTexts isKindOfClass:NSDictionary.class]?[oldTexts mutableCopy]:[NSMutableDictionary dictionary];
-    actions[binding]=action;if(text)texts[binding]=text;else [texts removeObjectForKey:binding];
+    NSDictionary *changes=local_systemkeyboardunifier_bindingChanges(current,binding,action,text);
+    if(!changes){[self local_systemkeyboardunifier_alert:@"动作或文字不合法，未保存"];return NO;}
     NSError *error=nil;
-    BOOL ok=local_systemkeyboardunifier_writePreferences(@{@"gestureActions":actions,@"gestureText":texts},@[],&error);
+    BOOL ok=local_systemkeyboardunifier_writePreferences(changes,@[],&error);
     if(!ok)[self local_systemkeyboardunifier_alert:error.localizedDescription ?: @"未保存"];
     [self reloadSpecifiers];return ok;
 }
@@ -46,14 +45,17 @@
         if(letter.length!=1||[letter characterAtIndex:0]<'A'||[letter characterAtIndex:0]>'Z'){[self local_systemkeyboardunifier_alert:@"仅接受单个英文字母"];return;}
         [self local_systemkeyboardunifier_showChoices:@[@"上滑",@"下滑",@"左滑",@"右滑",@"长按"] selected:^(NSUInteger direction){
             NSString *binding=[NSString stringWithFormat:@"%@.%@",letter,@[@"up",@"down",@"left",@"right",@"hold"][direction]];
-            NSArray *names=@[@"保留默认",@"输入自定义文字",@"选择词语",@"全选",@"剪切",@"复制",@"粘贴",@"撤销",@"重做",@"向前删除",@"删除前一个词",@"收起纠错提示",@"收起键盘",@"动作菜单",@"光标到开头",@"光标到结尾",@"输入日期",@"换行",@"上一个词",@"下一个词",@"光标左移",@"光标右移"];
-            NSArray *values=@[@0,@2,@3,@4,@5,@6,@7,@8,@9,@10,@11,@12,@13,@14,@15,@16,@20,@23,@24,@25,@26,@27];
+            NSArray *names=@[@"恢复此方向默认",@"输入自定义文字",@"选择词语",@"全选",@"剪切",@"复制",@"粘贴",@"撤销",@"重做",@"向前删除",@"删除前一个词",@"收起键盘",@"动作菜单",@"光标到开头",@"光标到结尾",@"输入日期",@"换行",@"上一个词",@"下一个词",@"光标左移",@"光标右移"];
+            NSArray *values=@[@0,@2,@3,@4,@5,@6,@7,@8,@9,@10,@11,@13,@14,@15,@16,@20,@23,@24,@25,@26,@27];
             [self local_systemkeyboardunifier_showChoices:names selected:^(NSUInteger index){
                 NSNumber *action=values[index];
                 void (^store)(void)=^{[self local_systemkeyboardunifier_storeBinding:binding action:action text:nil];};
                 if(action.intValue==2){
-                    UIAlertController *text=[UIAlertController alertControllerWithTitle:@"上屏文字" message:@"最多 256 字；提交后才保存。" preferredStyle:UIAlertControllerStyleAlert];
-                    [text addTextFieldWithConfigurationHandler:nil];
+                    UIAlertController *text=[UIAlertController alertControllerWithTitle:@"上屏文字" message:(direction==0?@"最多 256 字；保存后将替代此键上滑副字符。":@"最多 256 字；保存后才生效。") preferredStyle:UIAlertControllerStyleAlert];
+                    [text addTextFieldWithConfigurationHandler:^(UITextField *field){
+                        field.text=local_systemkeyboardunifier_readPreferences()[@"gestureText"][binding];
+                        field.autocorrectionType=UITextAutocorrectionTypeNo;
+                    }];
                     [text addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
                     [text addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
                         NSString *value=text.textFields.firstObject.text;
@@ -85,8 +87,10 @@
 - (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)specifier {
     NSString *key=[specifier propertyForKey:@"key"];
     if (!key.length) return;
+    id normalized=local_systemkeyboardunifier_panelValue(key,value);
+    if(!normalized){[self local_systemkeyboardunifier_alert:@"请输入允许范围内的数值；未保存"];[self reloadSpecifiers];return;}
     NSError *error=nil;
-    if (!local_systemkeyboardunifier_writePreference(key,value,&error)) {
+    if (!local_systemkeyboardunifier_writePreference(key,normalized,&error)) {
         UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"设置未保存"
             message:error.localizedDescription ?: @"配置未写入当前 RootHide 隐根。"
             preferredStyle:UIAlertControllerStyleAlert];

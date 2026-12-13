@@ -40,6 +40,16 @@ typedef struct {
  uint8_t phase,owner;
  LKUAction pending;
 } LKUTracker;
+/* At most eight display frames of tentative movement; old samples are never replayed. */
+#define LKU_MOVE_GRACE_MS 120.0
+#define LKU_MOVE_GRACE_RADIUS_MULTIPLIER 1.0
+/* A quiet move is held briefly, never replayed. Once forwarded, native owns the rest. */
+typedef enum { LKU_FORWARD=0, LKU_DEFER, LKU_CONSUME } LKUMoveRoute;
+LKUMoveRoute local_systemkeyboardunifier_routeMove(LKUTracker *t,LKUContext now,LKUResult r,double x,double y,double now_ms);
+LKUAction local_systemkeyboardunifier_actionForKey(const LKUSettings *s,int key,int direction);
+bool local_systemkeyboardunifier_waitForHold(const LKUTracker *,LKUContext,double now_ms);
+/* Custom deadline checks may relinquish ownership, never invoke native hold. */
+bool local_systemkeyboardunifier_holdFallback(LKUTracker *,bool nativeCallback);
 void local_systemkeyboardunifier_defaults(LKUSettings *s);
 bool local_systemkeyboardunifier_validateSettings(const LKUSettings *s);
 void local_systemkeyboardunifier_initTracker(LKUTracker *t);

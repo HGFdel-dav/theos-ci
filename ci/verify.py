@@ -35,4 +35,5 @@ for marker in ['CI_SYNTAX_ONLY','CI_ONLY_PACKAGING_STAGING_INSTALL_FORBIDDEN','L
  assert marker in build,marker
 h=o/'runtime-off.h';h.write_text(''.join('#ifdef '+g+'\n#undef '+g+'\n#endif\n#define '+g+' 0\n' for g in sorted(gates)))
 (o/'SOURCE.json').write_text(json.dumps({'commit':head,'plugin_tree':subprocess.check_output(['git','rev-parse','HEAD:plugin'],text=True).strip(),'manifest_sha256':hashlib.sha256(manifest.encode()).hexdigest(),'runtime_gates':dict.fromkeys(sorted(gates),0),'installable':False},indent=2)+'\n')
+subprocess.run(['python3',str(r/'ci/check_next.py'),str(o/'next-structure')],check=True)
 print('PASS sealed commit/tree/source manifest, single workflow, runtime macros zero; compile-only')

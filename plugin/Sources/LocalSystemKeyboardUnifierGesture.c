@@ -35,10 +35,9 @@ bool local_systemkeyboardunifier_builtinAction(LKUAction a) {
  return a>LKU_NATIVE && a<LKU_ACTION_COUNT && a!=LKU_ACTIVATOR && a!=LKU_COPYLOG && a!=LKU_TRANSLATE &&
         a!=LKU_DICTATION && a!=LKU_PREVIOUS_KEYBOARD && a!=LKU_NEXT_KEYBOARD;
 }
-static LKUAction local_systemkeyboardunifier_resolve(const LKUTracker *t,int dir) {
- const LKUSettings *s=&t->snapshot;
- if(dir<0 || dir>=LKU_DIRECTION_COUNT)return LKU_NATIVE;
- LKUAction a=s->optional_enabled?(LKUAction)s->actions[t->key][dir]:LKU_NATIVE;
+LKUAction local_systemkeyboardunifier_actionForKey(const LKUSettings *s,int key,int dir) {
+ if(!s || !s->enabled || key<0 || key>=26 || dir<0 || dir>=LKU_DIRECTION_COUNT)return LKU_NATIVE;
+ LKUAction a=s->optional_enabled?(LKUAction)s->actions[key][dir]:LKU_NATIVE;
  if(a==LKU_SYMBOL && !s->symbols_enabled)a=LKU_NATIVE;
  if(a!=LKU_NATIVE)return a;
  if(dir==LKU_UP && s->symbols_enabled)return LKU_SYMBOL;
@@ -80,7 +79,7 @@ LKUResult local_systemkeyboardunifier_step(LKUTracker *t,const LKUSettings *s,LK
  if(ay>=t->snapshot.threshold && ay>=ax*t->snapshot.axis_ratio) dir=dy<0?LKU_UP:LKU_DOWN;
  else if(ax>=t->snapshot.threshold && ax>=ay*t->snapshot.axis_ratio)dir=dx<0?LKU_LEFT:LKU_RIGHT;
  else if(ms-t->start_ms>=t->snapshot.hold_ms && t->max_distance2<=t->snapshot.tap_slop*t->snapshot.tap_slop)dir=LKU_HOLD;
- t->direction=dir;LKUAction action=local_systemkeyboardunifier_resolve(t,dir);
+ t->direction=dir;LKUAction action=local_systemkeyboardunifier_actionForKey(&t->snapshot,t->key,dir);
  t->pending=action;
  if(event==LKU_MOVE_EVENT)return local_systemkeyboardunifier_result(t,action!=LKU_NATIVE?LKU_PREVIEW:LKU_TRACK,action);
  t->phase=3;
@@ -102,4 +101,51 @@ void local_systemkeyboardunifier_giveToNative(LKUTracker *t) {
 bool local_systemkeyboardunifier_claim(LKUTracker *t,LKUContext c,uint64_t gid) {
  if(!t||(t->phase!=1&&t->phase!=2)||t->owner==1||t->pending==LKU_NATIVE||gid!=t->gesture_id||!local_systemkeyboardunifier_sameContext(t->context,c))return false;
  t->owner=2;return true;
+}
+
+bool local_systemkeyboardunifier_waitForHold(const LKUTracker *t,LKUContext now,double ms) {
+ if(!t||t->owner!=0||t->phase!=1||!isfinite(ms)||ms<t->last_ms||!local_systemkeyboardunifier_sameContext(t->context,now))return false;
+ const LKUSettings *s=&t->snapshot;
+ LKUAction hold=local_systemkeyboardunifier_actionForKey(s,t->key,LKU_HOLD);
+ return ms-t->start_ms<s->hold_ms && t->max_distance2<=s->tap_slop*s->tap_slop &&
+  local_systemkeyboardunifier_builtinAction(hold)&&hold!=LKU_DISMISS_AUTOCORRECT;
+}
+/* This function is also used at the UIKit boundary: there is no second,
+   less conservative drag policy in the adapter. No event is cached or replayed. */
+LKUMoveRoute local_systemkeyboardunifier_routeMove(LKUTracker *t,LKUContext now,LKUResult r,double x,double y,double now_ms) {
+ const LKUSettings *s=t?&t->snapshot:NULL;
+ if(!t || t->owner==1)return LKU_FORWARD;
+ if(t->phase!=1 || !local_systemkeyboardunifier_sameContext(t->context,now) ||
+    t->gesture_id!=r.gesture_id || t->key!=r.key || !isfinite(x) || !isfinite(y) ||
+    !isfinite(now_ms) || now_ms<t->start_ms || t->pending!=r.action || t->direction!=r.direction) {
+  if(t)local_systemkeyboardunifier_abort(t);
+  return t&&t->owner==2?LKU_CONSUME:LKU_FORWARD;
+ }
+ if(t->owner==2)return LKU_CONSUME;
+ /* Jitter must not cancel a configured long press before its own deadline. */
+ if(r.decision==LKU_TRACK && r.direction<0 && r.action==LKU_NATIVE &&
+    local_systemkeyboardunifier_waitForHold(t,now,now_ms))return LKU_DEFER;
+ if(r.decision!=LKU_TRACK || r.direction>=0 || r.action!=LKU_NATIVE || now_ms-t->start_ms>LKU_MOVE_GRACE_MS ||
+    t->max_distance2>s->threshold*s->threshold*LKU_MOVE_GRACE_RADIUS_MULTIPLIER*LKU_MOVE_GRACE_RADIUS_MULTIPLIER) {
+  local_systemkeyboardunifier_giveToNative(t);return LKU_FORWARD;
+ }
+ const double dx=x-t->x,dy=y-t->y,ax=fabs(dx),ay=fabs(dy);
+ int candidate=-1;
+ if(ay>=ax*s->axis_ratio)candidate=dy<0?LKU_UP:LKU_DOWN;
+ else if(ax>=ay*s->axis_ratio)candidate=dx<0?LKU_LEFT:LKU_RIGHT;
+ const bool jitter=t->max_distance2<=s->tap_slop*s->tap_slop;
+ for(int d=0;d<LKU_DIRECTION_COUNT;d++) {
+  if(!jitter && candidate!=d)continue;
+  LKUAction a=local_systemkeyboardunifier_actionForKey(s,t->key,d);
+  if(local_systemkeyboardunifier_builtinAction(a) && a!=LKU_DISMISS_AUTOCORRECT)return LKU_DEFER;
+ }
+ local_systemkeyboardunifier_giveToNative(t);
+ return LKU_FORWARD;
+}
+
+/* In particular, native + custom timers must not both manufacture oldHold. */
+bool local_systemkeyboardunifier_holdFallback(LKUTracker *t,bool nativeCallback) {
+ if(!t||t->owner==2)return false;
+ local_systemkeyboardunifier_giveToNative(t);
+ return nativeCallback;
 }

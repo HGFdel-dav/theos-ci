@@ -1,0 +1,16 @@
+{
+  "schema": "HelloKeyboardPort 1.1.0 RimeFiles.plist file checksums",
+  "release": "https://github.com/iDvel/rime-ice/releases/tag/2026.06.30",
+  "asset": "full.zip",
+  "archive_sha256": "675d23b070be00e1b800f9a6db033ef98f4493cd5b568ed8aa3b3541769c46ac",
+  "files": {
+    "rime_ice.dict.yaml": "30fa643eec7af585cffacdd9bb6556ce4d17a0e848b83ea1fca3fdcfc5891595",
+    "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "cn_dicts/8105.dict.yaml": "d84a9e18a73a3eadc1b267745f833f5550ee7e2693b6d4af9e058c6e7ce56363",
+    "cn_dicts/base.dict.yaml": "5a10ef44d5939071c026d954e181c5ebea2b96468da84da391966866d12cbe9f",
+    "cn_dicts/ext.dict.yaml": "436a551937c496c5d6a46e95f8858d239d226a2204c2d64c8beefbff744f6bdd",
+    "cn_dicts/tencent.dict.yaml": "a57c5d1bdd0f4803cc2747b06447992eb8aa0f7f868404b78a0953f08cc0a7c2",
+    "cn_dicts/others.dict.yaml": "6a6b1a77d94c7cdf9203cf426e67f350215d2d73259fe3769c97d2a18f521c28",
+    "cn_dicts/41448.dict.yaml": "e95f1484842c52197c539afb6591d99d5df4f23e47d1a059d5e2e97d51ef61b9"
+  }
+}

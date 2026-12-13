@@ -10,7 +10,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>本地重写候选 0.1.1</string>
+			<string>本地重写候选 0.1.2</string>
 			<key>footerText</key>
 			<string>当前仅供源码和云编验证，不是已完成整合包。未完成的功能不假装可用；没有读取或迁移旧插件设置。</string>
 		</dict>
@@ -47,6 +47,86 @@
 			<string>com.local.systemkeyboardunifier</string>
 			<key>default</key>
 			<false/>
+			<key>enabled</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>label</key>
+			<string>副字符字号</string>
+			<key>key</key>
+			<string>symbolFontSize</string>
+			<key>defaults</key>
+			<string>com.local.systemkeyboardunifier</string>
+			<key>default</key>
+			<integer>9</integer>
+			<key>min</key>
+			<integer>6</integer>
+			<key>max</key>
+			<integer>15</integer>
+			<key>showValue</key>
+			<true/>
+			<key>enabled</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>label</key>
+			<string>副字符不透明度</string>
+			<key>key</key>
+			<string>symbolOpacity</string>
+			<key>defaults</key>
+			<string>com.local.systemkeyboardunifier</string>
+			<key>default</key>
+			<real>0.8</real>
+			<key>min</key>
+			<integer>0</integer>
+			<key>max</key>
+			<integer>1</integer>
+			<key>showValue</key>
+			<true/>
+			<key>enabled</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>label</key>
+			<string>滑动距离（点）</string>
+			<key>key</key>
+			<string>swipeThreshold</string>
+			<key>defaults</key>
+			<string>com.local.systemkeyboardunifier</string>
+			<key>default</key>
+			<integer>22</integer>
+			<key>min</key>
+			<integer>8</integer>
+			<key>max</key>
+			<integer>80</integer>
+			<key>showValue</key>
+			<true/>
+			<key>enabled</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>label</key>
+			<string>长按等待（毫秒）</string>
+			<key>key</key>
+			<string>holdDelayMS</string>
+			<key>defaults</key>
+			<string>com.local.systemkeyboardunifier</string>
+			<key>default</key>
+			<integer>550</integer>
+			<key>min</key>
+			<integer>250</integer>
+			<key>max</key>
+			<integer>1500</integer>
+			<key>showValue</key>
+			<true/>
 			<key>enabled</key>
 			<true/>
 		</dict>

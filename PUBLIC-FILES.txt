@@ -2,6 +2,8 @@
 CANDIDATE-INPUTS.json
 PUBLIC-FILES.txt
 SOURCE-INPUTS.sha256
+ci/bindings_foundation.m
+ci/check_next.py
 ci/cloud_foundation.m
 ci/compile.sh
 ci/ldid.py
@@ -28,6 +30,7 @@ plugin/Sources/LocalSystemKeyboardUnifierABI.m
 plugin/Sources/LocalSystemKeyboardUnifierActions.m
 plugin/Sources/LocalSystemKeyboardUnifierAppearance.h
 plugin/Sources/LocalSystemKeyboardUnifierAppearance.m
+plugin/Sources/LocalSystemKeyboardUnifierBindings.h
 plugin/Sources/LocalSystemKeyboardUnifierCloudCodec.h
 plugin/Sources/LocalSystemKeyboardUnifierCloudCodec.m
 plugin/Sources/LocalSystemKeyboardUnifierCloudController.h
@@ -42,7 +45,11 @@ plugin/Sources/LocalSystemKeyboardUnifierConstants.h
 plugin/Sources/LocalSystemKeyboardUnifierGesture.c
 plugin/Sources/LocalSystemKeyboardUnifierGesture.h
 plugin/Sources/LocalSystemKeyboardUnifierPaths.h
+plugin/Sources/LocalSystemKeyboardUnifierPlane.c
+plugin/Sources/LocalSystemKeyboardUnifierPlane.h
 plugin/Sources/LocalSystemKeyboardUnifierPreferences.h
+plugin/Sources/LocalSystemKeyboardUnifierRime.c
+plugin/Sources/LocalSystemKeyboardUnifierRime.h
 plugin/Sources/LocalSystemKeyboardUnifierRuntime.h
 plugin/Sources/LocalSystemKeyboardUnifierRuntime.m
 plugin/Sources/LocalSystemKeyboardUnifierSchema.h
@@ -55,5 +62,12 @@ plugin/tests/cloud_native.c
 plugin/tests/cloud_run_lifecycle.py
 plugin/tests/gesture_native.c
 plugin/tests/hello_inspect_native.py
+plugin/tests/move_native.c
+plugin/tests/plane_native.c
+plugin/tests/rime_archive.py
+plugin/tests/rime_limits.c
+plugin/tests/rime_native.c
+plugin/tests/rime_pins.json
 plugin/tests/run_cloud.py
 plugin/tests/run_gesture.py
+plugin/tests/run_next.py

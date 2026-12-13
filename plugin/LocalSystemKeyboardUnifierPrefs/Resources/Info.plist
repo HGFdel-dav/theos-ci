@@ -2,12 +2,19 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleExecutable</key><string>LocalSystemKeyboardUnifierPrefs</string>
-    <key>CFBundleIdentifier</key><string>com.local.systemkeyboardunifier.preferences</string>
-    <key>CFBundleName</key><string>统一键盘增强</string>
-    <key>CFBundlePackageType</key><string>BNDL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.1</string>
-    <key>CFBundleVersion</key><string>0.1.1</string>
-    <key>NSPrincipalClass</key><string>LocalSystemKeyboardUnifierRootListController</string>
+	<key>CFBundleExecutable</key>
+	<string>LocalSystemKeyboardUnifierPrefs</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.local.systemkeyboardunifier.preferences</string>
+	<key>CFBundleName</key>
+	<string>统一键盘增强</string>
+	<key>CFBundlePackageType</key>
+	<string>BNDL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.2</string>
+	<key>CFBundleVersion</key>
+	<string>0.1.2</string>
+	<key>NSPrincipalClass</key>
+	<string>LocalSystemKeyboardUnifierRootListController</string>
 </dict>
 </plist>
