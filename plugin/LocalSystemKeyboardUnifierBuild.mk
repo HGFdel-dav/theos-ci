@@ -17,7 +17,7 @@ endif
 ifeq ($(strip $(MAKECMDGOALS)),)
 $(error CI_ONLY_EXPLICIT_ALL_REQUIRED)
 endif
-ifneq ($(strip $(filter-out all internal-tweak-all internal-bundle-all internal-library-compile internal-bundle-compile,$(MAKECMDGOALS))),)
+ifneq ($(strip $(filter-out all internal-tweak-all internal-bundle-all internal-library-compile internal-bundle-compile internal-tweak-compile,$(MAKECMDGOALS))),)
 $(error CI_ONLY_PACKAGING_STAGING_INSTALL_FORBIDDEN)
 endif
 ifneq ($(THEOS_PACKAGE_SCHEME),roothide)
