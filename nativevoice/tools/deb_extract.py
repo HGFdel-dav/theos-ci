@@ -102,7 +102,9 @@ def main(argv: list[str]) -> int:
     stanza = control_text.strip() + "\n"
 
     if args.control:
-        pathlib.Path(args.control).write_text(stanza, encoding="utf-8")
+        control_out = pathlib.Path(args.control)
+        control_out.parent.mkdir(parents=True, exist_ok=True)
+        control_out.write_text(stanza, encoding="utf-8")
     sys.stdout.write(stanza)
 
     data_tar = read_tar(decompress(data_name, members[data_name]))
@@ -133,7 +135,9 @@ def main(argv: list[str]) -> int:
 
     manifest = "\n".join(lines) + "\n"
     if args.manifest:
-        pathlib.Path(args.manifest).write_text(manifest, encoding="utf-8")
+        manifest_out = pathlib.Path(args.manifest)
+        manifest_out.parent.mkdir(parents=True, exist_ok=True)
+        manifest_out.write_text(manifest, encoding="utf-8")
     sys.stdout.write(manifest)
     return 0
 

@@ -354,6 +354,26 @@ jobs:
           print(f"transport_linked=PASS (undefined symbols checked: {len(undefined)})")
           PY
           echo "dylib_bytes=$(stat -f%z "$DY/LocalNativeVoice.dylib")" | tee "$OUT_DIR/dylib-size.txt"
+          # The export list must stay minimal: only the four transport entry
+          # points are reachable from outside this dylib.
+          llvm-nm --defined-only --extern-only "$DY/LocalNativeVoice.dylib" > "$OUT_DIR/dylib-exports.txt"
+          python3 - "$OUT_DIR/dylib-exports.txt" <<'PY'
+          import pathlib, sys
+          lines = [l.split() for l in pathlib.Path(sys.argv[1]).read_text().splitlines() if l.split()]
+          exported = {tokens[-1] for tokens in lines if len(tokens) >= 3 and tokens[-2] in ("T", "D", "S", "B")}
+          allowed = {"_nv_transport_start", "_nv_transport_push",
+                     "_nv_transport_finish", "_nv_transport_cancel"}
+          extra = sorted(exported - allowed)
+          missing = sorted(allowed - exported)
+          if missing:
+              raise SystemExit(f"transport entry points not exported: {missing}")
+          # ObjC metadata (_OBJC_*) and the platform's own stubs may legitimately
+          # appear; anything else means the export list leaked Rust internals.
+          unexpected = [s for s in extra if not s.startswith("_OBJC_")]
+          if unexpected:
+              raise SystemExit(f"{len(unexpected)} unexpected exported symbols, e.g. {unexpected[:6]}")
+          print(f"export_list=PASS ({len(exported)} symbols, objc_metadata={len(extra)})")
+          PY
 
       - name: Seal evidence
         if: always()
