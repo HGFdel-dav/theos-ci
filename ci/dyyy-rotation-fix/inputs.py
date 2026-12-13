@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Exact 41.1.23 inputs. The direct parent is not the 180-input history fixture."""
+"""Exact 41.1.24 inputs, with separate 23, 22 and 21 history fixtures."""
 import hashlib,json,pathlib,subprocess,sys,os
 sys.dont_write_bytecode=True
 ROOT=pathlib.Path(__file__).resolve().parents[2]
-PARENT='9679751c857722c8e02df45dd01b0dfa5d60a8e7'
+PARENT='4e871448711786835dd6b450b2ebcaf793df9cee'
+PRIOR22='9679751c857722c8e02df45dd01b0dfa5d60a8e7'
 HISTORY='cdd945c63155579b61a3db440713748c44b1c4ec'
-VERSION='41.1.23';META='ci/dyyy-four-work/INPUTS.json'
+VERSION='41.1.24';META='ci/dyyy-four-work/INPUTS.json'
 CI_EDITS={'ci/dyyy-rotation-fix/'+n for n in ('inputs.py','run_ci.py','ui/support.inc','ui/paging.inc','ui/cases.m','ui/run.py')}
-PRODUCT_EDITS={'debs/DYYY/'+n for n in ('DYYYFullscreenCoordinator.m','DYYYConstants.h','control')}
+HEADER='debs/DYYY/DYYYFullscreenCoordinator.h'
+PREVIEW=b'+ (void)layoutFeedPreview:(UIView *)anchor bottomBarHeight:(CGFloat)height;\n'
+PRODUCT_EDITS={HEADER}|{'debs/DYYY/'+n for n in ('DYYYFullscreenCoordinator.m','DYYYConstants.h','control','DYYY.xm')}
 EDITABLE=CI_EDITS|PRODUCT_EDITS
 class Refused(ValueError):pass
 def require(ok,msg):
@@ -25,16 +28,23 @@ def safe_path(root,name):
 def row(root,n):
     p=safe_path(root,n);b=p.read_bytes();return {'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest(),'mode':p.stat().st_mode&511,'git_blob':hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()}
 def original(root,commit=PARENT):
-    require(commit in (PARENT,HISTORY),'unapproved baseline')
+    require(commit in (PARENT,PRIOR22,HISTORY),'unapproved baseline')
     m=json.loads(git(root,['cat-file','blob',commit+':'+META]))
     if commit==PARENT:
-        require(m['version']=='41.1.22' and m['parent']==HISTORY and len(m['files'])==188,'wrong parent189')
+        require(m['version']=='41.1.23' and m['parent']==PRIOR22 and len(m['files'])==188,'wrong 41.1.23 inputs')
+    elif commit==PRIOR22:
+        require(m['version']=='41.1.22' and m['parent']==HISTORY and len(m['files'])==188,'wrong 41.1.22 inputs')
     else:
         require(m['version']=='41.1.21' and len(m['files'])==179,'wrong original180')
     return m
 
+def check_header(current,parent):
+    lines=current.splitlines(keepends=True)
+    require(lines.count(PREVIEW)==1 and current.replace(PREVIEW,b'',1)==parent,'expected only layoutFeedPreview declaration in '+HEADER)
+
 def inventory(root):
     old=original(root)['files']
+    check_header(safe_path(root,HEADER).read_bytes(),git(root,['cat-file','blob',PARENT+':'+HEADER]))
     ci=set()
     for p in (root/'ci').rglob('*'):
         require(not p.is_symlink(),'symlink: '+str(p))

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""41.1.23 first, then direct-parent UI (41.1.22), then full history (41.1.21)."""
+"""41.1.24 first, separate 23 and 22 layout checks, then full history (41.1.21)."""
 import argparse,hashlib,json,os,platform,re,shutil,subprocess,sys,tempfile
 from pathlib import Path
 sys.dont_write_bytecode=True
 from collections import Counter
-from inputs import ROOT, META, PARENT, HISTORY, VERSION, git, require, validate, original, row
+from inputs import ROOT, META, PARENT, PRIOR22, HISTORY, VERSION, git, require, validate, original, row
 HERE=Path(__file__).resolve().parent
 LEGACY=ROOT/'ci/dyyy-rotation-diagnostic'
 sys.path.insert(0,str(LEGACY))
@@ -53,7 +53,7 @@ def check_cases(path):
 def check_mutant(path,mode,reason):
     bad=load(path/'RESULT.json')
     require(bad['mode']==mode and bad['compile_exit']==0 and bad['run_exit']==1 and
-            any(line.startswith('FAIL ') and reason in line for line in bad['output'].splitlines()),
+            any((line.startswith(reason) if reason.startswith('FAIL ') else line.startswith('FAIL ') and reason in line) for line in bad['output'].splitlines()),
             'mutant not rejected by expected behavior: '+path.name)
 
 def audit_prior(path,source_only):
@@ -71,14 +71,23 @@ def audit_prior(path,source_only):
     return result
 
 def scope():
-    xm='debs/DYYY/DYYY.xm';before=git(ROOT,['show',PARENT+':'+xm]).decode();after=(ROOT/xm).read_text()
+    xm='debs/DYYY/DYYY.xm';before=git(ROOT,['cat-file','blob',PARENT+':'+xm]).decode();after=(ROOT/xm).read_bytes().decode()
     hook=r'(?m)^%hook [^\n]+'
     require(re.findall(hook,before)==re.findall(hook,after),'hook set changed')
-    for cls in ('IESLiveAudienceViewController','TTPlayerView2','HTSLive4LayerContainerView'):
-        def group(s):return s.split('%hook '+cls+'\n',1)[1].split('%end',1)[0]
-        a,b=group(before),group(after)
-        require(re.findall(r'(?m)^[-+] .*',a)==re.findall(r'(?m)^[-+] .*',b) and a.count('%orig')==b.count('%orig'),'hook signatures or native forwarding changed')
-        after=after.replace(b,a,1)
+    def methods(body):
+        code=re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', ' ',body,flags=re.S)
+        require(not re.search(r'%(?:hook\w*|new|end|subclass)\b',code),'unexpected hook directive')
+        parts=re.split(r'(?m)(?:^|(?<=\}))[ \t]*([+-]\s*\([^)]*\)[^{;]+\{)',code)
+        return parts[1::2],[len(re.findall(r'%orig\b',part)) for part in parts[::2]]
+    for cls in ('AWEElementStackView','IESLiveStackView','AWEFeedTableView','AWELiveFeedStatusLabel'):
+        def group(s):
+            marker='%hook '+cls+'\n'
+            require(s.count(marker)==1,'missing or duplicate hook: '+cls)
+            start=s.index(marker)+len(marker);end=s.index('%end',start)
+            return start,end,s[start:end]
+        _,_,a=group(before);start,end,b=group(after)
+        require(methods(a)==methods(b),'hook signatures or native forwarding changed: '+cls)
+        after=after[:start]+a+after[end:]
     require(after==before,'unapproved hook or global path changes')
     return len(re.findall(hook,before))
 
@@ -103,10 +112,10 @@ def main():
         mode='native' if native else 'gnu-host'
         ui=HERE/'ui/run.py'
         run('layout',ui,'--mode',mode,'--output',out/'layout')
-        count=layout_count(out/'layout',mode);require(count>=163+10,'incomplete layout checks: expected 163 + at least 10')
+        count=layout_count(out/'layout',mode);require(count>=206,'incomplete layout checks: expected 196 + at least 10')
         check_cases(out/'layout')
         result['layout_assertions']=count;result['layout_mode']=mode
-        for name,reason in [('feed-snapshot','changed snapshot rejects queued write'),('identity-transition','identity transition still yields'),('live-media-map','wrong media/hierarchy'),('home-resume','home auto resume')]:
+        for name,reason in [('feed-snapshot','changed snapshot rejects queued write'),('identity-transition','identity transition still yields'),('live-media-map','wrong media/hierarchy'),('home-resume','home auto resume'),('feed-edge','FAIL feed edge')]:
             run(name,ui,'--mode',mode,'--mutant',name,'--output',out/name,want=1)
             check_mutant(out/name,mode,reason)
         run('store-home',HERE/'store/run.py','--output',out/'store-home')
@@ -120,16 +129,21 @@ def main():
         require(trace['ok'] and len(trace['cases'])==17,'wrong trace count');result['trace_cases']=len(trace['cases'])
         if native:require(trace['apple_foundation_executed'],'Apple trace not executed')
         if not native:require(len(trace['mutants'])==2 and all(x['behavior_rejected'] for x in trace['mutants']),'trace mutants missing')
-        with tempfile.TemporaryDirectory(prefix='dyyy-exact-41122-') as td:
-            fixture=Path(td)/'source';restore(fixture,PARENT)
-            run('direct-parent-inputs','ci/dyyy-four-work/check_inputs.py',cwd=fixture)
-            parent=load(out/'direct-parent-inputs.log')
-            require(parent['status']=='EXACT_COMMITTED_INPUTS_PASS' and parent['files']==189 and parent['source']==88 and parent['version']=='41.1.22' and parent['parent']==HISTORY,'wrong direct parent inputs')
-            run('direct-parent-layout','ci/dyyy-rotation-fix/ui/run.py','--mode',mode,'--output',out/'direct-parent-layout',cwd=fixture)
-            prior_count=layout_count(out/'direct-parent-layout',mode)
-            require(prior_count==163 and count-prior_count>=10,'missing baseline or new layout assertions')
-            result['direct_parent']=dict(commit=PARENT,inputs=parent,layout_assertions=prior_count)
-            result['added_layout_assertions']=count-prior_count
+        for commit,version,base,checker,expected,label,key in (
+            (PARENT,'41.1.23',PRIOR22,'ci/dyyy-rotation-fix/inputs.py',196,'direct-parent','direct_parent'),
+            (PRIOR22,'41.1.22',HISTORY,'ci/dyyy-four-work/check_inputs.py',163,'prior-22','prior_22'),
+        ):
+            with tempfile.TemporaryDirectory(prefix='dyyy-exact-'+version.replace('.','')+'-') as td:
+                fixture=Path(td)/'source';restore(fixture,commit)
+                run(label+'-inputs',checker,cwd=fixture)
+                parent=load(out/(label+'-inputs.log'))
+                require(parent['status']=='EXACT_COMMITTED_INPUTS_PASS' and parent['files']==189 and parent['source']==88 and parent['version']==version and parent['parent']==base,'wrong inputs: '+version)
+                layout=label+'-layout'
+                run(layout,'ci/dyyy-rotation-fix/ui/run.py','--mode',mode,'--output',out/layout,cwd=fixture)
+                prior_count=layout_count(out/layout,mode)
+                require(prior_count==expected and count-prior_count>=10,'missing baseline or new layout assertions: '+version)
+                result[key]=dict(commit=commit,inputs=parent,layout_assertions=prior_count)
+        result['added_layout_assertions']=count-result['direct_parent']['layout_assertions']
         with tempfile.TemporaryDirectory(prefix='dyyy-exact-41121-') as td:
             fixture=Path(td)/'source';restore(fixture,HISTORY)
             run('parent-inputs','ci/dyyy-four-work/check_inputs.py',cwd=fixture)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract and replay real 41.1.23 fullscreen coordinator methods under GNU ObjC."""
+"""Extract and replay real 41.1.24 fullscreen coordinator methods under GNU ObjC."""
 from pathlib import Path
 import argparse, hashlib, json, re, subprocess, tempfile, datetime, os, shutil, sys
 HERE=Path(__file__).resolve().parent
@@ -8,6 +8,7 @@ SOURCE=ROOT/'debs/DYYY'
 SIGS=['+ (BOOL)isLiveTransitionActiveForController:', '+ (NSUInteger)beginLiveTransition:', '+ (void)endLiveTransition:', '+ (void)leaveLiveTransition:', '+ (BOOL)shouldYieldNativeGeometryForView:', '+ (void)layoutFeedTable:', '+ (void)applyFeedTable:', '+ (BOOL)liveMediaIsStable:', '+ (void)observeLivePlayer:', '+ (void)refreshLiveMedia:', '+ (DYYYFullscreenPlayerState *)state:']
 SIGS+=['+ (CGFloat)heightForDetailRow:', '+ (void)reconcileDetailPaging:']
 SIGS+=['+ (NSString *)contentSourceForController:', '+ (BOOL)isHomeFeed:', '+ (void)resizeHomeFeed:', '+ (void)queueHomeFeed:', '+ (void)requestHomeFeed:']
+SIGS+=['+ (void)layoutFeedPreview:', '+ (BOOL)hasPreviewInFeed:', '+ (CGRect)feedViewport:', '+ (CGRect)homeTarget:', '+ (void)restoreFeedClip:', '+ (void)updateFeedClip:']
 GEOM=['+ (BOOL)isFiniteLayoutRect:', '+ (CGRect)feedFrame:', '+ (CGRect)aspectFit:']
 def digest(b): return hashlib.sha256(b).hexdigest()
 def method(text,sig):
@@ -48,6 +49,7 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
     if mutant:
         csrc=SOURCE/'DYYYFullscreenCoordinator.m';raw=csrc.read_text()
         edits={
+          'feed-edge':'bounds.size.height+=gap;',
           'home-resume':'if (s.homeWaits>0 &&',
           'feed-snapshot':'!CGRectEqualToRect(currentTable.frame,current) ||',
           'identity-transition':'if (transition && (feed || !CGAffineTransformIsIdentity(transition.targetTransform))) return YES;',
@@ -56,6 +58,7 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
         if mutant not in edits: raise ValueError('unknown mutation '+mutant)
         token=edits[mutant]
         if mutant=='home-resume': changed=raw.replace(token,'if (NO &&',1)
+        elif mutant=='feed-edge': changed=raw.replace(token,'',1)
         elif mutant=='feed-snapshot': changed=raw.replace(token,'',1)
         elif mutant=='identity-transition': changed=raw.replace(token,'if (transition && !CGAffineTransformIsIdentity(transition.targetTransform)) return YES;',1)
         else: changed=raw.replace(token,'NO')
@@ -89,6 +92,8 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
     text=text.replace('return strstr(c,"CommentBlur")?gBlur:gFS;', 'return strstr(c,"UserAgreement")?gAgreement:(strstr(c,"CommentBlur")?gBlur:gFS);')
     text=text.replace('@throw [NSObject new];','@throw [NSException new];')
     text=text.replace('_frame=r;_bounds.size=r.size;_center=CGPointMake(CGRectGetMidX(r),CGRectGetMidY(r));','_frame=r;_bounds.size=r.size;_center=CGPointMake(CGRectGetMidX(r),CGRectGetMidY(r));if(gAfterFrameWrite)gAfterFrameWrite(self);')
+    text=text.replace(' BOOL _reenter,',' BOOL _clip; NSUInteger _subcount; BOOL _reenter,').replace('@property BOOL hidden;', '@property BOOL hidden; @property BOOL clipsToBounds; @property(readonly) UIView *subviews; @property(readonly) NSUInteger count;',1)
+    text=text.replace('@implementation UIView\n','@implementation UIView\n@synthesize clipsToBounds=_clip; -(UIView *)subviews{return self;} -(NSUInteger)count{return _subcount;}\n')
     if mode=='native':
         # Native Objective-C runtime, real copied blocks, same deterministic fake event loop.
         text=text.replace('/* GNU alias, weak semantics untested */','__weak')
@@ -122,6 +127,6 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
     (outdir/'RESULT.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2));return r.returncode
 if __name__=='__main__':
-    ap=argparse.ArgumentParser();ap.add_argument('--output',required=True);ap.add_argument('--mode',choices=('native','gnu-host'),default='native');ap.add_argument('--mutant',choices=('feed-snapshot','identity-transition','live-media-map','home-resume'));a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('--output',required=True);ap.add_argument('--mode',choices=('native','gnu-host'),default='native');ap.add_argument('--mutant',choices=('feed-snapshot','identity-transition','live-media-map','home-resume','feed-edge'));a=ap.parse_args()
     try:sys.exit(run(a.output,mode=a.mode,mutant=a.mutant))
     except Exception as e: print(f'ERROR: {e}',file=sys.stderr);sys.exit(2)

@@ -6,8 +6,8 @@ static void Smoke(void){
  Drain();CHECK(t->_writes==1,"queued table writes once");CHECK(fabs(t.frame.size.height-797)<.01,"portrait fullscreen height");
  CHECK(![DYYYFullscreenCoordinator state:t].feedPending,"pending cleared");
 }
-static void HomeCases(void),FeedAsync(void),FeedSnapshot(void),YieldCases(void),PortraitCases(void),TransitionCases(void),LiveMapping(void),LiveRejects(void),EndWithoutTable(void),LiveQueuedGuards(void),FieldCases(void);
-int main(void){Smoke();FeedAsync();FeedSnapshot();YieldCases();PortraitCases();TransitionCases();LiveMapping();LiveRejects();EndWithoutTable();LiveQueuedGuards();FieldCases();HomeCases();printf("checks=%lu failures=%lu\n",checks,failures);return failures?1:0;}
+static void EdgeCases(void),HomeCases(void),FeedAsync(void),FeedSnapshot(void),YieldCases(void),PortraitCases(void),TransitionCases(void),LiveMapping(void),LiveRejects(void),EndWithoutTable(void),LiveQueuedGuards(void),FieldCases(void);
+int main(void){Smoke();FeedAsync();FeedSnapshot();YieldCases();PortraitCases();TransitionCases();LiveMapping();LiveRejects();EndWithoutTable();LiveQueuedGuards();FieldCases();HomeCases();EdgeCases();printf("checks=%lu failures=%lu\n",checks,failures);return failures?1:0;}
 
 // Feed table scheduling / snapshot / native-yield cases.
 typedef struct {UIWindow *w;UIView *root,*table;UIViewController *owner;} Feed;
@@ -353,4 +353,64 @@ static void HomeCases(void){
   if(i==0)CHECK(t->offsetWrites==1&&t.contentOffset.y==783&&t.contentOffset.x==2,"home aligns same cell and top inset");
   else CHECK(!t->offsetWrites,"home refuses stale, uncertain, large or moving page correction");
  }
+}
+
+static Feed Edge(BOOL shortRoot){
+ Feed f=Home();
+ if(shortRoot){f.root->_frame.size.height=761;f.root->_bounds.size.height=761;}
+ f.table->_frame=f.table->_bounds=CGRectMake(0,0,390,761);
+ return f;
+}
+static void EdgeCases(void){
+ Feed f=Edge(YES);LayoutHome(f);CHECK(!f.table->_writes,"feed edge no inline resize");Drain();
+ CHECK(CGRectGetMaxY(f.table.frame)==844,"feed edge covers exactly one bottom bar");
+ CHECK(!f.root->_writes,"feed edge does not resize unclipped parent");
+ for(int i=0;i<8;i++){LayoutHome(f);Drain();}
+ CHECK(f.table->_writes==1&&!Pending(),"feed edge no repeated expansion");
+ f=Edge(YES);f.root->_bounds.size.height=700;LayoutHome(f);Drain();CHECK(f.table.frame.size.height==700,"feed edge unrelated gap not bridged");
+ f=Edge(YES);f.root->_frame.origin.x=390;LayoutHome(f);Drain();CHECK(!f.table->_writes,"feed edge offscreen not bridged");
+ f=Edge(YES);f.w.windowScene.interfaceOrientation=3;LayoutHome(f);Drain();CHECK(!f.table->_writes,"feed edge landscape no write");
+ f=Edge(YES);f.owner.referString=@"search_result";LayoutHome(f);Drain();CHECK(!f.table->_writes,"feed edge search excluded");
+ f=Edge(YES);f.owner.referString=nil;f.root.testController=[AWELiveNewPreStreamViewController new];LayoutHome(f);Drain();
+ CHECK(f.table.frame.size.height==844,"feed edge preview controller");
+ f=Edge(NO);UITableView *t=(UITableView *)f.table;t.pagingEnabled=YES;t->index=1;t->cached=761;t->visible=[UITableViewCell new];
+ t.contentOffset=CGPointMake(0,761);gAfterFrameWrite=FollowHeight;LayoutHome(f);Drain();
+ CHECK(t.frame.size.height==844&&t.contentOffset.y==844,"feed edge resize and realign");
+ for(int i=0;i<8;i++){
+  f=Edge(NO);t=(UITableView *)f.table;t.pagingEnabled=YES;t->index=1;t->cached=844;t->visible=[UITableViewCell new];
+  t->_frame.size.height=t->_bounds.size.height=844;t.contentSize=CGSizeMake(390,4220);t.contentOffset=CGPointMake(0,i==1?927:761);
+  if(i==2)t.contentOffset=CGPointMake(0,700);
+  if(i==3)t.dragging=YES;
+  if(i==4)t->changing=YES;
+  if(i==5)t.pagingEnabled=NO;
+  if(i==6)t->visible=nil;
+  if(i==7)t.decelerating=YES;
+  LayoutHome(f);CHECK(!t->offsetWrites,"feed edge no inline scroll");
+  if(i==7){RunNext();t.decelerating=NO;}
+  Drain();if(i<2||i==7)CHECK(t->offsetWrites==1&&t.contentOffset.y==844&&!t->_writes,"feed edge stale bar offset after stop");
+  else CHECK(!t->offsetWrites,"feed edge refuses ambiguous or moving offset");
+ }
+
+ f=Edge(YES);LayoutHome(f);Drain();gFS=NO;LayoutHome(f);Drain();CHECK(f.table.frame.size.height==761,"feed edge off subtracts only once");
+ gFS=YES;LayoutHome(f);Drain();CHECK(f.table.frame.size.height==844,"feed edge on again");
+ for(int i=0;i<6;i++){
+  f=Edge(YES);f.owner.referString=@"other";
+  UIView *list=[AWEFeedTableView new];list->_frame=list->_bounds=f.root.bounds;list.window=f.w;list.superview=f.root;list.transform=CGAffineTransformIdentity;
+  UIView *anchor=MakeView(CGRectMake(0,640,300,40),list,f.w);anchor.testController=[AWELiveNewPreStreamViewController new];
+  if(i==1)f.owner.parentViewController=[IESLiveAudienceViewController new];
+  if(i==2)anchor.hidden=YES;
+  if(i==3)gFS=NO;
+  if(i==4)anchor.testController=f.owner;
+  [DYYYFullscreenCoordinator layoutFeedPreview:anchor bottomBarHeight:83];
+  if(i==5)anchor.superview=nil;
+  Drain();if(i==0)CHECK(list.frame.size.height==844,"feed edge nested preview");
+  else CHECK(!list->_writes,"feed edge room hidden detached or disabled excluded");
+  CHECK(!anchor->_writes&&!anchor->_needsLayout,"feed edge controls geometry untouched");
+ }
+
+ f=Edge(YES);f.root->_subcount=1;f.root.clipsToBounds=YES;LayoutHome(f);Drain();
+ CHECK(!f.root.clipsToBounds&&f.table.frame.size.height==844,"feed edge unclipped dedicated host");
+ gFS=NO;LayoutHome(f);Drain();CHECK(f.root.clipsToBounds,"feed edge restore clip after switch");
+ f=Edge(YES);f.root->_subcount=2;f.root.clipsToBounds=YES;LayoutHome(f);Drain();
+ CHECK(f.root.clipsToBounds&&!Pending(),"feed edge shared host stays clipped");
 }

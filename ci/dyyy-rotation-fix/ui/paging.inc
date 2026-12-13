@@ -97,3 +97,10 @@
 - (void)updateTableViewLayoutForTargetPageIndex:(NSInteger)i{self.tableView->page=i;}
 - (CGFloat)tableView:(UITableView *)table heightForRowAtIndexPath:(NSIndexPath *)path{return table.bounds.size.height;}
 @end
+
+@interface AWELiveNewPreStreamViewController:UIViewController @end
+@implementation AWELiveNewPreStreamViewController @end
+@interface AWEFeedTableView:UITableView @end
+@implementation AWEFeedTableView @end
+@interface IESLiveAudienceViewController:UIViewController @end
+@implementation IESLiveAudienceViewController @end

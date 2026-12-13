@@ -15,6 +15,7 @@
 + (NSString *)buildIdentifier;
 // 横屏和旋转转场由原生布局负责，避免竖屏全屏规则反复改写尺寸。
 + (BOOL)shouldYieldNativeGeometryForView:(UIView *)view controller:(UIViewController *)controller;
++ (void)layoutFeedPreview:(UIView *)anchor bottomBarHeight:(CGFloat)height;
 + (void)layoutFeedTable:(UIView *)table bottomBarHeight:(CGFloat)bottomBarHeight;
 // 与诊断开关无关；只接已有直播控制器、播放器及容器回调。
 + (NSUInteger)beginLiveTransition:(UIViewController *)controller coordinator:(id<UIViewControllerTransitionCoordinator>)coordinator;
