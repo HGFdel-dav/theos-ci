@@ -32,7 +32,7 @@ cp DYYY.plist "$ROOT/artifacts/DYYY.plist"
 cp -R "$ROOT/test-evidence/built-image" "$ROOT/artifacts/verification"
 cd "$ROOT/artifacts"
 cp "$ROOT/test-evidence/SOURCE-AFTER.json" SOURCE.json
-printf 'Config commit: %s\nSource commit: %s\nNot installed or device-tested.\n' "$GITHUB_SHA" 79bde845e69080af88c2690b18d993b8997a80ca > BUILD-INFO.txt
+printf 'Config commit: %s\nSource commit: %s\nNot installed or device-tested.\n' "$GITHUB_SHA" 86fbdcd17d22ce1aa245d9d8bd048423bbce1940 > BUILD-INFO.txt
 # Compare copied bytes and seal all delivery files using relative paths.
 cmp "$selected" "$ROOT/artifacts/$name"
 python3 -S "$ROOT/ci/dyyy-dylib/seal_delivery.py" .
