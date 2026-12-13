@@ -8,6 +8,10 @@
 #import <objc/runtime.h>
 #import <math.h>
 
+@protocol DYYYLiveMediaAccess
+- (UIView *)mediaContainer;
+@end
+
 @interface DYYYFullscreenPlayerState : NSObject
 @property(nonatomic, weak) UIViewController *owner;
 @property(nonatomic, assign) CGSize layoutWindowSize;
@@ -25,6 +29,40 @@
 @property(nonatomic, assign) CGPoint captionNativeCenter;
 @property(nonatomic, assign) CGPoint captionAppliedCenter;
 @property(nonatomic, assign) BOOL applying;
+@property(nonatomic, assign) BOOL feedPending;
+@property(nonatomic, assign) BOOL feedSubject;
+@property(nonatomic, assign) NSUInteger feedGeneration;
+@property(nonatomic, weak) UIView *feedAttemptParent;
+@property(nonatomic, weak) UIWindow *feedAttemptWindow;
+@property(nonatomic, assign) CGRect feedAttemptParentBounds;
+@property(nonatomic, assign) CGRect feedAttemptWindowBounds;
+@property(nonatomic, assign) UIEdgeInsets feedAttemptSafeArea;
+@property(nonatomic, assign) CGRect feedAttemptFrame;
+@property(nonatomic, assign) BOOL feedAttemptFullscreen;
+@property(nonatomic, assign) CGFloat feedAttemptBottom;
+@property(nonatomic, assign) BOOL hasFeedAttempt;
+@property(nonatomic, assign) BOOL livePending;
+@property(nonatomic, weak) UIView *livePlayer;
+@property(nonatomic, weak) UIView *liveContainer;
+@property(nonatomic, weak) UIWindow *liveAppliedWindow;
+@property(nonatomic, assign) CGRect liveAppliedContainerBounds;
+@property(nonatomic, assign) CGSize liveAppliedWindowSize;
+@property(nonatomic, assign) UIInterfaceOrientation liveAppliedOrientation;
+@property(nonatomic, assign) BOOL liveAttempted;
+@property(nonatomic, assign) NSUInteger rotationEpoch;
+@property(nonatomic, assign) BOOL rotationActive;
+@property(nonatomic, weak) UIView *rotationRoot;
+@property(nonatomic, weak) UIWindow *rotationWindow;
+@property(nonatomic, weak) UIView *liveMedia;
+@property(nonatomic, weak) UIView *liveAppliedMedia;
+@property(nonatomic, assign) CGRect liveAppliedFrame;
+@property(nonatomic, assign) BOOL liveChanged;
+@property(nonatomic, assign) BOOL liveMediaChanged;
+@property(nonatomic, assign) CGRect liveNativeFrame;
+@property(nonatomic, assign) CGSize liveNativeViewport;
+@property(nonatomic, weak) UIViewController *rotationOwner;
+@property(nonatomic, weak) UIView *pendingLiveFeedTable;
+@property(nonatomic, assign) CGFloat pendingBottomBarHeight;
 @property(nonatomic, assign) BOOL adjusted;
 @property(nonatomic, assign) CGRect normalWindowFrame;
 @property(nonatomic, assign) BOOL hasNormalWindowFrame;
@@ -64,15 +102,106 @@ static NSUInteger gDYYYLiveLayoutDiagnosticSamples;
 static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 
 @interface DYYYFullscreenCoordinator ()
++ (void)applyFeedTable:(UIView *)table bottomBarHeight:(CGFloat)bottomBarHeight;
 + (BOOL)hasCurrentNativeHostForView:(UIView *)view state:(DYYYFullscreenPlayerState *)state;
 + (BOOL)hasCurrentClosedInteractionForView:(UIView *)view state:(DYYYFullscreenPlayerState *)state;
++ (BOOL)isLiveTransitionActiveForController:(UIViewController *)controller;
 @end
 
 @implementation DYYYFullscreenCoordinator
-+ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.20"; }
++ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.22"; }
++ (BOOL)isLiveTransitionActiveForController:(UIViewController *)controller {
+    for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
+        UIView *root=controller.viewIfLoaded;
+        DYYYFullscreenPlayerState *state=objc_getAssociatedObject(root,@selector(state:));
+        if (state.rotationActive && state.rotationOwner==controller) return YES;
+    }
+    return NO;
+}
++ (NSUInteger)beginLiveTransition:(UIViewController *)controller coordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    if (![NSThread isMainThread] || !controller || !coordinator) return 0;
+    if (!controller.viewIfLoaded) return 0;
+    DYYYFullscreenPlayerState *state=[self state:controller.viewIfLoaded];
+    NSUInteger epoch=state.rotationEpoch+1;
+    if (!epoch) epoch=1;
+    state.rotationEpoch=epoch;
+    state.rotationOwner=controller;
+    state.rotationActive=YES;
+    UIWindow *window=controller.viewIfLoaded.window;
+    state.rotationWindow=window;
+    // Feed and audience may have different controller chains in the same UIWindow.
+    if (window) {
+        DYYYFullscreenPlayerState *gate=[self state:window];
+        gate.feedGeneration++;
+        gate.rotationRoot=controller.viewIfLoaded;
+    }
+    return epoch;
+}
++ (void)endLiveTransition:(UIViewController *)controller epoch:(NSUInteger)epoch cancelled:(BOOL)cancelled {
+    (void)cancelled; // Cancellation is stable too; UIKit must receive the next layout pass.
+    if (![NSThread isMainThread] || !controller || !epoch) return;
+    UIView *root=controller.viewIfLoaded;
+    DYYYFullscreenPlayerState *state=objc_getAssociatedObject(root,@selector(state:));
+    if (!state.rotationActive || state.rotationOwner!=controller || state.rotationEpoch!=epoch) return;
+    state.rotationActive=NO;
+    UIWindow *window=state.rotationWindow;
+    DYYYFullscreenPlayerState *gate=objc_getAssociatedObject(window,@selector(state:));
+    if (gate.rotationRoot==root) {gate.rotationRoot=nil;gate.feedGeneration++;}
+    // Request a layout only; no changes to frames in the completion callback.
+    if (root) [root setNeedsLayout];
+    UIView *table=state.pendingLiveFeedTable;
+    CGFloat bottom=state.pendingBottomBarHeight;
+    state.pendingLiveFeedTable=nil;
+    __weak UIViewController *weakController=controller;
+    __weak UIView *weakTable=table;
+    __weak UIView *weakRoot=root;
+    __weak UIWindow *weakWindow=window;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *owner=weakController;UIView *currentTable=weakTable;
+        UIView *currentRoot=owner.viewIfLoaded;
+        if (!owner||!currentRoot||currentRoot!=weakRoot||!weakWindow||currentRoot.window!=weakWindow||
+            [UIView inheritedAnimationDuration]>0) return;
+        DYYYFullscreenPlayerState *live=objc_getAssociatedObject(currentRoot,@selector(state:));
+        if (live.rotationEpoch!=epoch||live.rotationActive||live.rotationOwner!=owner) return;
+        [currentRoot setNeedsLayout];
+        if (currentTable.window==currentRoot.window && currentTable) {
+            DYYYFullscreenPlayerState *feed=objc_getAssociatedObject(currentTable,@selector(state:));
+            feed.hasFeedAttempt=NO;
+            if ([currentTable isDescendantOfView:currentRoot])
+                [self layoutFeedTable:currentTable bottomBarHeight:bottom];
+            else [currentTable setNeedsLayout]; // A sibling page must supply its own fresh inputs.
+        }
+        if (live.liveContainer.window==currentRoot.window && [live.liveContainer isDescendantOfView:currentRoot])
+            [self refreshLiveMedia:live.liveContainer];
+    });
+}
++ (void)leaveLiveTransition:(UIViewController *)controller {
+    if (![NSThread isMainThread] || !controller) return;
+    DYYYFullscreenPlayerState *state=objc_getAssociatedObject(controller.viewIfLoaded,@selector(state:));
+    if (state && state.rotationOwner==controller) {
+        DYYYFullscreenPlayerState *gate=objc_getAssociatedObject(state.rotationWindow,@selector(state:));
+        if (gate) gate.feedGeneration++;
+        if (gate.rotationRoot==controller.viewIfLoaded) gate.rotationRoot=nil;
+        state.rotationEpoch++;state.rotationActive=NO;state.rotationWindow=nil;
+        state.pendingLiveFeedTable=nil;state.liveContainer=nil;
+    }
+}
 + (BOOL)shouldYieldNativeGeometryForView:(UIView *)view controller:(UIViewController *)controller {
     if (![NSThread isMainThread] || !view || !view.superview) return YES;
+    DYYYFullscreenPlayerState *request=objc_getAssociatedObject(view,@selector(state:));
+    BOOL feed=request.feedSubject || [view isKindOfClass:[UITableView class]];
+    if (feed && [UIView inheritedAnimationDuration]>0) return YES;
     UIWindow *window = view.window;
+    if (feed && [view isKindOfClass:[UIScrollView class]]) {
+        UIScrollView *scroll=(UIScrollView *)view;
+        if (scroll.tracking || scroll.dragging || scroll.decelerating) return YES;
+    }
+    if (feed && window) {
+        if (!window.windowScene.interfaceOrientation || window.bounds.size.width>=window.bounds.size.height) return YES;
+        DYYYFullscreenPlayerState *gate=objc_getAssociatedObject(window,@selector(state:));
+        DYYYFullscreenPlayerState *rotation=objc_getAssociatedObject(gate.rotationRoot,@selector(state:));
+        if (rotation.rotationActive && rotation.rotationWindow==window && rotation.rotationOwner) return YES;
+    }
     // 离屏预加载仍可按合法父容器排版；不能把离窗本身当作永久禁用。
     CGSize size = window ? window.bounds.size : view.superview.bounds.size;
     if (!isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0 || size.width > size.height) return YES;
@@ -91,14 +220,92 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     }
     if (window ? ancestor != window : ancestor != nil) return YES;
     if (!controller) controller = [DYYYUtils firstAvailableViewControllerFromView:view];
+    if ([self isLiveTransitionActiveForController:controller]) return YES;
     for (NSUInteger depth = 0; controller && depth < 16; depth++, controller = controller.parentViewController) {
         id<UIViewControllerTransitionCoordinator> transition = controller.transitionCoordinator;
         // 横屏目标尚未反映到 window.bounds 的早期阶段，也不能先套用竖屏规则。
-        if (transition && !CGAffineTransformIsIdentity(transition.targetTransform)) return YES;
+        if (transition && (feed || !CGAffineTransformIsIdentity(transition.targetTransform))) return YES;
     }
     return controller != nil;
 }
 + (void)layoutFeedTable:(UIView *)table bottomBarHeight:(CGFloat)bottomBarHeight {
+    if (![NSThread isMainThread] || !table.window || !table.superview) return;
+    DYYYFullscreenPlayerState *state=[self state:table];
+    if (state.applying) return;
+    state.feedSubject=YES;
+    state.pendingBottomBarHeight=bottomBarHeight;
+    DYYYFullscreenPlayerState *gate=objc_getAssociatedObject(table.window,@selector(state:));
+    DYYYFullscreenPlayerState *active=objc_getAssociatedObject(gate.rotationRoot,@selector(state:));
+    if (active.rotationActive && active.rotationOwner && active.rotationWindow==table.window) {
+        state.hasFeedAttempt=NO;active.pendingLiveFeedTable=table;
+        active.pendingBottomBarHeight=bottomBarHeight;return;
+    }
+    UIViewController *controller=[DYYYUtils firstAvailableViewControllerFromView:table];
+    for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
+        UIView *root=controller.viewIfLoaded;
+        DYYYFullscreenPlayerState *rotation=objc_getAssociatedObject(root,@selector(state:));
+        if (rotation.rotationActive && rotation.rotationOwner==controller) {
+            rotation.pendingLiveFeedTable=table;
+            rotation.pendingBottomBarHeight=bottomBarHeight;
+            return;
+        }
+    }
+    BOOL fullscreen=DYYYGetBool(@"DYYYEnableFullScreen");
+    if ([UIView inheritedAnimationDuration]>0 || [self shouldYieldNativeGeometryForView:table controller:nil]) {
+        state.hasFeedAttempt=NO;return;
+    }
+    if (state.feedPending) return;
+    // Avoid scheduling no-op assignments, including the native pass following our write.
+    CGFloat inset=fullscreen?0:bottomBarHeight;
+    CGRect target=[DYYYFullscreenGeometry feedFrame:table.frame inParentBounds:table.superview.bounds bottomInset:inset];
+    if (CGRectIsNull(target)||fabs(target.size.height-table.frame.size.height)<=0.5) return;
+    if (state.hasFeedAttempt && state.feedAttemptParent==table.superview && state.feedAttemptWindow==table.window &&
+        CGRectEqualToRect(state.feedAttemptParentBounds,table.superview.bounds) &&
+        CGRectEqualToRect(state.feedAttemptWindowBounds,table.window.bounds) &&
+        UIEdgeInsetsEqualToEdgeInsets(state.feedAttemptSafeArea,table.window.safeAreaInsets) &&
+        CGRectEqualToRect(state.feedAttemptFrame,table.frame) &&
+        state.feedAttemptFullscreen==fullscreen && state.feedAttemptBottom==bottomBarHeight) return;
+    state.feedPending=YES;
+    __weak UIView *weakTable=table;
+    __weak UIView *weakParent=table.superview;
+    __weak UIViewController *weakFeedOwner=[DYYYUtils firstAvailableViewControllerFromView:table];
+    NSUInteger generation=gate.feedGeneration;
+    __weak UIWindow *weakWindow=table.window;
+    CGRect parentBounds=table.superview.bounds,windowBounds=table.window.bounds,current=table.frame;
+    UIEdgeInsets safe=table.window.safeAreaInsets;
+    // Exit UIKit's table-layout stack. No timer, retry loop or second layoutIfNeeded.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIView *currentTable=weakTable,*parent=weakParent;
+        UIWindow *window=weakWindow;
+        DYYYFullscreenPlayerState *pending=objc_getAssociatedObject(currentTable,@selector(state:));
+        if (!pending) return;
+        @try {
+            DYYYFullscreenPlayerState *currentGate=objc_getAssociatedObject(window,@selector(state:));
+            if (!parent || !window || currentTable.window!=window || currentTable.superview!=parent ||
+                generation!=currentGate.feedGeneration || [DYYYUtils firstAvailableViewControllerFromView:currentTable]!=weakFeedOwner ||
+                !CGRectEqualToRect(parent.bounds,parentBounds) || !CGRectEqualToRect(window.bounds,windowBounds) ||
+                !UIEdgeInsetsEqualToEdgeInsets(window.safeAreaInsets,safe) || !CGRectEqualToRect(currentTable.frame,current) ||
+                [UIView inheritedAnimationDuration]>0 || [self shouldYieldNativeGeometryForView:currentTable controller:nil]) return;
+            if (pending.hasFeedAttempt && pending.feedAttemptParent==parent && pending.feedAttemptWindow==window &&
+                CGRectEqualToRect(pending.feedAttemptParentBounds,parentBounds) &&
+                CGRectEqualToRect(pending.feedAttemptWindowBounds,windowBounds) &&
+                UIEdgeInsetsEqualToEdgeInsets(pending.feedAttemptSafeArea,safe) &&
+                CGRectEqualToRect(pending.feedAttemptFrame,current) &&
+                pending.feedAttemptFullscreen==DYYYGetBool(@"DYYYEnableFullScreen") &&
+                pending.feedAttemptBottom==pending.pendingBottomBarHeight) return;
+            pending.feedAttemptParent=parent;pending.feedAttemptWindow=window;
+            pending.feedAttemptParentBounds=parentBounds;pending.feedAttemptWindowBounds=windowBounds;
+            pending.feedAttemptSafeArea=safe;pending.feedAttemptFrame=current;
+            pending.feedAttemptFullscreen=DYYYGetBool(@"DYYYEnableFullScreen");
+            pending.feedAttemptBottom=pending.pendingBottomBarHeight;pending.hasFeedAttempt=YES;
+            [self applyFeedTable:currentTable bottomBarHeight:pending.pendingBottomBarHeight];
+        } @catch (__unused NSException *exception) {
+            // A thrown frame mutation was not applied; allow one later native layout to retry.
+            pending.hasFeedAttempt=NO;
+        } @finally { pending.feedPending=NO; }
+    });
+}
++ (void)applyFeedTable:(UIView *)table bottomBarHeight:(CGFloat)bottomBarHeight {
     if ([self shouldYieldNativeGeometryForView:table controller:nil]) return;
     DYYYFullscreenPlayerState *state = objc_getAssociatedObject(table, @selector(state:));
     if (state.applying) return;
@@ -118,6 +325,160 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     } @finally {
         state.applying = NO;
     }
+}
++ (BOOL)liveMediaIsStable:(UIView *)container player:(UIView *)player {
+    if (![NSThread isMainThread] || !DYYYGetBool(@"DYYYEnableFullScreen") ||
+        !DYYYGetBool(@"DYYYUserAgreementAccepted") || [UIView inheritedAnimationDuration]>0) return NO;
+    Class live=NSClassFromString(@"HTSLive4LayerContainerView");
+    Class playback=NSClassFromString(@"TTPlayerView2");
+    if (!live||!playback||[container class]!=live||![player isKindOfClass:playback]) return NO;
+    UIView *media=player.superview;UIWindow *window=container.window;
+    if (!media||media.superview!=container||!window||media.window!=window||player.window!=window||
+        ![container respondsToSelector:@selector(mediaContainer)]||[(id<DYYYLiveMediaAccess>)container mediaContainer]!=media) return NO;
+    if (![DYYYFullscreenGeometry isFiniteLayoutRect:container.bounds] ||
+        fabs(container.bounds.size.width-window.bounds.size.width)>1 ||
+        fabs(container.bounds.size.height-window.bounds.size.height)>1) return NO;
+    CGRect onWindow=[container convertRect:container.bounds toView:window];
+    if (![DYYYFullscreenGeometry isFiniteLayoutRect:onWindow] ||
+        fabs(onWindow.origin.x-window.bounds.origin.x)>1 || fabs(onWindow.origin.y-window.bounds.origin.y)>1) return NO;
+    UIView *ancestor=player;
+    for (NSUInteger depth=0;ancestor&&depth<16;depth++,ancestor=ancestor.superview) {
+        if (!CGAffineTransformIsIdentity(ancestor.transform)||ancestor.hidden) return NO;
+        if (ancestor==window) break;
+    }
+    if (ancestor!=window) return NO;
+    UIViewController *controller=[DYYYUtils firstAvailableViewControllerFromView:container];
+    if ([self isLiveTransitionActiveForController:controller]) return NO;
+    for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController)
+        if (controller.transitionCoordinator) return NO;
+    return controller==nil;
+}
++ (void)observeLivePlayer:(UIView *)player {
+    if (![NSThread isMainThread] || !player.window) return;
+    UIView *media=player.superview,*container=media.superview;
+    Class live=NSClassFromString(@"HTSLive4LayerContainerView");
+    if (!live||[container class]!=live||!DYYYGetBool(@"DYYYEnableFullScreen")||
+        ![container respondsToSelector:@selector(mediaContainer)]||[(id<DYYYLiveMediaAccess>)container mediaContainer]!=media) return;
+    DYYYFullscreenPlayerState *state=[self state:container];
+    if (state.livePlayer!=player || state.liveMedia!=media) {
+        state.liveAttempted=NO;state.liveChanged=NO;state.liveMediaChanged=NO;
+        state.livePlayer=player;state.liveMedia=media;
+    }
+    UIViewController *controller=[DYYYUtils firstAvailableViewControllerFromView:container];
+    for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
+        UIView *root=controller.viewIfLoaded;
+        DYYYFullscreenPlayerState *ownerState=objc_getAssociatedObject(root,@selector(state:));
+        if (ownerState.rotationOwner==controller) { ownerState.liveContainer=container;break; }
+    }
+    [self refreshLiveMedia:container];
+}
++ (void)refreshLiveMedia:(UIView *)container {
+    if (![NSThread isMainThread] || !container) return;
+    DYYYFullscreenPlayerState *state=objc_getAssociatedObject(container,@selector(state:));
+    UIView *player=state.livePlayer;
+    if (!player||state.livePending||state.applying||![self liveMediaIsStable:container player:player]) return;
+    UIWindow *window=container.window;
+    UIInterfaceOrientation orientation=window.windowScene.interfaceOrientation;
+    BOOL landscape=UIInterfaceOrientationIsLandscape(orientation);
+    CGSize size=window.bounds.size;
+    if (!orientation || ![DYYYFullscreenGeometry isFiniteLayoutRect:window.bounds] ||
+        (landscape ? size.width<=size.height : size.width>=size.height)) return;
+    UIView *media=player.superview;
+    if (!media || state.liveMedia!=media) return;
+    if (!landscape) {
+        if (!state.liveAttempted || state.liveAppliedWindow!=window || state.liveAppliedMedia!=media ||
+            !UIInterfaceOrientationIsLandscape(state.liveAppliedOrientation)) return;
+        // If UIKit already restored either view, it owns that view again.
+        if (!state.liveChanged && !state.liveMediaChanged) {state.liveAttempted=NO;return;}
+    }
+    if (state.liveAttempted&&state.liveAppliedWindow==window&&
+        CGSizeEqualToSize(state.liveAppliedWindowSize,window.bounds.size)&&
+        CGRectEqualToRect(state.liveAppliedContainerBounds,container.bounds)&&state.liveAppliedOrientation==orientation) return;
+    if (![DYYYFullscreenGeometry isFiniteLayoutRect:player.bounds] ||
+        ![DYYYFullscreenGeometry isFiniteLayoutRect:player.frame] ||
+        ![DYYYFullscreenGeometry isFiniteLayoutRect:media.bounds] ||
+        ![DYYYFullscreenGeometry isFiniteLayoutRect:media.frame] ||
+        fabs(media.frame.origin.x-container.bounds.origin.x)>1||fabs(media.frame.origin.y-container.bounds.origin.y)>1) return;
+    BOOL changeMedia=NO,changePlayer=NO;
+    if (landscape) {
+        BOOL full=CGSizeEqualToSize(media.bounds.size,size);
+        BOOL swapped=fabs(media.bounds.size.width-size.height)<=1 && fabs(media.bounds.size.height-size.width)<=1;
+        if (!full && !swapped) return; // Reject mini windows, split or cropped hosts.
+        changeMedia=swapped;
+        changePlayer=fabs(player.bounds.size.width-size.height)<=1 &&
+            player.bounds.size.height<size.height && fabs(player.frame.origin.x-media.bounds.origin.x)<=1;
+        if (!changePlayer) return;
+    } else {
+        changeMedia=state.liveMediaChanged && CGRectEqualToRect(media.frame,state.liveAppliedContainerBounds);
+        changePlayer=state.liveChanged && CGRectEqualToRect(player.frame,state.liveAppliedFrame);
+        if (!changeMedia && !changePlayer) {state.liveAttempted=NO;return;}
+        if (!changeMedia && !CGSizeEqualToSize(media.bounds.size,size)) return;
+    }
+    // Preserve the current native player aspect. No render/Metal view is changed.
+    CGSize nativeAspect=player.bounds.size;
+    CGRect mediaBounds=media.bounds, playerBounds=player.bounds;
+    UIViewController *owner=[DYYYUtils firstAvailableViewControllerFromView:container];
+    __weak UIViewController *weakOwner=owner;
+    DYYYFullscreenPlayerState *ownerState=objc_getAssociatedObject(owner.viewIfLoaded,@selector(state:));
+    NSUInteger ownerEpoch=ownerState.rotationEpoch;
+    CGRect snapshot=container.bounds,windowBounds=window.bounds,playerFrame=player.frame,mediaFrame=media.frame;
+    __weak UIView *weakContainer=container;
+    __weak UIView *weakMedia=media;
+    __weak UIView *weakPlayer=player;
+    __weak UIWindow *weakWindow=window;
+    state.livePending=YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIView *currentContainer=weakContainer,*currentMedia=weakMedia,*currentPlayer=weakPlayer;
+        UIWindow *currentWindow=weakWindow;
+        DYYYFullscreenPlayerState *pending=objc_getAssociatedObject(currentContainer,@selector(state:));
+        if (!pending) return;
+        @try {
+            UIViewController *currentOwner=[DYYYUtils firstAvailableViewControllerFromView:currentContainer];
+            DYYYFullscreenPlayerState *page=objc_getAssociatedObject(currentOwner.viewIfLoaded,@selector(state:));
+            if (!currentOwner||currentOwner!=weakOwner||page.rotationEpoch!=ownerEpoch||
+                !currentWindow||currentContainer.window!=currentWindow||pending.livePlayer!=currentPlayer||
+                pending.liveMedia!=currentMedia||!CGRectEqualToRect(currentMedia.bounds,mediaBounds)||
+                !CGRectEqualToRect(currentPlayer.bounds,playerBounds)||
+                currentPlayer.superview!=currentMedia||currentMedia.superview!=currentContainer||
+                !CGRectEqualToRect(currentContainer.bounds,snapshot)||!CGRectEqualToRect(currentWindow.bounds,windowBounds)||
+                !CGRectEqualToRect(currentPlayer.frame,playerFrame)||!CGRectEqualToRect(currentMedia.frame,mediaFrame)||
+                currentWindow.windowScene.interfaceOrientation!=orientation||
+                ![self liveMediaIsStable:currentContainer player:currentPlayer]) return;
+            CGRect fit=[DYYYFullscreenGeometry aspectFit:nativeAspect inRect:(CGRect){currentMedia.bounds.origin,snapshot.size}];
+            if (!landscape && CGSizeEqualToSize(pending.liveNativeViewport,snapshot.size)) fit=pending.liveNativeFrame;
+            if (![DYYYFullscreenGeometry isFiniteLayoutRect:fit]) return;
+            if (landscape) {
+                pending.liveNativeFrame=playerFrame;
+                pending.liveNativeViewport=CGSizeMake(snapshot.size.height,snapshot.size.width);
+            }
+            pending.liveAttempted=YES;pending.liveAppliedWindow=currentWindow;
+            pending.liveAppliedMedia=currentMedia;
+            pending.liveChanged=NO;pending.liveMediaChanged=NO;
+            pending.liveAppliedWindowSize=currentWindow.bounds.size;
+            pending.liveAppliedContainerBounds=snapshot;pending.liveAppliedOrientation=orientation;
+            pending.applying=YES;
+            // At most one attempt per geometry epoch, even if UIKit later changes it back.
+            if (changeMedia && !CGRectEqualToRect(currentMedia.frame,snapshot)) {
+                currentMedia.frame=snapshot;
+                pending.liveMediaChanged=landscape && CGRectEqualToRect(currentMedia.frame,snapshot);
+            }
+            // A native callback may have reparented/replaced the player while updating media.
+            if (currentPlayer.superview!=currentMedia||currentMedia.superview!=currentContainer||
+                pending.livePlayer!=currentPlayer||currentPlayer.window!=currentWindow||
+                !CGSizeEqualToSize(currentMedia.bounds.size,snapshot.size)) return;
+            if (!changePlayer || !CGRectEqualToRect(currentPlayer.frame,playerFrame) ||
+                !CGRectEqualToRect(currentPlayer.bounds,playerBounds) ||
+                !CGRectEqualToRect(currentWindow.bounds,windowBounds) ||
+                ![self liveMediaIsStable:currentContainer player:currentPlayer]) return;
+            if (!CGRectEqualToRect(currentPlayer.frame,fit)) {
+                currentPlayer.frame=fit;
+                pending.liveAppliedFrame=fit;
+                pending.liveChanged=landscape && CGRectEqualToRect(currentPlayer.frame,fit);
+            }
+        } @catch (__unused NSException *exception) {
+            // Only a new, optional correction failed. Never repeat this geometry epoch.
+        } @finally { pending.applying=NO;pending.livePending=NO; }
+    });
 }
 + (NSString *)contentSourceForController:(UIViewController *)controller {
     // 以当前内容来源为准，不能仅凭它仍挂在首页导航栈中判断。
@@ -200,7 +561,10 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     AWEAwemeDetailTableViewController *detail = (AWEAwemeDetailTableViewController *)controller;
     UITableView *table = [detail tableView];
     CGFloat height = table.bounds.size.height;
-    if (!table.window || height <= 0 || table.bounds.size.width <= 0 || [self hasCommentInWindow:table.window] ||
+    if (!table.window) return;
+    [self state:table].feedSubject=YES;
+    if ([self shouldYieldNativeGeometryForView:table controller:controller]) return;
+    if (height <= 0 || table.bounds.size.width <= 0 || [self hasCommentInWindow:table.window] ||
         table.tracking || table.dragging || table.decelerating || table.numberOfSections != 1) return;
     DYYYFullscreenPlayerState *state = objc_getAssociatedObject(table, @selector(state:));
     if (state.applying) return;

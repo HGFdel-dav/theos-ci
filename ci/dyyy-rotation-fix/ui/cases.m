@@ -1,0 +1,296 @@
+// All calls below are sent to extracted production methods, never a parallel model.
+static void Smoke(void){
+ Reset();UIWindow *w=MakeWindow(390,844);UIView *p=MakeView(w.bounds,w,w);UIView *t=MakeView(CGRectMake(0,47,390,600),p,w);
+ [DYYYFullscreenCoordinator layoutFeedTable:t bottomBarHeight:83];
+ CHECK(t->_writes==0,"table callback does not write");CHECK(Pending()==1,"table queues exactly one block");
+ Drain();CHECK(t->_writes==1,"queued table writes once");CHECK(fabs(t.frame.size.height-797)<.01,"portrait fullscreen height");
+ CHECK(![DYYYFullscreenCoordinator state:t].feedPending,"pending cleared");
+}
+static void FeedAsync(void),FeedSnapshot(void),YieldCases(void),PortraitCases(void),TransitionCases(void),LiveMapping(void),LiveRejects(void),EndWithoutTable(void),LiveQueuedGuards(void),FieldCases(void);
+int main(void){Smoke();FeedAsync();FeedSnapshot();YieldCases();PortraitCases();TransitionCases();LiveMapping();LiveRejects();EndWithoutTable();LiveQueuedGuards();FieldCases();printf("checks=%lu failures=%lu\n",checks,failures);return failures?1:0;}
+
+// Feed table scheduling / snapshot / native-yield cases.
+typedef struct {UIWindow *w;UIView *root,*table;UIViewController *owner;} Feed;
+static Feed NewFeed(void){Reset();Feed f;f.w=MakeWindow(390,844);f.root=MakeView(f.w.bounds,f.w,f.w);f.table=[UITableView new];f.table->_frame=CGRectMake(0,47,390,600);f.table->_bounds=CGRectMake(0,0,390,600);f.table.window=f.w;f.table.superview=f.root;f.table.transform=CGAffineTransformIdentity;f.owner=MakeController(f.root);return f;}
+static void FeedAsync(void){
+ Feed f=NewFeed();gFS=NO;
+ [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:70];
+ CHECK(f.table->_writes==0,"feed: before queue zero writes");CHECK(Pending()==1,"feed: one pending block");
+ [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];
+ CHECK(Pending()==1,"feed: duplicate layouts coalesce");Drain();
+ CHECK(f.table->_writes==1,"feed: exactly one write after queue");CHECK(fabs(f.table.frame.size.height-714)<.01,"feed: latest bottom inset wins");
+ CHECK(![DYYYFullscreenCoordinator state:f.table].feedPending&&!Pending(),"feed: drained pending guard");
+ [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];Drain();
+ CHECK(f.table->_writes==1,"feed: equal target no extra frame write");
+ f=NewFeed();f.table->_reenter=YES;
+ [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];Drain();
+ CHECK(f.table->_writes==1&&!Pending(),"feed: setter reentry cannot enqueue or recurse");
+ CHECK(![DYYYFullscreenCoordinator state:f.table].applying,"feed: applying released after reentry");
+ f=NewFeed();f.table->_throwWrite=YES;
+ [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];BOOL caught=NO;
+ @try{RunNext();}@catch(id e){caught=YES;}
+ DYYYFullscreenPlayerState *s=[DYYYFullscreenCoordinator state:f.table];
+ CHECK(!caught,"feed: rejected frame exception does not escape async layout");CHECK(!s.applying&&!s.feedPending&&!s.hasFeedAttempt,"feed: exception clears guards and retry snapshot");
+ [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];Drain();
+ CHECK(f.table->_writes==2&&fabs(f.table.frame.size.height-797)<.01,"feed: recovers after exception");
+}
+static void FeedSnapshot(void){
+ for(NSUInteger mode=0;mode<9;mode++){
+  Feed f=NewFeed();[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];
+  switch(mode){
+   case 0:f.table.superview=MakeView(f.root.bounds,f.w,f.w);break;
+   case 1:f.table.window=MakeWindow(390,844);break;
+   case 2:f.root.bounds=CGRectMake(0,0,390,843);break;
+   case 3:f.w.bounds=CGRectMake(0,0,390,843);break;
+   case 4:f.w.safeAreaInsets=(UIEdgeInsets){47,0,20,0};break;
+   case 5:f.table->_frame.origin.y=48;break;
+   case 6:f.table.superview=nil;break;
+   case 7:f.table.window=nil;break;
+   case 8:gAnimation=.3;break;
+  }
+  Drain();CHECK(f.table->_writes==0,"feed: changed snapshot rejects queued write");
+  DYYYFullscreenPlayerState *s=objc_getAssociatedObject(f.table,@selector(state:));
+  CHECK(!s.feedPending&&!s.applying,"feed: rejected snapshot clears guard");
+ }
+ Feed f=NewFeed();[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];
+ UIView *replacement=MakeView(f.table.frame,f.root,f.w);Drain();
+ CHECK(f.table->_writes==1&&replacement->_writes==0,"feed: weak receiver identity never redirected to lookalike");
+}
+static void YieldCases(void){
+ Feed f=NewFeed();gAnimation=.2;
+ CHECK([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:f.table controller:nil],"yield: animation in progress");
+ [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];CHECK(!Pending(),"yield: animation skips scheduling");
+ f=NewFeed();Transition *tr=[Transition new];tr.targetTransform=CGAffineTransformIdentity;f.owner.transitionCoordinator=tr;
+ CHECK([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:f.table controller:nil],"yield: identity transition still yields");
+ [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];CHECK(!Pending(),"yield: identity transition no queue");
+ tr.targetTransform=(CGAffineTransform){0,1,-1,0,0,0};
+ CHECK([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:f.table controller:nil],"yield: rotated transition yields");
+ f.owner.transitionCoordinator=nil;UIViewController *parent=MakeController(MakeView(f.w.bounds,f.w,f.w));f.owner.parentViewController=parent;parent.transitionCoordinator=tr;
+ CHECK([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:f.table controller:nil],"yield: ancestor controller transition");
+ f=NewFeed();f.w.windowScene.interfaceOrientation=3;
+ CHECK([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:f.table controller:nil],"yield: landscape orientation before dimensions change");
+ f=NewFeed();f.w.bounds=CGRectMake(0,0,844,390);
+ CHECK([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:f.table controller:nil],"yield: landscape window dimensions");
+ f=NewFeed();f.table.transform=(CGAffineTransform){1,0,0,1,1,0};
+ CHECK([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:f.table controller:nil],"yield: transformed subject");
+ f=NewFeed();f.root.transform=(CGAffineTransform){0,1,-1,0,0,0};
+ CHECK([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:f.table controller:nil],"yield: transformed ancestor");
+ f=NewFeed();f.root.transform=(CGAffineTransform){NAN,0,0,1,0,0};
+ CHECK([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:f.table controller:nil],"yield: nonfinite ancestor");
+ f=NewFeed();gMain=NO;[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];CHECK(!Pending(),"yield: background callback queues nothing");
+}
+static void PortraitCases(void){
+ Feed f=NewFeed();gFS=YES;[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:0];Drain();CHECK(f.table.frame.origin.y==47&&f.table.frame.size.height==797,"portrait: fullscreen subtracts top origin only");
+ f=NewFeed();gFS=NO;[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];Drain();CHECK(f.table.frame.size.height==714,"portrait: normal bottom bar occupies 83");
+ for(NSUInteger mode=0;mode<5;mode++){
+  f=NewFeed();gFS=NO;CGFloat inset=83;
+  if(mode==0)inset=0;if(mode==1)inset=NAN;if(mode==2)inset=-1;
+  if(mode==3)f.w.safeAreaInsets=(UIEdgeInsets){20,0,0,0};
+  if(mode==4)f.table->_frame.size.width=300;
+  CGRect before=f.table.frame;[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:inset];Drain();CHECK(f.table->_writes==0&&CGRectEqualToRect(before,f.table.frame),"portrait: unaffected normal/invalid/narrow page unchanged");
+ }
+ f=NewFeed();gFS=NO;f.table->_frame.size.height=714;[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];Drain();CHECK(f.table->_writes==0,"portrait: already correct native page no change");
+ CHECK(![DYYYFullscreenGeometry isFiniteLayoutRect:CGRectMake(0,0,NAN,4)],"geometry: finite rejects NaN");
+ CHECK(CGRectIsNull([DYYYFullscreenGeometry feedFrame:CGRectMake(0,47,200,600) inParentBounds:f.root.bounds bottomInset:0]),"geometry: feed width mismatch rejected");
+}
+
+static void TransitionCases(void){
+ for(NSUInteger cancel=0;cancel<2;cancel++){
+  Feed f=NewFeed();Transition *tr=[Transition new];tr.targetTransform=CGAffineTransformIdentity;
+  NSUInteger epoch=[DYYYFullscreenCoordinator beginLiveTransition:f.owner coordinator:tr];
+  CHECK(epoch!=0&&[DYYYFullscreenCoordinator isLiveTransitionActiveForController:f.owner],"transition: begin marks owner active");
+  [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];
+  CHECK(!Pending()&&f.table->_writes==0,"transition: active native layout not overwritten");
+  [DYYYFullscreenCoordinator endLiveTransition:f.owner epoch:epoch cancelled:cancel];
+  CHECK(f.table->_writes==0&&f.root->_needsLayout==1,"transition: completion only requests layout, never writes");
+  CHECK(Pending()==1,"transition: finish/cancel queue restoration");
+  RunNext();CHECK(f.table->_writes==0&&Pending()==1,"transition: restoration schedules table outside completion");
+  Drain();CHECK(f.table->_writes==1&&f.table.frame.size.height==797,"transition: ended or cancelled epoch restores portrait table");
+  CHECK(![DYYYFullscreenCoordinator isLiveTransitionActiveForController:f.owner],"transition: finished state inactive");
+ }
+ Feed f=NewFeed();Transition *tr=[Transition new];NSUInteger old=[DYYYFullscreenCoordinator beginLiveTransition:f.owner coordinator:tr];
+ [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];
+ NSUInteger newer=[DYYYFullscreenCoordinator beginLiveTransition:f.owner coordinator:tr];
+ [DYYYFullscreenCoordinator endLiveTransition:f.owner epoch:old cancelled:YES];
+ CHECK(!Pending()&&[DYYYFullscreenCoordinator isLiveTransitionActiveForController:f.owner],"transition: stale completion cannot end newer epoch");
+ [DYYYFullscreenCoordinator endLiveTransition:f.owner epoch:newer cancelled:NO];
+ NSUInteger newest=[DYYYFullscreenCoordinator beginLiveTransition:f.owner coordinator:tr];Drain();
+ CHECK(f.table->_writes==0&&[DYYYFullscreenCoordinator isLiveTransitionActiveForController:f.owner],"transition: stale queued completion rejected after next begin");
+ [DYYYFullscreenCoordinator endLiveTransition:f.owner epoch:newest cancelled:NO];[DYYYFullscreenCoordinator leaveLiveTransition:f.owner];Drain();
+ CHECK(f.table->_writes==0,"transition: leave invalidates queued finish");
+ f=NewFeed();old=[DYYYFullscreenCoordinator beginLiveTransition:f.owner coordinator:tr];
+ [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];[DYYYFullscreenCoordinator leaveLiveTransition:f.owner];
+ [DYYYFullscreenCoordinator endLiveTransition:f.owner epoch:old cancelled:YES];Drain();
+ DYYYFullscreenPlayerState *s=objc_getAssociatedObject(f.root,@selector(state:));
+ CHECK(!s.rotationActive&&!s.livePending&&!s.pendingLiveFeedTable,"transition: leave clears active/pending/table");
+ CHECK(!f.table->_writes&&!Pending(),"transition: completion after leave does nothing");
+ f=NewFeed();CHECK([DYYYFullscreenCoordinator beginLiveTransition:f.owner coordinator:nil]==0,"transition: no coordinator no epoch");
+ gMain=NO;CHECK([DYYYFullscreenCoordinator beginLiveTransition:f.owner coordinator:tr]==0,"transition: off-main begin refused");gMain=YES;
+ s=[DYYYFullscreenCoordinator state:f.root];s.rotationEpoch=(NSUInteger)-1;
+ CHECK([DYYYFullscreenCoordinator beginLiveTransition:f.owner coordinator:tr]==1,"transition: wrapped epoch never zero");
+}
+
+typedef struct {UIWindow *w;UIView *root,*media;HTSLive4LayerContainerView *container;TTPlayerView2 *player;UIViewController *owner;} Live;
+static void InitView(UIView *v,CGRect r,UIView *parent,UIWindow *w){v->_frame=r;v->_bounds=(CGRect){CGPointZero,r.size};v.superview=parent;v.window=w;v.transform=CGAffineTransformIdentity;}
+static Live NewLive(BOOL landscape){
+ Reset();Live l;l.w=MakeWindow(landscape?844:390,landscape?390:844);l.root=MakeView(l.w.bounds,l.w,l.w);l.owner=MakeController(l.root);
+ l.container=[HTSLive4LayerContainerView new];InitView(l.container,l.w.bounds,l.root,l.w);
+ l.media=MakeView(CGRectMake(0,0,390,844),l.container,l.w);l.container.mediaContainer=l.media;
+ l.player=[TTPlayerView2 new];InitView(l.player,CGRectMake(0,0,390,219.375),l.media,l.w);return l;
+}
+static void LiveMapping(void){
+ Live l=NewLive(YES);CGRect native=l.player.frame;CGFloat ratio=l.player.bounds.size.width/l.player.bounds.size.height;
+ [DYYYFullscreenCoordinator observeLivePlayer:l.player];
+ CHECK(l.player->_writes==0&&l.media->_writes==0&&Pending()==1,"live: observe queues with no synchronous write");
+ CHECK([DYYYFullscreenCoordinator state:l.container].livePlayer==l.player,"live: maps exact same player to container");
+ [DYYYFullscreenCoordinator observeLivePlayer:l.player];CHECK(Pending()==1,"live: repeated same player coalesces");Drain();
+ CHECK(CGRectEqualToRect(l.media.frame,l.container.bounds),"live: mediaContainer fills landscape bounds");
+ CHECK(fabs(l.player.frame.size.width/l.player.frame.size.height-ratio)<1e-9,"live: current native player aspect preserved");
+ CHECK(fabs(l.player.frame.size.height-390)<.001&&fabs(l.player.frame.origin.x-75.3333333333)<.001,"live: landscape centered aspect fit");
+ CHECK(l.media->_writes==1&&l.player->_writes==1,"live: one write per needed view");
+ DYYYFullscreenPlayerState *s=[DYYYFullscreenCoordinator state:l.container];CHECK(s.liveAttempted&&!s.livePending&&!s.applying,"live: mapped epoch recorded and guards cleared");
+ for(NSUInteger i=0;i<6;i++){[DYYYFullscreenCoordinator observeLivePlayer:l.player];[DYYYFullscreenCoordinator refreshLiveMedia:l.container];}
+ CHECK(!Pending()&&l.player->_writes==1,"live: same geometry epoch never retries");
+ l.player->_frame=native;l.player->_bounds.size=native.size;[DYYYFullscreenCoordinator refreshLiveMedia:l.container];
+ CHECK(!Pending()&&l.player->_writes==1,"live: native reverting frame does not cause feedback loop");
+ // Already native landscape is a valid one-shot observation, with no geometry mutation.
+ l=NewLive(YES);InitView(l.media,l.w.bounds,l.container,l.w);InitView(l.player,l.w.bounds,l.media,l.w);
+ [DYYYFullscreenCoordinator observeLivePlayer:l.player];Drain();
+ CHECK(l.media->_writes==0&&l.player->_writes==0&&CGRectEqualToRect(l.player.frame,CGRectMake(0,0,844,390)),"live: native 844x390 stays unchanged");
+ l=NewLive(NO);native=l.player.frame;[DYYYFullscreenCoordinator observeLivePlayer:l.player];Drain();
+ CHECK(!Pending()&&!l.player->_writes&&!l.media->_writes&&CGRectEqualToRect(l.player.frame,native),"live: ordinary portrait never adapted");
+ l=NewLive(YES);[DYYYFullscreenCoordinator observeLivePlayer:l.player];Drain();
+ l.w.bounds=CGRectMake(0,0,390,844);l.w.windowScene.interfaceOrientation=1;l.container.bounds=l.w.bounds;
+ [DYYYFullscreenCoordinator refreshLiveMedia:l.container];CHECK(Pending()==1,"live: previously mapped landscape may return portrait");Drain();
+ CHECK(CGRectEqualToRect(l.media.frame,l.container.bounds)&&fabs(l.player.frame.size.width-390)<.01&&fabs(l.player.frame.size.height-219.375)<.01,"live: mapped portrait uses native aspect not stretch");
+ CHECK(![DYYYFullscreenCoordinator state:l.container].livePending,"live: return-to-portrait pending cleared");
+}
+static void LiveRejects(void){
+ for(NSUInteger mode=0;mode<14;mode++){
+  Live l=NewLive(YES);
+  switch(mode){
+   case 0:l.container.mediaContainer=MakeView(l.media.frame,l.container,l.w);break;
+   case 1:l.media.superview=l.root;break;
+   case 2:l.player.superview=l.container;break;
+   case 3:l.player.hidden=YES;break;
+   case 4:l.media.hidden=YES;break;
+   case 5:l.root.hidden=YES;break;
+   case 6:l.media.transform=(CGAffineTransform){1,0,0,1,3,0};break;
+   case 7:l.player.transform=(CGAffineTransform){2,0,0,2,0,0};break;
+   case 8:l.container.bounds=CGRectMake(0,0,843,388);break;
+   case 9:l.media->_frame.origin.x=4;break;
+   case 10:l.player.window=MakeWindow(844,390);break;
+   case 11:gAgreement=NO;break;
+   case 12:gAnimation=.2;break;
+   case 13:l.owner.transitionCoordinator=[Transition new];break;
+  }
+  [DYYYFullscreenCoordinator observeLivePlayer:l.player];Drain();
+  CHECK(!l.media->_writes&&!l.player->_writes&&!Pending(),"live: wrong media/hierarchy/hidden/transformed/unstable rejected");
+ }
+ Live l=NewLive(YES);LiveSubclass *sub=[LiveSubclass new];InitView(sub,l.container.frame,l.root,l.w);sub.mediaContainer=l.media;l.media.superview=sub;
+ [DYYYFullscreenCoordinator observeLivePlayer:l.player];Drain();CHECK(!l.player->_writes&&!Pending(),"live: container subclass is unknown hierarchy, exact class required");
+ l=NewLive(YES);UIView *unknown=MakeView(l.player.frame,l.media,l.w);[DYYYFullscreenCoordinator observeLivePlayer:unknown];Drain();CHECK(!unknown->_writes&&!Pending(),"live: unknown player class rejected");
+ l=NewLive(YES);TTPlayerSubclass *child=[TTPlayerSubclass new];InitView(child,l.player.frame,l.media,l.w);[DYYYFullscreenCoordinator observeLivePlayer:child];Drain();CHECK(child->_writes==1,"live: valid TTPlayerView2 subclass permitted");
+}
+
+static void EndWithoutTable(void){
+ for(NSUInteger cancel=0;cancel<2;cancel++){
+  Live l=NewLive(YES);Transition *tr=[Transition new];NSUInteger epoch=[DYYYFullscreenCoordinator beginLiveTransition:l.owner coordinator:tr];
+  [DYYYFullscreenCoordinator observeLivePlayer:l.player];
+  DYYYFullscreenPlayerState *rootState=objc_getAssociatedObject(l.root,@selector(state:));
+  CHECK(rootState.liveContainer==l.container&&!rootState.pendingLiveFeedTable,"live finish: observes container while transition has no table");
+  CHECK(!Pending()&&!l.player->_writes,"live finish: active transition owns geometry");
+  [DYYYFullscreenCoordinator endLiveTransition:l.owner epoch:epoch cancelled:cancel];
+  CHECK(l.player->_writes==0&&Pending()==1,"live finish: completion queues but does not modify media");
+  RunNext();CHECK(Pending()==1&&!l.player->_writes,"live finish: finish block refreshes media without table");
+  Drain();CHECK(l.media->_writes==1&&l.player->_writes==1,"live finish: finish/cancel adapts recorded container without table");
+ }
+ Live l=NewLive(YES);Transition *tr=[Transition new];NSUInteger e=[DYYYFullscreenCoordinator beginLiveTransition:l.owner coordinator:tr];
+ [DYYYFullscreenCoordinator observeLivePlayer:l.player];[DYYYFullscreenCoordinator endLiveTransition:l.owner epoch:e cancelled:YES];
+ [DYYYFullscreenCoordinator leaveLiveTransition:l.owner];Drain();
+ CHECK(!l.player->_writes&&!l.media->_writes,"live finish: leave prevents stale container restore");
+}
+
+static UIView *gDetachAfterMediaWrite;
+static void DetachLivePlayerAfterMediaWrite(UIView *v){(void)v;if(gDetachAfterMediaWrite)gDetachAfterMediaWrite.superview=nil;}
+static void LiveQueuedGuards(void){
+ Live l=NewLive(YES);[DYYYFullscreenCoordinator observeLivePlayer:l.player];
+ CHECK(Pending()==1,"live guard: initial geometry queued");l.player->_frame.origin.y=2;RunNext();
+ DYYYFullscreenPlayerState *s=[DYYYFullscreenCoordinator state:l.container];
+ CHECK(!l.player->_writes&&!l.media->_writes,"live guard: player frame snapshot mismatch refuses writes");CHECK(!s.livePending&&!s.applying,"live guard: stale snapshot clears guards");
+ l=NewLive(YES);[DYYYFullscreenCoordinator observeLivePlayer:l.player];l.container.bounds=CGRectMake(0,0,843,390);RunNext();
+ s=[DYYYFullscreenCoordinator state:l.container];CHECK(!l.player->_writes&&!l.media->_writes&&!s.livePending,"live guard: container snapshot change clears pending");
+ l=NewLive(YES);[DYYYFullscreenCoordinator observeLivePlayer:l.player];l.media.window=MakeWindow(844,390);RunNext();
+ s=[DYYYFullscreenCoordinator state:l.container];CHECK(!l.player->_writes&&!s.livePending,"live guard: child window identity mismatch refuses/clears");
+ l=NewLive(YES);l.media->_throwWrite=YES;[DYYYFullscreenCoordinator observeLivePlayer:l.player];RunNext();
+ s=[DYYYFullscreenCoordinator state:l.container];CHECK(!l.player->_writes&&s.liveAttempted&&!s.livePending&&!s.applying,"live guard: exception becomes one consumed attempt and finally clears");
+ [DYYYFullscreenCoordinator refreshLiveMedia:l.container];CHECK(!Pending(),"live guard: caught failure does not spin retry");
+ l=NewLive(YES);gDetachAfterMediaWrite=l.player;gAfterFrameWrite=DetachLivePlayerAfterMediaWrite;
+ [DYYYFullscreenCoordinator observeLivePlayer:l.player];RunNext();gAfterFrameWrite=NULL;gDetachAfterMediaWrite=nil;
+ s=[DYYYFullscreenCoordinator state:l.container];CHECK(l.media->_writes==1&&!l.player->_writes,"live guard: reparent during first write blocks second player write");CHECK(!s.livePending&&!s.applying,"live guard: reparent return clears both guards");
+ l=NewLive(YES);UIView *chain=l.root;
+ for(NSUInteger i=0;i<18;i++)chain=MakeView(l.w.bounds,chain,l.w);
+ l.container.superview=chain;[DYYYFullscreenCoordinator observeLivePlayer:l.player];Drain();
+ CHECK(!l.media->_writes&&!l.player->_writes&&!Pending(),"live guard: unknown over-depth hierarchy never adapted");
+}
+
+// Real incident geometry and page changes in each direction; no device/timing claims.
+static void FieldCases(void){
+ for(int expanded=0;expanded<2;expanded++){
+  Live l=NewLive(YES);CGRect portrait=CGRectMake(0,170,390,293);
+  InitView(l.player,portrait,l.media,l.w);
+  if(expanded)InitView(l.media,l.w.bounds,l.container,l.w);
+  [DYYYFullscreenCoordinator observeLivePlayer:l.player];Drain();
+  CGRect fit=l.player.frame;
+  CHECK(l.media->_writes==(expanded?0:1)&&l.player->_writes==1,"incident: correct only stale levels");
+  CHECK(fabs(fit.size.height-390)<.01&&fabs(fit.size.width-390.0*390/293)<.01&&fabs(CGRectGetMidX(fit)-422)<.01,"incident: 390x293 centered and kept proportional inside 844x390");
+  l.w.bounds=CGRectMake(0,0,390,844);l.w.windowScene.interfaceOrientation=1;l.container.bounds=l.w.bounds;
+  if(expanded)InitView(l.media,l.w.bounds,l.container,l.w);
+  [DYYYFullscreenCoordinator refreshLiveMedia:l.container];Drain();
+  CHECK(CGRectEqualToRect(l.player.frame,portrait),"incident: return to previous native y, no portrait re-centering");
+ }
+ Live l=NewLive(YES);[DYYYFullscreenCoordinator observeLivePlayer:l.player];Drain();
+ l.w.bounds=CGRectMake(0,0,390,844);l.w.windowScene.interfaceOrientation=1;l.container.bounds=l.w.bounds;
+ CGRect own=CGRectMake(0,90,390,211);InitView(l.player,own,l.media,l.w);
+ [DYYYFullscreenCoordinator refreshLiveMedia:l.container];Drain();
+ CHECK(CGRectEqualToRect(l.player.frame,own),"fresh native portrait position wins");
+ l=NewLive(YES);InitView(l.player,CGRectMake(0,0,132,90),l.media,l.w);
+ [DYYYFullscreenCoordinator observeLivePlayer:l.player];Drain();CHECK(!l.player->_writes&&!l.media->_writes,"small player stays native");
+ Feed f=NewFeed();UIView *sibling=MakeView(f.w.bounds,f.w,f.w);UIViewController *live=MakeController(sibling);
+ [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];
+ NSUInteger e=[DYYYFullscreenCoordinator beginLiveTransition:live coordinator:[Transition new]];
+ [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];Drain();
+ CHECK(!f.table->_writes,"same window: unrelated controller chain blocked during rotation");
+ [DYYYFullscreenCoordinator endLiveTransition:live epoch:e cancelled:YES];Drain();
+ CHECK(f.table->_needsLayout==1&&!f.table->_writes,"same window: ask sibling to recompute on cancel");
+ [DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];Drain();
+ CHECK(f.table->_writes==1&&f.table.frame.origin.y==47,"same window: home origin preserved on resume");
+ f.table->_frame.size.height=600;
+ for(int i=0;i<10;i++){[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];Drain();}
+ CHECK(f.table->_writes==1,"repeated identical native proposals do not fight UIKit");
+ gFS=NO;[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:70];Drain();
+ CHECK(f.table.frame.size.height==727,"fullscreen switch invalidates old snapshot");
+ f=NewFeed();UITableView *t=(UITableView *)f.table;f.owner.contentView=t;
+ for(int i=0;i<3;i++){
+  t.tracking=i==0;t.dragging=i==1;t.decelerating=i==2;
+  [DYYYFullscreenCoordinator layoutFeedTable:t bottomBarHeight:83];Drain();
+  [DYYYFullscreenCoordinator reconcileDetailPaging:f.owner];
+  CHECK(!t->_writes&&!t->updates,"no write during tracking, dragging, or deceleration");
+ }
+ t.tracking=NO;t.dragging=NO;t.decelerating=NO;
+ [DYYYFullscreenCoordinator layoutFeedTable:t bottomBarHeight:83];Drain();
+ CHECK(t->_writes==1&&t.bounds.size.height==797,"stable page uses remaining feed height");
+ NSInteger pages[]={0,1,2,1,0};
+ for(int i=0;i<5;i++){
+  t->index=pages[i];t->page=-1;t->cached=704;
+  [DYYYFullscreenCoordinator reconcileDetailPaging:f.owner];
+  CHECK(t->page==pages[i]&&t->updates==i+1&&t->cached==797,"page cache repair preserves current index up and down");
+  [DYYYFullscreenCoordinator reconcileDetailPaging:f.owner];
+  CHECK(t->updates==i+1,"page cache already aligned has no second update");
+ }
+ CHECK([DYYYFullscreenCoordinator heightForDetailRow:704 table:t controller:f.owner]==797,"detail row height equals viewport");
+ t->cached=670;f.owner.transitionCoordinator=[Transition new];
+ [DYYYFullscreenCoordinator reconcileDetailPaging:f.owner];CHECK(t->updates==5,"identity transition cannot rebuild page cache");
+ f.owner.transitionCoordinator=nil;gFS=NO;
+ CHECK([DYYYFullscreenCoordinator heightForDetailRow:704 table:t controller:f.owner]==704,"disabled layout returns native row height");
+}

@@ -54,14 +54,25 @@ static BOOL DYYYTraceActiveCore(void) {
     }
     return YES;
 }
+// 固定阶段字面量，绝不传路径。即使线程创建失败也不在 UI 线程输出。
+extern void DYYYNSLog(NSString *format, ...);
+static void DYYYTraceReport(const char *stage, int error) {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        @autoreleasepool {
+            @try { DYYYNSLog(@"[DYYYRotationStore] v=%@ stage=%s errno=%d",DYYY_VERSION,stage,error); }
+            @catch (__unused NSException *e) {}
+        }
+    });
+}
 static BOOL DYYYTraceStartStore(void) {
     if (gTraceStoreAttempted) return gTraceStoreStarted;
     gTraceStoreAttempted=YES;
     /* No filesystem calls here: the C worker creates/checks/opens the private directory. */
-    NSString *dir=[NSHomeDirectory() stringByAppendingPathComponent:@"Library/DYYYRotationDiagnostics"];
+    NSString *home=NSHomeDirectory();
     NSString *name=[NSString stringWithFormat:@"rotation-%@-p%d-%llu.jsonl",DYYY_VERSION,getpid(),
         (unsigned long long)(CACurrentMediaTime()*1000000.0)];
-    gTraceStoreStarted=DYYYTraceStoreStart(dir.fileSystemRepresentation,name.UTF8String);
+    gTraceStoreStarted=DYYYTraceStoreStartInHome(home.fileSystemRepresentation,name.UTF8String,DYYYTraceReport);
+    if (!gTraceStoreStarted) DYYYTraceReport("start",errno);
     return gTraceStoreStarted;
 }
 static NSString *DYYYTraceObject(id object) {
