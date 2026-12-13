@@ -252,7 +252,7 @@
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>label</key>
-			<string>按键触感 · 待接入</string>
+			<string>字母键轻触反馈 · 未真机验证</string>
 			<key>key</key>
 			<string>nativeTapHapticFeedbackEnabled</string>
 			<key>defaults</key>
@@ -260,7 +260,7 @@
 			<key>default</key>
 			<false/>
 			<key>enabled</key>
-			<false/>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>

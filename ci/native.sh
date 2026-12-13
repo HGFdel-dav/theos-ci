@@ -5,7 +5,7 @@ export CC="$(xcrun --sdk macosx --find clang)"
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export PATH="$(dirname "$CC"):$PATH"
 status=0
-for name in run_cloud run_gesture cloud_run_lifecycle run_next run_appearance; do
+for name in run_cloud run_gesture cloud_run_lifecycle run_next run_appearance run_release; do
   python3 "plugin/tests/$name.py" "$GITHUB_WORKSPACE/ci-out/$name" || status=1
 done
 for opt in O0 O2; do

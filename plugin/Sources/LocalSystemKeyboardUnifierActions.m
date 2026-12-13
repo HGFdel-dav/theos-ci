@@ -77,7 +77,8 @@ BOOL local_systemkeyboardunifier_canPerformAction(LKUAction action,id keyboard,i
  if(!NSThread.isMainThread||!field||!layout.window||!current||!current()||!local_systemkeyboardunifier_builtinAction(action))return NO;
  if([field conformsToProtocol:@protocol(UITextInput)]&&[(id<UITextInput>)field markedTextRange])return NO;
  switch(action) {
-  case LKU_SYMBOL:case LKU_TEXT:return local_systemkeyboardunifier_textQueue(keyboard,layout,key,text)!=nil&&current();
+  case LKU_SYMBOL:return NO; /* Only native release can substitute a symbol. */
+  case LKU_TEXT:return local_systemkeyboardunifier_textQueue(keyboard,layout,key,text)!=nil&&current();
   case LKU_NEWLINE:case LKU_DATE:return local_systemkeyboardunifier_textQueue(keyboard,layout,key,@"x")!=nil&&current();
   case LKU_SELECT_WORD:return local_systemkeyboardunifier_edit(field,@"select:",layout,current,NO);
   case LKU_SELECT_ALL:return local_systemkeyboardunifier_edit(field,@"selectAll:",layout,current,NO);
@@ -106,7 +107,8 @@ BOOL local_systemkeyboardunifier_canPerformAction(LKUAction action,id keyboard,i
 BOOL local_systemkeyboardunifier_sendAction(LKUAction action,id keyboard,id field,UIView *layout,id key,id execution,NSString *text,BOOL (^current)(void)) {
  if(!local_systemkeyboardunifier_canPerformAction(action,keyboard,field,layout,key,text,current))return NO;
  switch(action) {
-  case LKU_SYMBOL:case LKU_TEXT:return local_systemkeyboardunifier_textAction(keyboard,layout,key,execution,text,current);
+  case LKU_SYMBOL:return NO; /* Only native release can substitute a symbol. */
+  case LKU_TEXT:return local_systemkeyboardunifier_textAction(keyboard,layout,key,execution,text,current);
   case LKU_NEWLINE:return local_systemkeyboardunifier_textAction(keyboard,layout,key,execution,@"\n",current);
   case LKU_DATE:{NSDateFormatter *f=[NSDateFormatter new];f.locale=[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];f.dateFormat=@"yyyy-MM-dd";return local_systemkeyboardunifier_textAction(keyboard,layout,key,execution,[f stringFromDate:NSDate.date],current);}
   case LKU_SELECT_WORD:return local_systemkeyboardunifier_edit(field,@"select:",layout,current,YES);

@@ -18,7 +18,10 @@ int main(void){@autoreleasepool{
   assert(!local_systemkeyboardunifier_appearanceColorHex(0,0,x,1));
   assert(!local_systemkeyboardunifier_appearanceColorHex(0,0,0,x));
  }
- NSDictionary *original=@{@"enabled":@YES,@"nativeCandidateGradientEnabled":@NO,@"lightBackgroundColor":@"#123456",@"gestureText":@{@"Q.up":@"keep"}};
+ assert(local_systemkeyboardunifier_validPreference(@"nativeTapHapticFeedbackEnabled",@NO));
+ assert(local_systemkeyboardunifier_validPreference(@"nativeTapHapticFeedbackEnabled",@YES));
+ assert(!local_systemkeyboardunifier_validPreference(@"nativeTapHapticFeedbackEnabled",@1));
+ NSDictionary *original=@{@"enabled":@YES,@"nativeCandidateGradientEnabled":@NO,@"nativeTapHapticFeedbackEnabled":@NO,@"lightBackgroundColor":@"#123456",@"gestureText":@{@"Q.up":@"keep"}};
  NSMutableDictionary *draft=[original mutableCopy];
  draft[@"lightBackgroundColor"]=@"#FF000080";
  assert(local_systemkeyboardunifier_validPreferences(draft));

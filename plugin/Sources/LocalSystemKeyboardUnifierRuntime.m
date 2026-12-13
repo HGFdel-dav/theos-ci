@@ -6,6 +6,7 @@
 #import "LocalSystemKeyboardUnifierConstants.h"
 #import <objc/message.h>
 #import <substrate.h>
+#import "LocalSystemKeyboardUnifierRelease.h"
 #include <limits.h>
 #include <math.h>
 #import <QuartzCore/QuartzCore.h>
@@ -63,7 +64,7 @@ static void local_systemkeyboardunifier_recordFrame(id root,id key,CGRect f) {
 }
 
 @interface LocalSystemKeyboardUnifierTouchSession : NSObject {
-@public LKUTracker tracker; LKUSettings options;
+@public LKUTracker tracker; LKUSettings options; LKURelease releaseState;
 }
 @property(nonatomic,weak) UIView *layout;
 @property(nonatomic,weak) id field;
@@ -76,6 +77,7 @@ static void local_systemkeyboardunifier_recordFrame(id root,id key,CGRect f) {
 @property(nonatomic) BOOL suppressing;
 @property(nonatomic) BOOL invalid;
 @property(nonatomic) BOOL holdWaiting;
+@property(nonatomic) BOOL finishing;
 @end
 @implementation LocalSystemKeyboardUnifierTouchSession
 @end
@@ -165,7 +167,7 @@ static void local_systemkeyboardunifier_suppress(LocalSystemKeyboardUnifierTouch
  @finally {s.suppressing=NO;}
 }
 static void local_systemkeyboardunifier_invalidate(LocalSystemKeyboardUnifierTouchSession *s) {
- if(!s)return;s.invalid=YES;
+ if(!s)return;s.invalid=YES;local_systemkeyboardunifier_releaseClose(&s->releaseState);
  local_systemkeyboardunifier_step(&s->tracker,&s->options,s->tracker.context,LKU_CANCEL_EVENT,s->tracker.gesture_id,s->tracker.key,0,0,0);
  /* No layout mutation here: delayed invalidation can run after a new down. */
 }
@@ -221,7 +223,7 @@ static void local_systemkeyboardunifier_begin(UIView *layout,id key,CGPoint poin
  if(!NSThread.isMainThread||!layout.window||!touch||touch.phase!=UITouchPhaseBegan||touch.window!=layout.window||!isfinite(point.x)||!isfinite(point.y))return;
  NSDictionary *p=[[LocalSystemKeyboardUnifierConfig local_systemkeyboardunifier_shared] local_systemkeyboardunifier_snapshot];
  LKUSettings options=local_systemkeyboardunifier_options(p);
- if(!options.enabled||(!options.symbols_enabled&&!options.optional_enabled&&!options.dismiss_down))return;
+ if(!options.enabled||(!options.symbols_enabled&&!options.optional_enabled&&!options.dismiss_down&&!local_systemkeyboardunifier_pref(p,@"nativeTapHapticFeedbackEnabled")))return;
  int index=local_systemkeyboardunifier_keyIndex(key);id keyboard=local_systemkeyboardunifier_keyboard();
  id field=local_systemkeyboardunifier_get(keyboard,@"delegateAsResponder"),plane=local_systemkeyboardunifier_get(layout,@"keyplane");
  if(field!=local_systemkeyboardunifier_observedField){local_systemkeyboardunifier_observedField=field;local_systemkeyboardunifier_advanceSession();}
@@ -285,7 +287,7 @@ static void local_systemkeyboardunifier_willMoveWindow(id self,SEL cmd,UIWindow 
 }
 static void local_systemkeyboardunifier_setActive(id self,SEL cmd,id key) {
  LocalSystemKeyboardUnifierTouchSession *s=objc_getAssociatedObject(self,&local_systemkeyboardunifier_sessionKey);
- if(NSThread.isMainThread&&s&&!s.suppressing&&key!=s.key){
+ if(NSThread.isMainThread&&s&&!s.suppressing&&key!=s.key&&!(s.finishing&&!key)){
   local_systemkeyboardunifier_giveToNative(&s->tracker);
   if(s->tracker.owner==2)local_systemkeyboardunifier_invalidate(s);
  }
@@ -298,7 +300,45 @@ static NSString *local_systemkeyboardunifier_text(LocalSystemKeyboardUnifierTouc
  id texts=s.configuration[@"gestureText"],text=[texts isKindOfClass:NSDictionary.class]?texts[binding]:nil;
  return [text isKindOfClass:NSString.class]?text:nil;
 }
+static char local_systemkeyboardunifier_releaseKey;
+static id (*local_systemkeyboardunifier_oldFactoryQ)(id,SEL,id,id,unsigned long long);
+static id (*local_systemkeyboardunifier_oldFactoryI)(id,SEL,id,id,unsigned int);
+static BOOL local_systemkeyboardunifier_factoryAvailable(void){return local_systemkeyboardunifier_oldFactoryQ!=NULL||local_systemkeyboardunifier_oldFactoryI!=NULL;}
+static BOOL local_systemkeyboardunifier_liveRelease(LocalSystemKeyboardUnifierTouchSession *s,UIView *layout){
+ UITouch *touch=s.touch;
+ return touch&&touch.phase==UITouchPhaseEnded&&touch.window&&touch.window==layout.window&&layout==s.layout&&
+  local_systemkeyboardunifier_current(s)&&objc_getAssociatedObject(layout,&local_systemkeyboardunifier_sessionKey)==s;
+}
+static id local_systemkeyboardunifier_factory(id self,SEL cmd,id string,id key,uint64_t flags,BOOL wide){
+ LocalSystemKeyboardUnifierTouchSession *s=NSThread.isMainThread?objc_getAssociatedObject(self,&local_systemkeyboardunifier_releaseKey):nil;
+ LKUReleaseRoute route=LKU_RELEASE_PASS;BOOL substituted=NO;id originalString=string;
+ if(s&&!s->releaseState.closed){
+  /* Detach before any getters, including text validation. Re-entry is native. */
+  objc_setAssociatedObject(self,&local_systemkeyboardunifier_releaseKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  unsigned letter=[string isKindOfClass:NSString.class]&&[string length]==1?[string characterAtIndex:0]:0;
+  route=local_systemkeyboardunifier_releaseTake(&s->releaseState,s->tracker.gesture_id,(uintptr_t)(__bridge void *)key,letter,flags,local_systemkeyboardunifier_liveRelease(s,self));
+  if(route==LKU_RELEASE_SYMBOL){
+   const char *symbol=local_systemkeyboardunifier_symbol(s->tracker.key);
+   if(symbol){NSString *candidate=[NSString stringWithUTF8String:symbol];if(candidate){string=candidate;substituted=YES;}}
+  }
+ }
+ id event=wide?local_systemkeyboardunifier_oldFactoryQ(self,cmd,string,key,flags):local_systemkeyboardunifier_oldFactoryI(self,cmd,string,key,(unsigned int)flags);
+ /* The captured upstream selector is a factory, not a submitter. If it cannot
+    construct the replacement, request the original event once and never queue. */
+ if(!event&&substituted)event=wide?local_systemkeyboardunifier_oldFactoryQ(self,cmd,originalString,key,flags):local_systemkeyboardunifier_oldFactoryI(self,cmd,originalString,key,(unsigned int)flags);
+ if(event&&route==LKU_RELEASE_TAP&&local_systemkeyboardunifier_liveRelease(s,self)){
+  @try{
+   static UIImpactFeedbackGenerator *feedback;
+   if(!feedback)feedback=[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+   [feedback impactOccurred];
+  }@catch(NSException *exception){ (void)exception; /* Feedback must never cancel native input. */ }
+ }
+ return event;
+}
+static id local_systemkeyboardunifier_factoryQ(id self,SEL cmd,id string,id key,unsigned long long flags){return local_systemkeyboardunifier_factory(self,cmd,string,key,flags,YES);}
+static id local_systemkeyboardunifier_factoryI(id self,SEL cmd,id string,id key,unsigned int flags){return local_systemkeyboardunifier_factory(self,cmd,string,key,flags,NO);}
 static BOOL local_systemkeyboardunifier_canClaim(LocalSystemKeyboardUnifierTouchSession *s,LKUResult r) {
+ if(r.action==LKU_SYMBOL)return local_systemkeyboardunifier_factoryAvailable()&&local_systemkeyboardunifier_current(s)&&local_systemkeyboardunifier_get(s.layout,@"activeKey")==s.key;
  return local_systemkeyboardunifier_current(s)&&local_systemkeyboardunifier_canSuppress(s.layout)&&
   local_systemkeyboardunifier_canPerformAction(r.action,s.keyboard,s.field,s.layout,s.key,local_systemkeyboardunifier_text(s,r),^BOOL{return local_systemkeyboardunifier_current(s);});
 }
@@ -332,32 +372,58 @@ static void local_systemkeyboardunifier_drag(id self,SEL cmd,id object) {
  LKUResult r=local_systemkeyboardunifier_step(&s->tracker,&s->options,now,LKU_MOVE_EVENT,s->tracker.gesture_id,s->tracker.key,p.x,p.y,ms);
  if(r.decision==LKU_PREVIEW&&local_systemkeyboardunifier_canClaim(s,r)&&local_systemkeyboardunifier_claim(&s->tracker,local_systemkeyboardunifier_context(s),r.gesture_id))return;
  if(r.decision==LKU_ABORT)local_systemkeyboardunifier_invalidate(s);
- if(local_systemkeyboardunifier_routeMove(&s->tracker,now,r,p.x,p.y,ms)!=LKU_FORWARD)return;
+ if(local_systemkeyboardunifier_releaseMove(&s->tracker,now,r,p.x,p.y,ms)!=LKU_FORWARD)return;
  local_systemkeyboardunifier_oldDrag(self,cmd,object);
 }
 static void (*local_systemkeyboardunifier_oldUp)(id,SEL,id,id);
 static void local_systemkeyboardunifier_up(id self,SEL cmd,id object,id execution) {
  LocalSystemKeyboardUnifierTouchSession *s=objc_getAssociatedObject(self,&local_systemkeyboardunifier_sessionKey);
- if(!s||!NSThread.isMainThread||![object isKindOfClass:UITouch.class]||s.touch!=object){local_systemkeyboardunifier_oldUp(self,cmd,object,execution);return;}
- UITouch *touch=object;
- if(touch.phase==UITouchPhaseCancelled||touch.window!=s.layout.window||!local_systemkeyboardunifier_current(s))local_systemkeyboardunifier_invalidate(s);
- if(!s.invalid){
-  if(s->tracker.owner!=2&&local_systemkeyboardunifier_get(self,@"activeKey")!=s.key)local_systemkeyboardunifier_giveToNative(&s->tracker);
-  CGPoint p=[touch locationInView:s.layout];
-  LKUResult r=local_systemkeyboardunifier_step(&s->tracker,&s->options,local_systemkeyboardunifier_context(s),LKU_UP_EVENT,s->tracker.gesture_id,s->tracker.key,p.x,p.y,CACurrentMediaTime()*1000);
-  if(r.decision==LKU_PROPOSE&&local_systemkeyboardunifier_canClaim(s,r)&&local_systemkeyboardunifier_claim(&s->tracker,local_systemkeyboardunifier_context(s),r.gesture_id)){
-   LKUAction action=local_systemkeyboardunifier_commit(&s->tracker,local_systemkeyboardunifier_context(s),r.gesture_id);
-   local_systemkeyboardunifier_suppress(s);
-   BOOL (^current)(void)=^BOOL{return local_systemkeyboardunifier_current(s);};
-   if(action==LKU_NATIVE||!local_systemkeyboardunifier_sendAction(action,s.keyboard,s.field,s.layout,s.key,execution,local_systemkeyboardunifier_text(s,r),current))local_systemkeyboardunifier_invalidate(s);
-  }else if(s->tracker.owner==2||r.decision==LKU_ABORT)local_systemkeyboardunifier_invalidate(s);
-  else local_systemkeyboardunifier_giveToNative(&s->tracker);
+ if(NSThread.isMainThread){
+  LocalSystemKeyboardUnifierTouchSession *outer=objc_getAssociatedObject(self,&local_systemkeyboardunifier_releaseKey);
+  if(outer)local_systemkeyboardunifier_releaseClose(&outer->releaseState);
  }
- local_systemkeyboardunifier_suppress(s);
- if(objc_getAssociatedObject(self,&local_systemkeyboardunifier_sessionKey)==s)objc_setAssociatedObject(self,&local_systemkeyboardunifier_sessionKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
- /* Existing native completion is retained; setActiveKey:nil is NOT proof of
-    consuming touchInfo/retest. Runtime/release gates remain hard-blocked. */
- local_systemkeyboardunifier_oldUp(self,cmd,object,execution);
+ if(!s||!NSThread.isMainThread||![object isKindOfClass:UITouch.class]||s.touch!=object){local_systemkeyboardunifier_oldUp(self,cmd,object,execution);return;}
+ if(s.finishing){
+  local_systemkeyboardunifier_releaseClose(&s->releaseState);
+  local_systemkeyboardunifier_oldUp(self,cmd,object,execution);return;
+ }
+ s.finishing=YES;
+ UITouch *touch=object;
+ @try {
+  if(!local_systemkeyboardunifier_liveRelease(s,self))local_systemkeyboardunifier_invalidate(s);
+  LKUAction action=LKU_NATIVE;
+  LKUReleaseRoute route=LKU_RELEASE_PASS;
+  if(!s.invalid){
+   if(s->tracker.owner!=2&&local_systemkeyboardunifier_get(self,@"activeKey")!=s.key)local_systemkeyboardunifier_giveToNative(&s->tracker);
+   CGPoint p=[touch locationInView:s.layout];double ms=CACurrentMediaTime()*1000;
+   LKUResult r=local_systemkeyboardunifier_step(&s->tracker,&s->options,local_systemkeyboardunifier_context(s),LKU_UP_EVENT,s->tracker.gesture_id,s->tracker.key,p.x,p.y,ms);
+   if(r.decision==LKU_PROPOSE&&local_systemkeyboardunifier_canClaim(s,r)&&local_systemkeyboardunifier_claim(&s->tracker,local_systemkeyboardunifier_context(s),r.gesture_id)){
+    action=local_systemkeyboardunifier_commit(&s->tracker,local_systemkeyboardunifier_context(s),r.gesture_id);
+    if(action==LKU_NATIVE)local_systemkeyboardunifier_invalidate(s);
+    else if(action!=LKU_SYMBOL){
+     local_systemkeyboardunifier_suppress(s);
+     BOOL (^current)(void)=^BOOL{return local_systemkeyboardunifier_current(s);};
+     if(!local_systemkeyboardunifier_sendAction(action,s.keyboard,s.field,s.layout,s.key,execution,local_systemkeyboardunifier_text(s,r),current))local_systemkeyboardunifier_invalidate(s);
+    }
+   }else if(s->tracker.owner==2||r.decision==LKU_ABORT)local_systemkeyboardunifier_invalidate(s);
+   if(!s.invalid&&(action==LKU_SYMBOL||r.decision==LKU_PASS)&&local_systemkeyboardunifier_factoryAvailable()){
+    BOOL live=local_systemkeyboardunifier_get(self,@"activeKey")==s.key&&local_systemkeyboardunifier_liveRelease(s,self);
+    route=local_systemkeyboardunifier_releaseEnd(&s->tracker,LKU_RELEASE_PASS,action,(uintptr_t)(__bridge void *)s.key,live,local_systemkeyboardunifier_pref(s.configuration,@"nativeTapHapticFeedbackEnabled"),ms,&s->releaseState);
+   }
+  }
+  if(route!=LKU_RELEASE_PASS){
+   objc_setAssociatedObject(self,&local_systemkeyboardunifier_releaseKey,s,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }else{
+   /* setActiveKey:nil is NOT proof of consumption for optional actions. */
+   if(action!=LKU_SYMBOL)local_systemkeyboardunifier_suppress(s);
+   if(objc_getAssociatedObject(self,&local_systemkeyboardunifier_sessionKey)==s)objc_setAssociatedObject(self,&local_systemkeyboardunifier_sessionKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+  local_systemkeyboardunifier_oldUp(self,cmd,object,execution);
+ }@finally{
+  local_systemkeyboardunifier_releaseClose(&s->releaseState);
+  if(objc_getAssociatedObject(self,&local_systemkeyboardunifier_releaseKey)==s)objc_setAssociatedObject(self,&local_systemkeyboardunifier_releaseKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  if(objc_getAssociatedObject(self,&local_systemkeyboardunifier_sessionKey)==s)objc_setAssociatedObject(self,&local_systemkeyboardunifier_sessionKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+ }
 }
 static void local_systemkeyboardunifier_processHold(id self,SEL cmd,BOOL nativeCallback) {
  LocalSystemKeyboardUnifierTouchSession *s=objc_getAssociatedObject(self,&local_systemkeyboardunifier_sessionKey);
@@ -396,7 +462,7 @@ static void local_systemkeyboardunifier_render(id self,SEL cmd,id contents,id tr
  if(!NSThread.isMainThread)return;
  NSDictionary *p=[[LocalSystemKeyboardUnifierConfig local_systemkeyboardunifier_shared] local_systemkeyboardunifier_snapshot];
  if(!local_systemkeyboardunifier_pref(p,@"enabled"))return;
- if(!local_systemkeyboardunifier_pref(p,@"symbolSwipeEnabled")&&!local_systemkeyboardunifier_pref(p,@"optionalGesturesEnabled")&&!local_systemkeyboardunifier_pref(p,@"nativeSwipeToDismissKeyboardEnabled"))return;
+ if(!local_systemkeyboardunifier_pref(p,@"symbolSwipeEnabled")&&!local_systemkeyboardunifier_pref(p,@"optionalGesturesEnabled")&&!local_systemkeyboardunifier_pref(p,@"nativeSwipeToDismissKeyboardEnabled")&&!local_systemkeyboardunifier_pref(p,@"nativeTapHapticFeedbackEnabled"))return;
  id keyboard=local_systemkeyboardunifier_keyboard(),field=local_systemkeyboardunifier_get(keyboard,@"delegateAsResponder");
  if(!local_systemkeyboardunifier_allowedInput(keyboard,field)){local_systemkeyboardunifier_refreshSoon();return;}
  id key=objc_getAssociatedObject(traits,&local_systemkeyboardunifier_traitKey);
@@ -475,6 +541,11 @@ void local_systemkeyboardunifier_installKeyboardHooks(void) {
   if(!local_systemkeyboardunifier_methodMatches(c,NSSelectorFromString(name),NO,"v",@[@"@",@"@"]))return;
  if(!local_systemkeyboardunifier_methodMatches(c,@selector(willMoveToWindow:),NO,"v",@[@"@"]))return;
  if(![c isSubclassOfClass:UIView.class]||!local_systemkeyboardunifier_methodMatches(c,@selector(layoutSubviews),NO,"v",@[]))return;
+ SEL makeEvent=sel_registerName("createKeyEventForStringAction:forKey:inputFlags:");
+ if(local_systemkeyboardunifier_methodMatches(c,makeEvent,NO,"@",@[@"@",@"@",@"Q"]))
+  MSHookMessageEx(c,makeEvent,(IMP)local_systemkeyboardunifier_factoryQ,(IMP *)&local_systemkeyboardunifier_oldFactoryQ);
+ else if(local_systemkeyboardunifier_methodMatches(c,makeEvent,NO,"@",@[@"@",@"@",@"I"]))
+  MSHookMessageEx(c,makeEvent,(IMP)local_systemkeyboardunifier_factoryI,(IMP *)&local_systemkeyboardunifier_oldFactoryI);
  local_systemkeyboardunifier_sessions=[NSHashTable weakObjectsHashTable];
  local_systemkeyboardunifier_layouts=[NSHashTable weakObjectsHashTable];
  MSHookMessageEx(c,@selector(layoutSubviews),(IMP)local_systemkeyboardunifier_layoutSubviews,(IMP *)&local_systemkeyboardunifier_oldLayout);

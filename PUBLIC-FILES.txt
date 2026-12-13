@@ -54,6 +54,8 @@ plugin/Sources/LocalSystemKeyboardUnifierPaths.h
 plugin/Sources/LocalSystemKeyboardUnifierPlane.c
 plugin/Sources/LocalSystemKeyboardUnifierPlane.h
 plugin/Sources/LocalSystemKeyboardUnifierPreferences.h
+plugin/Sources/LocalSystemKeyboardUnifierRelease.c
+plugin/Sources/LocalSystemKeyboardUnifierRelease.h
 plugin/Sources/LocalSystemKeyboardUnifierRime.c
 plugin/Sources/LocalSystemKeyboardUnifierRime.h
 plugin/Sources/LocalSystemKeyboardUnifierRuntime.h
@@ -71,6 +73,7 @@ plugin/tests/gesture_native.c
 plugin/tests/hello_inspect_native.py
 plugin/tests/move_native.c
 plugin/tests/plane_native.c
+plugin/tests/release_native.c
 plugin/tests/rime_archive.py
 plugin/tests/rime_limits.c
 plugin/tests/rime_native.c
@@ -79,3 +82,4 @@ plugin/tests/run_appearance.py
 plugin/tests/run_cloud.py
 plugin/tests/run_gesture.py
 plugin/tests/run_next.py
+plugin/tests/run_release.py
