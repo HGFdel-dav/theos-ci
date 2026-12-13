@@ -339,15 +339,19 @@ jobs:
               raise SystemExit("non-system dependency: " + "; ".join(bad))
           print(f"dylib_deps=PASS ({len([l for l in lines if l.strip()])} entries)")
           PY
-          # The transport entry points must be compiled in, not imported.
-          nm -gU "$DY/LocalNativeVoice.dylib" | tee "$OUT_DIR/dylib-undefined.txt"
+          # The transport entry points must be compiled into the tweak, not left
+          # as imports. `nm -u` lists undefined symbols only, so any hit here
+          # means the static archive was not actually linked in.
+          nm -u "$DY/LocalNativeVoice.dylib" > "$OUT_DIR/dylib-undefined.txt" || true
           python3 - "$OUT_DIR/dylib-undefined.txt" <<'PY'
           import pathlib, sys
-          text = pathlib.Path(sys.argv[1]).read_text()
-          for name in ("nv_transport_start", "nv_transport_push", "nv_transport_finish", "nv_transport_cancel"):
-              if name in text:
+          lines = [l.strip() for l in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+          undefined = {l.split()[-1] for l in lines if l.strip()}
+          for name in ("_nv_transport_start", "_nv_transport_push",
+                       "_nv_transport_finish", "_nv_transport_cancel"):
+              if name in undefined:
                   raise SystemExit(f"{name} is still an undefined import")
-          print("transport_linked=PASS (no unresolved transport imports)")
+          print(f"transport_linked=PASS (undefined symbols checked: {len(undefined)})")
           PY
           echo "dylib_bytes=$(stat -f%z "$DY/LocalNativeVoice.dylib")" | tee "$OUT_DIR/dylib-size.txt"
 
