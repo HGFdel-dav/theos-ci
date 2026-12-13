@@ -2,6 +2,7 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && $(uname -s) == Darwin ]]
 export CC="$(xcrun --sdk macosx --find clang)"
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export PATH="$(dirname "$CC"):$PATH"
 status=0
 for name in run_cloud run_gesture cloud_run_lifecycle; do

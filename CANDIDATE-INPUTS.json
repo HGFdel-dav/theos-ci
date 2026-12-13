@@ -1,7 +1,7 @@
 {
   "Hooks/LocalSystemKeyboardUnifierMain.xm": "5edf2ffa4533de97b6c8c84b140a475d231d365997b12cfd9fbe7427be957406",
   "LocalSystemKeyboardUnifier.plist": "eee561aa2954a7e16b7bafc36824b6ef822dee9eeecf7900aa9f5dbafb3e8c8d",
-  "LocalSystemKeyboardUnifierBuild.mk": "d78e11bc1a55e93b0f81c92fe93b1cf6c2bef46845b5b8651022aa0f5db3ce0c",
+  "LocalSystemKeyboardUnifierBuild.mk": "6cc19d64407165a76e9d70a483cee0a2aecff09645eda2b37faf8557676b9c40",
   "LocalSystemKeyboardUnifierPrefs/LocalSystemKeyboardUnifierRootListController.h": "9d3e30e83f04090de8b9c19a450f3d1b96bfe79b49865fc09eedfc45f6573802",
   "LocalSystemKeyboardUnifierPrefs/LocalSystemKeyboardUnifierRootListController.m": "91c0cc09d754466a5f3e84033bea1d0c92ad2497bfde483a4667fe9482194bb2",
   "LocalSystemKeyboardUnifierPrefs/Makefile": "0e92d8281e39cac96d8a09448749193a799c7552905e1a625d627eed0f68d943",
