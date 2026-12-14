@@ -2,6 +2,7 @@
 CANDIDATE-INPUTS.json
 PUBLIC-FILES.txt
 SOURCE-INPUTS.sha256
+ci/activation.c
 ci/appearance_foundation.m
 ci/bindings_foundation.m
 ci/check_deb.sh
@@ -10,6 +11,7 @@ ci/cloud_foundation.m
 ci/compile.sh
 ci/delivery.py
 ci/inspect_build.py
+ci/journal_foundation.m
 ci/ldid.py
 ci/macho_verify.py
 ci/native.sh
@@ -39,6 +41,7 @@ plugin/Resources/us-qwerty-keymap.json
 plugin/Sources/LocalSystemKeyboardUnifierABI.h
 plugin/Sources/LocalSystemKeyboardUnifierABI.m
 plugin/Sources/LocalSystemKeyboardUnifierActions.m
+plugin/Sources/LocalSystemKeyboardUnifierActivation.h
 plugin/Sources/LocalSystemKeyboardUnifierAppearance.h
 plugin/Sources/LocalSystemKeyboardUnifierAppearance.m
 plugin/Sources/LocalSystemKeyboardUnifierAppearanceCore.c
@@ -58,8 +61,11 @@ plugin/Sources/LocalSystemKeyboardUnifierCloudLifecycle.h
 plugin/Sources/LocalSystemKeyboardUnifierConfig.h
 plugin/Sources/LocalSystemKeyboardUnifierConfig.m
 plugin/Sources/LocalSystemKeyboardUnifierConstants.h
+plugin/Sources/LocalSystemKeyboardUnifierDiagnostics.h
+plugin/Sources/LocalSystemKeyboardUnifierDiagnostics.m
 plugin/Sources/LocalSystemKeyboardUnifierGesture.c
 plugin/Sources/LocalSystemKeyboardUnifierGesture.h
+plugin/Sources/LocalSystemKeyboardUnifierJournal.h
 plugin/Sources/LocalSystemKeyboardUnifierPaths.h
 plugin/Sources/LocalSystemKeyboardUnifierPlane.c
 plugin/Sources/LocalSystemKeyboardUnifierPlane.h

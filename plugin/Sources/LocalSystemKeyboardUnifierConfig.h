@@ -9,4 +9,5 @@
 - (id)local_systemkeyboardunifier_valueForKey:(NSString *)key defaultValue:(id)defaultValue;
 - (void)local_systemkeyboardunifier_reload;
 - (NSDictionary *)local_systemkeyboardunifier_snapshot;
+- (void)local_systemkeyboardunifier_refreshAsync;
 @end

@@ -1,3 +1,5 @@
+#import "LocalSystemKeyboardUnifierDiagnostics.h"
+#import "LocalSystemKeyboardUnifierActivation.h"
 #import <Foundation/Foundation.h>
 #import "LocalSystemKeyboardUnifierRuntime.h"
 #import "LocalSystemKeyboardUnifierAppearance.h"
@@ -16,25 +18,32 @@ static BOOL local_systemkeyboardunifier_notesHost(void) {
            os.majorVersion == 15 && os.minorVersion == 5;
 }
 static void local_systemkeyboardunifier_activateIfNeeded(void) {
-    static BOOL started;
-    if (!NSThread.isMainThread || started || !local_systemkeyboardunifier_notesHost()) return;
-    if (![[LocalSystemKeyboardUnifierConfig local_systemkeyboardunifier_shared] local_systemkeyboardunifier_isEnabled]) return;
-    if (!NSClassFromString(@"UIKeyboardLayoutStar") || !NSClassFromString(@"UIKeyboardImpl")) return;
-    started = YES;
-    local_systemkeyboardunifier_installKeyboardHooks();
-    local_systemkeyboardunifier_installAppearance();
+    static LKUProbeBudget budget;
+    if (!NSThread.isMainThread || !local_systemkeyboardunifier_notesHost()) return;
+    BOOL enabled=[[LocalSystemKeyboardUnifierConfig local_systemkeyboardunifier_shared] local_systemkeyboardunifier_isEnabled];
+    if (!LKUProbeBegin(&budget,enabled)) return;
+    BOOL keyboard=local_systemkeyboardunifier_installKeyboardHooks();
+    BOOL appearance=local_systemkeyboardunifier_installAppearance();
+    if (LKUProbeFinish(&budget,!keyboard||!appearance)) LKUReport(LKURetryLimit);
 }
 %ctor {
     @autoreleasepool {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!local_systemkeyboardunifier_notesHost()) return;
+            LKUReport(LKULoad);
             static dispatch_once_t once;
             dispatch_once(&once, ^{
                 NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
                 for (NSString *event in @[LocalSystemKeyboardUnifierPreferencesChanged,
-                       UIApplicationDidBecomeActiveNotification, UIKeyboardWillShowNotification]) {
+                       UIApplicationDidBecomeActiveNotification, UIKeyboardWillShowNotification, UIKeyboardDidShowNotification]) {
                     [center addObserverForName:event object:nil queue:NSOperationQueue.mainQueue
                                     usingBlock:^(NSNotification *note) {
+                        if ([note.name isEqual:UIApplicationDidBecomeActiveNotification]) {
+                            LKUReport(LKUForeground);
+                            [[LocalSystemKeyboardUnifierConfig local_systemkeyboardunifier_shared] local_systemkeyboardunifier_refreshAsync];
+                        } else if ([note.name isEqual:UIKeyboardDidShowNotification]) {
+                            LKUReport(LKUKeyboardShown);
+                        }
                         local_systemkeyboardunifier_activateIfNeeded();
                     }];
                 }

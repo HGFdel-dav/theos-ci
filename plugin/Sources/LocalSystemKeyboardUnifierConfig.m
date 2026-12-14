@@ -1,3 +1,4 @@
+#import "LocalSystemKeyboardUnifierDiagnostics.h"
 #import "LocalSystemKeyboardUnifierConfig.h"
 #import "LocalSystemKeyboardUnifierPreferences.h"
 
@@ -14,6 +15,7 @@
 static void local_systemkeyboardunifier_preferencesDidChange(CFNotificationCenterRef center, void *observer,
                                           CFStringRef name, const void *object, CFDictionaryRef info) {
     LocalSystemKeyboardUnifierConfig *config = (__bridge LocalSystemKeyboardUnifierConfig *)observer;
+    LKUReport(LKUNotice);
     dispatch_async(config.reloadQueue, ^{
         [config local_systemkeyboardunifier_reload];
     });
@@ -45,8 +47,23 @@ static void local_systemkeyboardunifier_preferencesDidChange(CFNotificationCente
     return self;
 }
 
+- (void)local_systemkeyboardunifier_refreshAsync {
+    dispatch_async(self.reloadQueue, ^{ [self local_systemkeyboardunifier_reload]; });
+}
+
 - (void)local_systemkeyboardunifier_reload {
-    self.snapshot = local_systemkeyboardunifier_readPreferences();
+    NSString *path=local_systemkeyboardunifier_preferencesPath();
+    BOOL safe=local_systemkeyboardunifier_writablePreferencePath(path);
+    NSDictionary *values=safe?local_systemkeyboardunifier_readPlist(path):nil;
+    BOOL valid=values && local_systemkeyboardunifier_validPreferences(values);
+    LKUReport(!safe?LKUPathError:!values?LKUReadError:!valid?LKUSchemaError:LKUConfigOK);
+    NSDictionary *next=valid?values:@{};
+    if(valid){
+        LKUReport([values[@"enabled"] isEqual:@YES]?LKUEnabled:LKUDisabled);
+        LKUReport([values[@"symbolSwipeEnabled"] isEqual:@YES]?LKUSymbolsOn:LKUSymbolsOff);
+    }
+    if([self.snapshot isEqual:next])return;
+    self.snapshot=next;
     dispatch_async(dispatch_get_main_queue(), ^{
         [[NSNotificationCenter defaultCenter] postNotificationName:LocalSystemKeyboardUnifierPreferencesChanged object:self];
     });

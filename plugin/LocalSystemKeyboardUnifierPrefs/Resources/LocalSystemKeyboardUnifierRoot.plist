@@ -10,7 +10,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>备忘录试用版 0.1.5</string>
+			<string>备忘录试用版 0.1.6</string>
 			<key>footerText</key>
 			<string>仅在自带备忘录试用。打开总开关和需要的功能，再调出系统英文或简体拼音 26 键键盘。默认关闭；不处理密码框，不读取旧插件设置。离线词库和云候选尚未接入。</string>
 		</dict>
@@ -411,6 +411,44 @@
 			<string>云候选状态</string>
 			<key>default</key>
 			<string>未接入系统候选栏</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>运行诊断 · 0.1.6</string>
+			<key>footerText</key>
+			<string>仅在本地保留最近 96 条状态。没有记录不代表未加载。不会记录输入内容。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>查看诊断日志</string>
+			<key>action</key>
+			<string>local_systemkeyboardunifier_showJournal</string>
+			<key>enabled</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>导出诊断日志</string>
+			<key>action</key>
+			<string>local_systemkeyboardunifier_exportJournal</string>
+			<key>enabled</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>清空诊断日志</string>
+			<key>action</key>
+			<string>local_systemkeyboardunifier_clearJournal</string>
+			<key>enabled</key>
+			<true/>
 		</dict>
 	</array>
 </dict>

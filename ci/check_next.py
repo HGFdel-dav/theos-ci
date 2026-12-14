@@ -20,10 +20,14 @@ check('no_install_goal', 'filter-out $(_LKU_PACKAGE_GOALS),$(MAKECMDGOALS)' in b
 check('cloud_scope',all(x in build for x in ['LKU_PACKAGE_CANDIDATE','GITHUB_ACTIONS','GITHUB_REPOSITORY','GITHUB_REF','GITHUB_EVENT_NAME','GITHUB_RUN_ATTEMPT','Darwin','override ARCHS = arm64e','override TARGET = iphone:clang:15.5:15.0','override FINALPACKAGE = 1']))
 check('real_package_and_recheck',all(x in compile_sh for x in ['make -C plugin package','ci/verify_package.py','ci/inspect_build.py','${#packages[@]} == 1']) and all(x in deb_sh for x in ['dpkg-deb -I','dpkg-deb -c','dpkg-deb -e','dpkg-deb -x','ci/delivery.py','ci/verify_package.py']))
 check('host_only', plistlib.loads((r/'plugin'/(name+'.plist')).read_bytes())=={'Filter':{'Bundles':['com.apple.mobilenotes']}} and all(t in main for t in ['@"com.apple.mobilenotes"','bundle.bundlePath.pathExtension','os.majorVersion == 15 && os.minorVersion == 5','!local_systemkeyboardunifier_notesHost()']))
-check('activation_lifecycle',main.index('local_systemkeyboardunifier_isEnabled')<main.index('started = YES;')<main.index('local_systemkeyboardunifier_installKeyboardHooks();')<main.index('local_systemkeyboardunifier_installAppearance();') and all(t in main for t in ['dispatch_get_main_queue()', 'dispatch_once(&once', 'LocalSystemKeyboardUnifierPreferencesChanged','UIKeyboardWillShowNotification','UIApplicationDidBecomeActiveNotification','|| started ||']))
-install=s[s.index('void local_systemkeyboardunifier_installKeyboardHooks(void) {'):]
-check('runtime_required_interfaces', install.index('if(!wide&&!narrow)return;')<install.index('installed=YES;')<install.index('MSHookMessageEx(') and install.count('Class factory=')==1 and all(x in install.split('installed=YES;')[0] for x in ['!NSThread.isMainThread','if(installed)return','touchDragged:', 'touchUp:executionContext:', 'touchesCancelled:withEvent:', 'renderKeyContents:withTraits:', 'traitsForKey:onKeyplane:']))
-check('single_install',all('if(installed)return;' in (source/(name+x+'.m')).read_text() for x in ('Runtime','Appearance','AppearanceTraits','AppearanceViews')))
+check('activation_lifecycle',main.index('local_systemkeyboardunifier_isEnabled')<main.index('LKUProbeBegin')<main.index('local_systemkeyboardunifier_installKeyboardHooks();')<main.index('local_systemkeyboardunifier_installAppearance();')<main.index('LKUProbeFinish') and 'started = YES' not in main and all(t in main for t in ['dispatch_get_main_queue()', 'dispatch_once(&once', 'LocalSystemKeyboardUnifierPreferencesChanged','UIKeyboardWillShowNotification','UIApplicationDidBecomeActiveNotification','UIKeyboardDidShowNotification']))
+install=s[s.index('BOOL local_systemkeyboardunifier_installKeyboardHooks(void) {'):]
+check('runtime_required_interfaces',install.count('Class factory=')==1 and all(x in install for x in ['!NSThread.isMainThread','touchDragged:', 'touchUp:executionContext:', 'touchesCancelled:withEvent:', 'renderKeyContents:withTraits:', 'traitsForKey:onKeyplane:','active&&(wide||narrow)','(!four||','(!three||','!local_systemkeyboardunifier_methodMatches(c,NSSelectorFromString(name)']))
+check('single_install',all('LKUReserve(' in (source/(name+x+'.m')).read_text() and 'LKUConfirm(' in (source/(name+x+'.m')).read_text() for x in ('Runtime','Appearance','AppearanceTraits','AppearanceViews')))
+for bit in ['LKUBaseLayout','LKUTraits','LKURenderer','LKUTouches','LKUEvents','LKUHoldAction']:
+ section=install.split('LKUReserve(r,'+bit+',')[1].split('LKUConfirm(r,'+bit+',')
+ check('register_'+bit,len(section)==2 and 'MSHookMessageEx(' in section[0] and 'LKUReserve(' not in section[0])
+check('drawing_independent',install.index('LKUConfirm(r,LKURenderer')<install.index('SEL down4')<install.index('SEL makeEvent') and 'if(!wide&&!narrow)return' not in install)
 check('native_passthrough',all('local_systemkeyboardunifier_old'+t+'(self,cmd,' in s for t in ('Began','Cancelled','Ended','Up','Drag','Down3','Down4')) and 'isSecureTextEntry",YES' in s and 'markedTextRange' in s)
 check('no_network_or_migration_entry',all(t not in main+s for t in ['beginWithSnapshot:', 'migratePreferences(', 'NSURLSession','rimeRead(']))
 check('native_render_once',s.count('local_systemkeyboardunifier_renderIMP(self,cmd,contents,traits);')==1)
@@ -48,7 +52,7 @@ check('panel_numeric_normalization','local_systemkeyboardunifier_panelValue(key,
 check('panel_pslist_cache','if (!_specifiers)' in prefs and '_specifiers=items' in prefs and 'PSListController' in (r/'plugin'/(name+'Prefs')/(name+'RootListController.h')).read_text())
 for p in (r/'plugin').rglob('*.plist'):plistlib.loads(p.read_bytes())
 info=plistlib.loads((r/'plugin'/(name+'Prefs')/'Resources/Info.plist').read_bytes());panel=plistlib.loads((r/'plugin'/(name+'Prefs')/('Resources/'+name+'Root.plist')).read_bytes())
-check('version_unified',info['CFBundleVersion']==info['CFBundleShortVersionString']=='0.1.5' and 'Version: 0.1.5\n' in (r/'plugin/control').read_text() and '0.1.5' in panel['items'][0]['label'])
+check('version_unified',info['CFBundleVersion']==info['CFBundleShortVersionString']=='0.1.6' and 'Version: 0.1.6\n' in (r/'plugin/control').read_text() and '0.1.6' in panel['items'][0]['label'])
 check('all_switches_opt_in',all(x.get('default') is False for x in panel['items'] if x['cell']=='PSSwitchCell'))
 check('master_present',sum(x.get('key')=='enabled' and x['cell']=='PSSwitchCell' and x.get('enabled') is True for x in panel['items'])==1)
 paths=(source/(name+'Paths.h')).read_text(); store=(source/(name+'Preferences.h')).read_text(); config=(source/(name+'Config.m')).read_text()
@@ -72,7 +76,7 @@ check('appearance_opt_in',all(sum(x.get('key')==k and x.get('default') is False 
 check('editor_cancel_save_remove',all(x in prefs.split('editColor:')[1] for x in ['UIAlertActionStyleCancel handler:nil','validAppearanceColor(key,text)','save:nil key:key','save:text key:key']))
 check('view_readbacks',v.count('local_systemkeyboardunifier_styleConfirm(')==3 and 'colorWithPatternImage:image' in v and 'backgroundDefault(target)' in v)
 check('view_cleanup',all(x in v for x in ['didMoveToWindow','UIKeyboardWillHideNotification','LocalSystemKeyboardUnifierPreferencesChanged','styleResizeBudget','weakObjectsHashTable','styleTarget(master','isSecureTextEntry','UIInputSetHostView']))
-check('shared_traits', 'if(!local_systemkeyboardunifier_hasSharedTraits()&&' in tr and 'shadowTraits(self,cmd,key,plane,(IMP)local_systemkeyboardunifier_traitsIMP)' in s and 'styleLeaveKey(' in tr)
+check('shared_traits', 'local_systemkeyboardunifier_hasSharedTraits()' in tr and 'originalPublicTraits' not in tr and s.count('MSHookMessageEx(factory,')==1 and 'shadowTraits(self,cmd,key,plane,(IMP)local_systemkeyboardunifier_traitsIMP)' in s and 'styleLeaveKey(' in tr)
 check('appearance_regression_in_ci','run_next run_appearance run_release; do' in sh and 'ci/appearance_foundation.m' in sh and '"$out/appearance-$opt"' in sh)
 actions=(source/(name+'Actions.m')).read_text()
 check('no_parallel_symbol_queue',actions.count('case LKU_SYMBOL:return NO;')==2 and 'else if(action!=LKU_SYMBOL){' in s)
@@ -88,5 +92,12 @@ check('single_touch_and_cancel_preserved','event.allTouches.count==1' in s and '
 check('release_native_cleanup',all(x in s for x in ['if(objc_getAssociatedObject(self,&local_systemkeyboardunifier_sessionKey)==s)','local_systemkeyboardunifier_invalidate(s);','local_systemkeyboardunifier_retire(self);','!(s.finishing&&!key)']))
 
 
+journal=(source/(name+'Journal.h')).read_text();diag=(source/(name+'Diagnostics.m')).read_text()
+check('diagnostics_entry',all(any(x.get('action')=='local_systemkeyboardunifier_'+k for x in panel['items']) and 'local_systemkeyboardunifier_'+k+' {' in prefs for k in ['showJournal','exportJournal','clearJournal']))
+check('journal_bounds',all(x in journal for x in ['O_NOFOLLOW','LOCK_NB','next.count>96','st.st_nlink!=1','st.st_size>16384','writablePreferencePath(prefs)','LKUValidRows(rows)','LKUValidRows(next)']))
+check('log_scope',all(x not in journal+diag for x in ['NSURLSession','UIPasteboard','representedString','gestureText','insertText','NSLog(','syslog(']) and 'atomic_fetch_or' in diag)
+check('log_chain',all(x in main+config+s+prefs for x in ['LKURecordSave();','LKUReport(LKUNotice)','LKUConfigOK','LKUReport(LKULoad)','LKUReport(LKULayoutHit)','LKUReport(LKUQwerty)','LKUReport(LKUOverlayAttached)']))
+check('activation_test','ci/activation.c' in sh)
+check('journal_native_coverage','ci/journal_foundation.m' in sh and 'LKUFileJournal(path,events,clear)' in journal)
 record={'scope':'local AST/plist/structure and textual adapter wiring; not Objective-C compilation or UI execution','checks':checks,'native_apple':'NOT_RUN','ios_compile':'NOT_RUN','units':units,'inputs':{str(p.relative_to(r)):hashlib.sha256(p.read_bytes()).hexdigest()for p in [source/(name+'Runtime.m'),source/(name+'Bindings.h'),source/(name+'Gesture.c'),r/'ci/native.sh']}}
 (out/'RESULT.json').write_text(json.dumps(record,ensure_ascii=False,indent=2)+'\n');print('PASS',len(checks),'local source checks; Apple UIKit/Foundation NOT_RUN')

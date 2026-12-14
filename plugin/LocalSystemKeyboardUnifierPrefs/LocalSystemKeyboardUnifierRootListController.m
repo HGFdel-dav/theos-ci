@@ -1,3 +1,61 @@
+#import "LocalSystemKeyboardUnifierJournal.h"
+static void LKURecordSave(void){
+ dispatch_async(LKUJournalQueue(),^{ (void)LKUJournal(@[@(LKUConfigSaved)],NO); });
+}
+static NSString *LKUSummary(NSArray *rows){
+ NSArray *labels=@[@"备忘录内插件已启动",
+@"运行端已读回配置",
+@"设置路径未通过检查",
+@"设置缺失或不可读",
+@"配置格式不合法",
+@"运行端总开关：开",
+@"运行端总开关：关",
+@"运行端副字符：开",
+@"运行端副字符：关",
+@"收到设置通知",
+@"备忘录回到前台",
+@"收到键盘显示通知",
+@"布局入口未就绪",
+@"布局入口就绪",
+@"已收到布局回调",
+@"绘制链路未就绪",
+@"绘制入口就绪",
+@"已收到绘制回调",
+@"触摸链路未就绪",
+@"触摸入口就绪",
+@"上滑提交链路未就绪",
+@"上滑提交入口就绪",
+@"长按链路未就绪",
+@"长按入口就绪",
+@"外观入口未确认",
+@"至少一项外观入口就绪",
+@"本进程检查次数已用完，部分接口未就绪",
+@"输入环境不适用",
+@"键位身份校验未通过",
+@"已识别 26 键",
+@"键位坐标未收齐或不适用",
+@"副字符图层已挂载",
+@"手势入口就绪",
+@"反馈入口就绪",
+@"手势入口未就绪",
+@"反馈入口未就绪",
+@"绘制特征入口未就绪",
+@"已收到绘制特征",
+@"外观视图未就绪",
+@"已有外观视图入口",
+@"设置端保存、读回并发出通知"];
+ NSMutableString *report=[NSMutableString stringWithString:@"统一键盘增强 0.1.6 · 本地历史记录\n入口就绪不代表功能生效。最近记录在前。\n\n"];
+ NSDateFormatter *fmt=[NSDateFormatter new];fmt.dateFormat=@"MM-dd HH:mm";
+ BOOL runtime=NO;
+ for(NSArray *pair in rows.reverseObjectEnumerator){
+  NSUInteger code=[pair[1] unsignedIntegerValue];
+  if(code!=LKUConfigSaved)runtime=YES;
+  NSDate *date=[NSDate dateWithTimeIntervalSince1970:[pair[0] doubleValue]*60];
+  [report appendFormat:@"%@  %@\n",[fmt stringFromDate:date],labels[code]];
+ }
+ if(!runtime)[report insertString:@"尚未收到备忘录记录，无法判断是否加载或能否写入日志。\n" atIndex:0];
+ return report;
+}
 #import "LocalSystemKeyboardUnifierRootListController.h"
 #import "LocalSystemKeyboardUnifierPreferences.h"
 #import "LocalSystemKeyboardUnifierBindings.h"
@@ -17,6 +75,7 @@
 - (BOOL)local_systemkeyboardunifier_save:(id)value key:(NSString *)key {
     NSError *error=nil;
     BOOL ok=local_systemkeyboardunifier_writePreference(key,value,&error);
+    if(ok)LKURecordSave();
     if(!ok)[self local_systemkeyboardunifier_alert:error.localizedDescription ?: @"未保存"];
     [self reloadSpecifiers];return ok;
 }
@@ -26,6 +85,7 @@
     if(!changes){[self local_systemkeyboardunifier_alert:@"动作或文字不合法，未保存"];return NO;}
     NSError *error=nil;
     BOOL ok=local_systemkeyboardunifier_writePreferences(changes,@[],&error);
+    if(ok)LKURecordSave();
     if(!ok)[self local_systemkeyboardunifier_alert:error.localizedDescription ?: @"未保存"];
     [self reloadSpecifiers];return ok;
 }
@@ -123,6 +183,42 @@
         [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
         [self presentViewController:alert animated:YES completion:nil];
         [self reloadSpecifiers];
-    }
+    } else LKURecordSave();
+}
+
+- (void)local_systemkeyboardunifier_readJournal:(BOOL)share {
+ dispatch_async(LKUJournalQueue(),^{
+  NSArray *rows=LKUJournal(nil,NO);
+  NSString *text=rows?LKUSummary(rows):nil;
+  dispatch_async(dispatch_get_main_queue(),^{
+   if(!self.view.window||self.presentedViewController)return;
+   if(!text){[self local_systemkeyboardunifier_alert:@"日志暂不可读，请检查共享目录或稍后再试。这不能证明插件未加载。"] ;return;}
+   if(!rows.count){[self local_systemkeyboardunifier_alert:@"暂无记录，不能判断是否加载或能否写入。"] ;return;}
+   if(share){
+    UIActivityViewController *vc=[[UIActivityViewController alloc] initWithActivityItems:@[text] applicationActivities:nil];
+    vc.popoverPresentationController.sourceView=self.view;
+    vc.popoverPresentationController.sourceRect=CGRectMake(CGRectGetMidX(self.view.bounds),CGRectGetMidY(self.view.bounds),1,1);
+    [self presentViewController:vc animated:YES completion:nil];
+   }else{
+    UIViewController *page=[UIViewController new];page.title=@"运行诊断";
+    UITextView *body=[UITextView new];body.editable=NO;body.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    body.adjustsFontForContentSizeCategory=YES;body.textContainerInset=UIEdgeInsetsMake(16,14,20,14);
+    body.text=text;page.view=body;[self.navigationController pushViewController:page animated:YES];
+   }
+  });
+ });
+}
+- (void)local_systemkeyboardunifier_showJournal { [self local_systemkeyboardunifier_readJournal:NO]; }
+- (void)local_systemkeyboardunifier_exportJournal { [self local_systemkeyboardunifier_readJournal:YES]; }
+- (void)local_systemkeyboardunifier_clearJournal {
+ UIAlertController *a=[UIAlertController alertControllerWithTitle:@"清空已保存的诊断日志？" message:@"保留所有键盘设置。新的运行状态仍会记录。" preferredStyle:UIAlertControllerStyleAlert];
+ [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+ [a addAction:[UIAlertAction actionWithTitle:@"清空" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){
+  dispatch_async(LKUJournalQueue(),^{
+   BOOL ok=LKUJournal(nil,YES)!=nil;
+   dispatch_async(dispatch_get_main_queue(),^{[self local_systemkeyboardunifier_alert:ok?@"已清空已保存的日志":@"未清空，日志暂不可写"];});
+  });
+ }]];
+ [self presentViewController:a animated:YES completion:nil];
 }
 @end

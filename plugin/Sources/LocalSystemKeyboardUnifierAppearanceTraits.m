@@ -1,3 +1,5 @@
+#import "LocalSystemKeyboardUnifierDiagnostics.h"
+#import "LocalSystemKeyboardUnifierActivation.h"
 #import "LocalSystemKeyboardUnifierAppearance.h"
 #import "LocalSystemKeyboardUnifierConfig.h"
 #import "LocalSystemKeyboardUnifierABI.h"
@@ -11,7 +13,6 @@
    The runtime must independently confirm the int32 ABI; no ivar offsets. */
 static __thread LKUStyleKeyStack local_systemkeyboardunifier_traitKeys;
 static id (*local_systemkeyboardunifier_originalPrivateTraits)(id,SEL,id,id);
-static id (*local_systemkeyboardunifier_originalPublicTraits)(id,SEL,id,id);
 id local_systemkeyboardunifier_shadowTraits(id self,SEL cmd,id key,id plane,IMP original){
  uintptr_t identity=(uintptr_t)(__bridge void *)key;
  BOOL outer=local_systemkeyboardunifier_styleEnterKey(&local_systemkeyboardunifier_traitKeys,identity);
@@ -39,14 +40,15 @@ id local_systemkeyboardunifier_shadowTraits(id self,SEL cmd,id key,id plane,IMP 
 static id local_systemkeyboardunifier_privateShadow(id self,SEL cmd,id key,id plane){
  return local_systemkeyboardunifier_shadowTraits(self,cmd,key,plane,(IMP)local_systemkeyboardunifier_originalPrivateTraits);
 }
-static id local_systemkeyboardunifier_publicShadow(id self,SEL cmd,id key,id plane){
- return local_systemkeyboardunifier_shadowTraits(self,cmd,key,plane,(IMP)local_systemkeyboardunifier_originalPublicTraits);
-}
-void local_systemkeyboardunifier_installTraitAppearance(void){
- if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED||!NSThread.isMainThread)return;
- static BOOL installed;if(installed)return;installed=YES;
+/* The shared traits callback owns the public selector, including retries. */
+BOOL local_systemkeyboardunifier_installTraitAppearance(void){
+ if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED||!NSThread.isMainThread)return NO;
+ static LKURegistration reg;
  Class c=objc_getClass("UIKBRenderFactory");
- SEL private=sel_registerName("_traitsForKey:onKeyplane:"),public=sel_registerName("traitsForKey:onKeyplane:");
- if(local_systemkeyboardunifier_methodMatches(c,private,NO,"@",@[@"@",@"@"]))MSHookMessageEx(c,private,(IMP)local_systemkeyboardunifier_privateShadow,(IMP *)&local_systemkeyboardunifier_originalPrivateTraits);
- if(!local_systemkeyboardunifier_hasSharedTraits()&&local_systemkeyboardunifier_methodMatches(c,public,NO,"@",@[@"@",@"@"]))MSHookMessageEx(c,public,(IMP)local_systemkeyboardunifier_publicShadow,(IMP *)&local_systemkeyboardunifier_originalPublicTraits);
+ SEL private=sel_registerName("_traitsForKey:onKeyplane:");
+ if(LKUReserve(&reg,1,local_systemkeyboardunifier_methodMatches(c,private,NO,"@",@[@"@",@"@"]))){
+  MSHookMessageEx(c,private,(IMP)local_systemkeyboardunifier_privateShadow,(IMP *)&local_systemkeyboardunifier_originalPrivateTraits);
+  LKUConfirm(&reg,1,local_systemkeyboardunifier_originalPrivateTraits!=NULL);
+ }
+ return reg.ready||local_systemkeyboardunifier_hasSharedTraits();
 }

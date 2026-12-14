@@ -3,8 +3,8 @@
 from pathlib import Path
 import hashlib, json, os, re, stat, subprocess, sys
 
-BASE='9f26a33b95df0348fa2106b5ea48acd9dd2b9499'
-BRANCH='test/keyboard-unifier-package-015-ownerfix-dsym-20261214'
+BASE='451b9ff439c83e751dba8054b4723f5990a7ff14'
+BRANCH='test/keyboard-unifier-package-016-diagnostics-20261214'
 WORKFLOW='.github/workflows/keyboard-compile.yml'
 
 def sha(path):
@@ -30,7 +30,8 @@ def validate(root, files):
     units=sorted(x[7:] for x in files if x.startswith(('plugin/Sources/','plugin/Hooks/')) and x.endswith(('.c','.m','.mm','.xm')))
     make=(root/'plugin/Makefile').read_text()
     lines=[l.split('=',1)[1].split() for l in make.splitlines() if l.startswith('LocalSystemKeyboardUnifier_FILES = ')]
-    assert len(lines)==1 and sorted(lines[0])==units and len(units)==17
+    assert len(lines)==1 and sorted(lines[0])==units and len(units)==18
+    assert 'Sources/LocalSystemKeyboardUnifierDiagnostics.m' in units
     assert 'SUBPROJECTS += LocalSystemKeyboardUnifierPrefs' in make
     assert [n for n in files if n.startswith('plugin/LocalSystemKeyboardUnifierPrefs/') and n.endswith('.m')]==['plugin/LocalSystemKeyboardUnifierPrefs/LocalSystemKeyboardUnifierRootListController.m']
     for n in (WORKFLOW,'ci/compile.sh','ci/setup.sh','ci/check_deb.sh','plugin/LocalSystemKeyboardUnifierBuild.mk'):

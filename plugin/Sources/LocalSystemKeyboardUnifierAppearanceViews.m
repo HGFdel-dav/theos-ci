@@ -1,3 +1,5 @@
+#import "LocalSystemKeyboardUnifierDiagnostics.h"
+#import "LocalSystemKeyboardUnifierActivation.h"
 #import "LocalSystemKeyboardUnifierAppearance.h"
 #import "LocalSystemKeyboardUnifierAppearanceCore.h"
 #import "LocalSystemKeyboardUnifierConfig.h"
@@ -231,9 +233,11 @@ static void local_systemkeyboardunifier_registerStyle(UIView *view,BOOL label,BO
  BOOL create=local_systemkeyboardunifier_styleScope(view)&&local_systemkeyboardunifier_styleBool(local_systemkeyboardunifier_styleConfiguration(),@"enabled");
  if(local_systemkeyboardunifier_viewStyle(view,label,backdrop,create))local_systemkeyboardunifier_updateViewStyle(view);
 }
+static NSUInteger styleCount;
+static BOOL labelConsumer;
 static BOOL local_systemkeyboardunifier_styleHook(Class c,SEL sel,const char *result,NSArray *args,IMP replacement,IMP *original){
  if(!local_systemkeyboardunifier_methodMatches(c,sel,NO,result,args))return NO;
- MSHookMessageEx(c,sel,replacement,original);return *original!=NULL;
+ MSHookMessageEx(c,sel,replacement,original);if(*original)styleCount++;return *original!=NULL;
 }
 static void local_systemkeyboardunifier_hookViewStyle(Class c,BOOL label,BOOL backdrop){
  if(!c||![c isSubclassOfClass:(label?UILabel.class:UIView.class)])return;
@@ -275,6 +279,7 @@ static void local_systemkeyboardunifier_hookViewStyle(Class c,BOOL label,BOOL ba
    }
   });
   if(!local_systemkeyboardunifier_styleHook(c,color,"v",@[@"@"],replacement,&original))imp_removeBlock(replacement);
+  else if(label)labelConsumer=YES;
  }
  if(backdrop){
   SEL effects=sel_registerName("setBackgroundEffects:");
@@ -346,20 +351,13 @@ static id local_systemkeyboardunifier_highlightedTextMark(id self,SEL cmd){
  objc_setAssociatedObject(self,&local_systemkeyboardunifier_styleMarkCacheKey,mark,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
  return placeholder;
 }
-void local_systemkeyboardunifier_installViewAppearance(void){
- if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED||!NSThread.isMainThread)return;
- static BOOL installed;if(installed)return;installed=YES;
+BOOL local_systemkeyboardunifier_installViewAppearance(void){
+ if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED||!NSThread.isMainThread)return NO;
+ static LKURegistration reg;
+ static dispatch_once_t once;
+ dispatch_once(&once,^{
  local_systemkeyboardunifier_budgetLock=[NSObject new];
  local_systemkeyboardunifier_styleViews=[NSHashTable weakObjectsHashTable];
- Class label=objc_getClass("TUICandidateLabel"),style=objc_getClass("UIKeyboardCandidateViewStyle");
- /* A marker is only produced if its intended label consumer can be hooked. */
- if(label&&[label isSubclassOfClass:UILabel.class]&&local_systemkeyboardunifier_methodMatches(label,@selector(setTextColor:),NO,"v",@[@"@"])){
-  local_systemkeyboardunifier_hookViewStyle(label,YES,NO);
-  local_systemkeyboardunifier_styleHook(style,sel_registerName("highlightedTextColor"),"@",@[],(IMP)local_systemkeyboardunifier_highlightedTextMark,(IMP *)&local_systemkeyboardunifier_originalHighlightedText);
- }
- for(NSString *name in @[@"UIKBBackdropView",@"UIKeyboardDockView",@"TUICandidateView"]){
-  Class c=NSClassFromString(name);local_systemkeyboardunifier_hookViewStyle(c,NO,[name isEqual:@"UIKBBackdropView"]);
- }
  [[NSNotificationCenter defaultCenter]addObserverForName:LocalSystemKeyboardUnifierPreferencesChanged object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){local_systemkeyboardunifier_refreshStyleViews();}];
  for(NSString *name in @[UIKeyboardWillHideNotification,UIKeyboardWillShowNotification,UIApplicationWillResignActiveNotification,UIApplicationDidBecomeActiveNotification,UITextInputCurrentInputModeDidChangeNotification]){
   [[NSNotificationCenter defaultCenter]addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){
@@ -370,4 +368,27 @@ void local_systemkeyboardunifier_installViewAppearance(void){
    local_systemkeyboardunifier_refreshStyleViews();
   }];
  }
+ });
+ Class label=objc_getClass("TUICandidateLabel"),style=objc_getClass("UIKeyboardCandidateViewStyle");
+ if(LKUReserve(&reg,1,label&&[label isSubclassOfClass:UILabel.class]&&local_systemkeyboardunifier_methodMatches(label,@selector(setTextColor:),NO,"v",@[@"@"]))){
+  local_systemkeyboardunifier_hookViewStyle(label,YES,NO);
+  LKUConfirm(&reg,1,labelConsumer);
+ }
+ SEL highlight=sel_registerName("highlightedTextColor");
+ if(LKUReserve(&reg,2,(reg.ready&1)&&local_systemkeyboardunifier_methodMatches(style,highlight,NO,"@",@[]))){
+  BOOL ok=local_systemkeyboardunifier_styleHook(style,highlight,"@",@[],(IMP)local_systemkeyboardunifier_highlightedTextMark,(IMP *)&local_systemkeyboardunifier_originalHighlightedText);
+  LKUConfirm(&reg,2,ok);
+ }
+ unsigned bit=4;
+ for(NSString *name in @[@"UIKBBackdropView",@"UIKeyboardDockView",@"TUICandidateView"]){
+  Class c=NSClassFromString(name);
+  if(LKUReserve(&reg,bit,c&&[c isSubclassOfClass:UIView.class])){
+   NSUInteger before=styleCount;
+   local_systemkeyboardunifier_hookViewStyle(c,NO,[name isEqual:@"UIKBBackdropView"]);
+   LKUConfirm(&reg,bit,styleCount>before);
+  }
+  bit<<=1;
+ }
+ LKUReport(reg.ready?LKUViewReady:LKUViewMissing);
+ return reg.ready==31;
 }

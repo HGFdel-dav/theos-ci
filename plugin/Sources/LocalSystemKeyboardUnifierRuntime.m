@@ -1,3 +1,5 @@
+#import "LocalSystemKeyboardUnifierDiagnostics.h"
+#import "LocalSystemKeyboardUnifierActivation.h"
 #import "LocalSystemKeyboardUnifierRuntime.h"
 #import "LocalSystemKeyboardUnifierPlane.h"
 #import "LocalSystemKeyboardUnifierAppearance.h"
@@ -82,6 +84,8 @@ static void local_systemkeyboardunifier_recordFrame(id root,id key,CGRect f) {
 @implementation LocalSystemKeyboardUnifierTouchSession
 @end
 static NSHashTable *local_systemkeyboardunifier_sessions;
+static LKURegistration local_systemkeyboardunifier_registration;
+static LKURoutes local_systemkeyboardunifier_routes;
 static BOOL local_systemkeyboardunifier_isQwerty(id root,UIView *layout) {
  LocalSystemKeyboardUnifierPlane *p=local_systemkeyboardunifier_plane(root);
  if(!layout.window||!p||!local_systemkeyboardunifier_validPlane(&p->snapshot,local_systemkeyboardunifier_rect(layout.bounds)))return NO;
@@ -222,8 +226,11 @@ static void local_systemkeyboardunifier_begin(UIView *layout,id key,CGPoint poin
  UITouch *touch=objc_getAssociatedObject(layout,&local_systemkeyboardunifier_beganTouchKey);
  if(!NSThread.isMainThread||!layout.window||!touch||touch.phase!=UITouchPhaseBegan||touch.window!=layout.window||!isfinite(point.x)||!isfinite(point.y))return;
  NSDictionary *p=[[LocalSystemKeyboardUnifierConfig local_systemkeyboardunifier_shared] local_systemkeyboardunifier_snapshot];
+ if(!local_systemkeyboardunifier_routes.gestures)return;
  LKUSettings options=local_systemkeyboardunifier_options(p);
- if(!options.enabled||(!options.symbols_enabled&&!options.optional_enabled&&!options.dismiss_down&&!local_systemkeyboardunifier_pref(p,@"nativeTapHapticFeedbackEnabled")))return;
+ if(!local_systemkeyboardunifier_routes.swipe)options.symbols_enabled=NO;
+ if(!local_systemkeyboardunifier_routes.hold)for(int k=0;k<26;k++)options.actions[k][LKU_HOLD]=LKU_NATIVE;
+ if(!options.enabled||(!options.symbols_enabled&&!options.optional_enabled&&!options.dismiss_down&&!(local_systemkeyboardunifier_routes.feedback&&local_systemkeyboardunifier_pref(p,@"nativeTapHapticFeedbackEnabled"))))return;
  int index=local_systemkeyboardunifier_keyIndex(key);id keyboard=local_systemkeyboardunifier_keyboard();
  id field=local_systemkeyboardunifier_get(keyboard,@"delegateAsResponder"),plane=local_systemkeyboardunifier_get(layout,@"keyplane");
  if(field!=local_systemkeyboardunifier_observedField){local_systemkeyboardunifier_observedField=field;local_systemkeyboardunifier_advanceSession();}
@@ -451,6 +458,7 @@ static char local_systemkeyboardunifier_traitKey;
 static id local_systemkeyboardunifier_oldTraits(id self,SEL cmd,id key,id plane) {
  id traits=local_systemkeyboardunifier_shadowTraits(self,cmd,key,plane,(IMP)local_systemkeyboardunifier_traitsIMP);
  if(traits&&NSThread.isMainThread){
+  LKUReport(LKUFactoryHit);
   objc_setAssociatedObject(traits,&local_systemkeyboardunifier_traitKey,key,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   objc_setAssociatedObject(traits,&local_systemkeyboardunifier_traitPlaneKey,plane,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
  }
@@ -459,6 +467,7 @@ static id local_systemkeyboardunifier_oldTraits(id self,SEL cmd,id key,id plane)
 static void (*local_systemkeyboardunifier_renderIMP)(id,SEL,id,id);
 static void local_systemkeyboardunifier_render(id self,SEL cmd,id contents,id traits) {
  local_systemkeyboardunifier_renderIMP(self,cmd,contents,traits);
+ LKUReport(LKURenderHit);
  if(!NSThread.isMainThread)return;
  NSDictionary *p=[[LocalSystemKeyboardUnifierConfig local_systemkeyboardunifier_shared] local_systemkeyboardunifier_snapshot];
  if(!local_systemkeyboardunifier_pref(p,@"enabled"))return;
@@ -484,7 +493,12 @@ static void local_systemkeyboardunifier_display(UIView *layout) {
     !local_systemkeyboardunifier_pref(config,@"symbolSwipeEnabled")||!layout.window||layout.hidden){local_systemkeyboardunifier_clear(layout);return;}
  id root=local_systemkeyboardunifier_get(layout,@"keyplane"),keyboard=local_systemkeyboardunifier_keyboard();
  id field=local_systemkeyboardunifier_get(keyboard,@"delegateAsResponder");
- if(!local_systemkeyboardunifier_allowedInput(keyboard,field)||!local_systemkeyboardunifier_isQwerty(root,layout)||!local_systemkeyboardunifier_trackResponder(field)) {local_systemkeyboardunifier_clear(layout);return;}
+ if(!local_systemkeyboardunifier_allowedInput(keyboard,field)){LKUReport(LKUInputSkipped);local_systemkeyboardunifier_clear(layout);return;}
+ LocalSystemKeyboardUnifierPlane *observed=local_systemkeyboardunifier_plane(root);
+ if(!observed||!local_systemkeyboardunifier_validPlane(&observed->snapshot,local_systemkeyboardunifier_rect(layout.bounds))){LKUReport(LKUGeometryMissing);local_systemkeyboardunifier_clear(layout);return;}
+ if(!local_systemkeyboardunifier_isQwerty(root,layout)){LKUReport(LKUPlaneSkipped);local_systemkeyboardunifier_clear(layout);return;}
+ if(!local_systemkeyboardunifier_trackResponder(field)){LKUReport(LKUInputSkipped);local_systemkeyboardunifier_clear(layout);return;}
+ LKUReport(LKUQwerty);
  LocalSystemKeyboardUnifierPlane *p=local_systemkeyboardunifier_plane(root);
  CGRect bounds=layout.bounds;
  NSArray *stamp=@[[NSValue valueWithNonretainedObject:root],@(p->snapshot.generation),@(local_systemkeyboardunifier_epoch),[NSValue valueWithCGRect:bounds],@(layout.traitCollection.userInterfaceStyle),@(layout.window.screen.scale)];
@@ -510,6 +524,7 @@ static void local_systemkeyboardunifier_display(UIView *layout) {
  objc_setAssociatedObject(container,&local_systemkeyboardunifier_stampKey,stamp,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
  objc_setAssociatedObject(layout,&local_systemkeyboardunifier_overlayKey,container,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
  [CATransaction commit];
+ if(container.superlayer==layout.layer&&container.sublayers.count)LKUReport(LKUOverlayAttached);
 }
 static void local_systemkeyboardunifier_refreshSoon(void) {
  if(local_systemkeyboardunifier_refreshQueued)return;
@@ -522,40 +537,15 @@ static void local_systemkeyboardunifier_refreshSoon(void) {
 static void (*local_systemkeyboardunifier_oldLayout)(id,SEL);
 static void local_systemkeyboardunifier_layoutSubviews(UIView *view,SEL cmd) {
  local_systemkeyboardunifier_oldLayout(view,cmd);
+ LKUReport(LKULayoutHit);
  if(!NSThread.isMainThread||!view.window)return;
  [local_systemkeyboardunifier_layouts addObject:view];local_systemkeyboardunifier_refreshSoon();
 }
-void local_systemkeyboardunifier_installKeyboardHooks(void) {
- if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED||!NSThread.isMainThread)return;
- static BOOL installed;if(installed)return;
- /* Reject incomplete input and drawing interfaces before touching callbacks. */
- Class c=objc_getClass("UIKeyboardLayoutStar");if(!c)return;
- SEL down4=sel_registerName("touchDownWithKey:withTouchInfo:atPoint:executionContext:");
- SEL down3=sel_registerName("touchDownWithKey:atPoint:executionContext:");
- BOOL four=local_systemkeyboardunifier_methodMatches(c,down4,NO,"v",@[@"@",@"@",@(@encode(CGPoint)),@"@"]);
- BOOL three=local_systemkeyboardunifier_methodMatches(c,down3,NO,"v",@[@"@",@(@encode(CGPoint)),@"@"]);
- if((!four&&!three)||!local_systemkeyboardunifier_methodMatches(c,sel_registerName("touchDragged:"),NO,"v",@[@"@"])||
- !local_systemkeyboardunifier_methodMatches(c,sel_registerName("touchUp:executionContext:"),NO,"v",@[@"@",@"@"])||
- !local_systemkeyboardunifier_methodMatches(c,sel_registerName("setActiveKey:"),NO,"v",@[@"@"]))return;
- for(NSString *name in @[@"touchesBegan:withEvent:",@"touchesCancelled:withEvent:",@"touchesEnded:withEvent:"])
-  if(!local_systemkeyboardunifier_methodMatches(c,NSSelectorFromString(name),NO,"v",@[@"@",@"@"]))return;
- if(!local_systemkeyboardunifier_methodMatches(c,@selector(willMoveToWindow:),NO,"v",@[@"@"]))return;
- if(![c isSubclassOfClass:UIView.class]||!local_systemkeyboardunifier_methodMatches(c,@selector(layoutSubviews),NO,"v",@[]))return;
- SEL makeEvent=sel_registerName("createKeyEventForStringAction:forKey:inputFlags:");
- Class factory=objc_getClass("UIKBRenderFactory"),renderer=objc_getClass("UIKBRenderer");
- if(!local_systemkeyboardunifier_methodMatches(factory,sel_registerName("traitsForKey:onKeyplane:"),NO,"@",@[@"@",@"@"])||
-    !local_systemkeyboardunifier_methodMatches(renderer,sel_registerName("renderKeyContents:withTraits:"),NO,"v",@[@"@",@"@"]))return;
- BOOL wide=local_systemkeyboardunifier_methodMatches(c,makeEvent,NO,"@",@[@"@",@"@",@"Q"]);
- BOOL narrow=local_systemkeyboardunifier_methodMatches(c,makeEvent,NO,"@",@[@"@",@"@",@"I"]);
- if(!wide&&!narrow)return;
- installed=YES;
- if(wide)
-  MSHookMessageEx(c,makeEvent,(IMP)local_systemkeyboardunifier_factoryQ,(IMP *)&local_systemkeyboardunifier_oldFactoryQ);
- else if(narrow)
-  MSHookMessageEx(c,makeEvent,(IMP)local_systemkeyboardunifier_factoryI,(IMP *)&local_systemkeyboardunifier_oldFactoryI);
+static void local_systemkeyboardunifier_observeLayout(void){
+ static dispatch_once_t once;
+ dispatch_once(&once,^{
  local_systemkeyboardunifier_sessions=[NSHashTable weakObjectsHashTable];
  local_systemkeyboardunifier_layouts=[NSHashTable weakObjectsHashTable];
- MSHookMessageEx(c,@selector(layoutSubviews),(IMP)local_systemkeyboardunifier_layoutSubviews,(IMP *)&local_systemkeyboardunifier_oldLayout);
  [[NSNotificationCenter defaultCenter] addObserverForName:LocalSystemKeyboardUnifierPreferencesChanged object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n){
   if(local_systemkeyboardunifier_epoch<UINT64_MAX)local_systemkeyboardunifier_epoch++;
   else local_systemkeyboardunifier_epochsExhausted=YES;
@@ -570,17 +560,79 @@ void local_systemkeyboardunifier_installKeyboardHooks(void) {
   if([n.name isEqual:UIKeyboardWillShowNotification])local_systemkeyboardunifier_hidden=NO;
   local_systemkeyboardunifier_advanceSession();
  }];
+ });
+}
+BOOL local_systemkeyboardunifier_installKeyboardHooks(void) {
+ if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED||!NSThread.isMainThread)return NO;
+ LKURegistration *r=&local_systemkeyboardunifier_registration;
+ Class c=objc_getClass("UIKeyboardLayoutStar");
+ BOOL layout=c&&[c isSubclassOfClass:UIView.class]&&objc_getClass("UIKeyboardImpl")&&
+   local_systemkeyboardunifier_methodMatches(c,@selector(layoutSubviews),NO,"v",@[])&&
+   local_systemkeyboardunifier_methodMatches(c,@selector(willMoveToWindow:),NO,"v",@[@"@"]);
+ if(LKUReserve(r,LKUBaseLayout,layout)){
+  local_systemkeyboardunifier_observeLayout();
+ MSHookMessageEx(c,@selector(layoutSubviews),(IMP)local_systemkeyboardunifier_layoutSubviews,(IMP *)&local_systemkeyboardunifier_oldLayout);
+ MSHookMessageEx(c,@selector(willMoveToWindow:),(IMP)local_systemkeyboardunifier_willMoveWindow,(IMP *)&local_systemkeyboardunifier_oldMoveWindow);
+  LKUConfirm(r,LKUBaseLayout,local_systemkeyboardunifier_oldLayout&&local_systemkeyboardunifier_oldMoveWindow);
+ }
+ LKUReport((r->ready&LKUBaseLayout)?LKULayoutReady:LKULayoutMissing);
+ Class factory=objc_getClass("UIKBRenderFactory"),renderer=objc_getClass("UIKBRenderer");
+ BOOL traits=local_systemkeyboardunifier_methodMatches(factory,sel_registerName("traitsForKey:onKeyplane:"),NO,"@",@[@"@",@"@"]);
+ BOOL render=local_systemkeyboardunifier_methodMatches(renderer,sel_registerName("renderKeyContents:withTraits:"),NO,"v",@[@"@",@"@"]);
+ if(LKUReserve(r,LKUTraits,traits)){
+ MSHookMessageEx(factory,sel_registerName("traitsForKey:onKeyplane:"),(IMP)local_systemkeyboardunifier_oldTraits,(IMP *)&local_systemkeyboardunifier_traitsIMP);
+  LKUConfirm(r,LKUTraits,local_systemkeyboardunifier_traitsIMP!=NULL);
+ }
+ if(!(r->ready&LKUTraits))LKUReport(LKUFactoryMissing);
+ if(LKUReserve(r,LKURenderer,render&&(r->ready&LKUTraits)&&(r->ready&LKUBaseLayout))){
+ MSHookMessageEx(renderer,sel_registerName("renderKeyContents:withTraits:"),(IMP)local_systemkeyboardunifier_render,(IMP *)&local_systemkeyboardunifier_renderIMP);
+  LKUConfirm(r,LKURenderer,local_systemkeyboardunifier_renderIMP!=NULL);
+ }
+ BOOL draw=LKURoutePlan(r->ready).draw;
+ LKUReport(draw?LKURenderReady:LKURenderMissing);
+ SEL down4=sel_registerName("touchDownWithKey:withTouchInfo:atPoint:executionContext:");
+ SEL down3=sel_registerName("touchDownWithKey:atPoint:executionContext:");
+ BOOL four=local_systemkeyboardunifier_methodMatches(c,down4,NO,"v",@[@"@",@"@",@(@encode(CGPoint)),@"@"]);
+ BOOL three=local_systemkeyboardunifier_methodMatches(c,down3,NO,"v",@[@"@",@(@encode(CGPoint)),@"@"]);
+ BOOL touch=draw&&(four||three)&&local_systemkeyboardunifier_methodMatches(c,sel_registerName("touchDragged:"),NO,"v",@[@"@"])&&
+   local_systemkeyboardunifier_methodMatches(c,sel_registerName("touchUp:executionContext:"),NO,"v",@[@"@",@"@"])&&
+   local_systemkeyboardunifier_methodMatches(c,sel_registerName("setActiveKey:"),NO,"v",@[@"@"]);
+ for(NSString *name in @[@"touchesBegan:withEvent:",@"touchesCancelled:withEvent:",@"touchesEnded:withEvent:"])
+   if(!local_systemkeyboardunifier_methodMatches(c,NSSelectorFromString(name),NO,"v",@[@"@",@"@"]))touch=NO;
+ if(LKUReserve(r,LKUTouches,touch)){
  MSHookMessageEx(c,sel_registerName("touchesBegan:withEvent:"),(IMP)local_systemkeyboardunifier_touchesBegan,(IMP *)&local_systemkeyboardunifier_oldBegan);
  MSHookMessageEx(c,sel_registerName("touchesCancelled:withEvent:"),(IMP)local_systemkeyboardunifier_touchesCancelled,(IMP *)&local_systemkeyboardunifier_oldCancelled);
  MSHookMessageEx(c,sel_registerName("touchesEnded:withEvent:"),(IMP)local_systemkeyboardunifier_touchesEnded,(IMP *)&local_systemkeyboardunifier_oldEnded);
- MSHookMessageEx(c,@selector(willMoveToWindow:),(IMP)local_systemkeyboardunifier_willMoveWindow,(IMP *)&local_systemkeyboardunifier_oldMoveWindow);
  MSHookMessageEx(c,sel_registerName("setActiveKey:"),(IMP)local_systemkeyboardunifier_setActive,(IMP *)&local_systemkeyboardunifier_oldSetActive);
  if(four)MSHookMessageEx(c,down4,(IMP)local_systemkeyboardunifier_down4,(IMP *)&local_systemkeyboardunifier_oldDown4);
  if(three)MSHookMessageEx(c,down3,(IMP)local_systemkeyboardunifier_down3,(IMP *)&local_systemkeyboardunifier_oldDown3);
  MSHookMessageEx(c,sel_registerName("touchDragged:"),(IMP)local_systemkeyboardunifier_drag,(IMP *)&local_systemkeyboardunifier_oldDrag);
  MSHookMessageEx(c,sel_registerName("touchUp:executionContext:"),(IMP)local_systemkeyboardunifier_up,(IMP *)&local_systemkeyboardunifier_oldUp);
- if(local_systemkeyboardunifier_methodMatches(c,sel_registerName("longPressAction"),NO,"v",@[]))
+  LKUConfirm(r,LKUTouches,local_systemkeyboardunifier_oldBegan&&local_systemkeyboardunifier_oldCancelled&&local_systemkeyboardunifier_oldEnded&&local_systemkeyboardunifier_oldSetActive&&
+   (!four||local_systemkeyboardunifier_oldDown4)&&(!three||local_systemkeyboardunifier_oldDown3)&&local_systemkeyboardunifier_oldDrag&&local_systemkeyboardunifier_oldUp);
+ }
+ BOOL active=(r->ready&LKUTouches)!=0;
+ LKUReport(active?LKUTouchReady:LKUTouchMissing);
+ SEL makeEvent=sel_registerName("createKeyEventForStringAction:forKey:inputFlags:");
+ BOOL wide=local_systemkeyboardunifier_methodMatches(c,makeEvent,NO,"@",@[@"@",@"@",@"Q"]);
+ BOOL narrow=local_systemkeyboardunifier_methodMatches(c,makeEvent,NO,"@",@[@"@",@"@",@"I"]);
+ if(LKUReserve(r,LKUEvents,active&&(wide||narrow))){
+  if(wide){
+   MSHookMessageEx(c,makeEvent,(IMP)local_systemkeyboardunifier_factoryQ,(IMP *)&local_systemkeyboardunifier_oldFactoryQ);
+  }else if(narrow){
+   MSHookMessageEx(c,makeEvent,(IMP)local_systemkeyboardunifier_factoryI,(IMP *)&local_systemkeyboardunifier_oldFactoryI);
+  }
+  LKUConfirm(r,LKUEvents,local_systemkeyboardunifier_factoryAvailable());
+ }
+ BOOL hold=local_systemkeyboardunifier_methodMatches(c,sel_registerName("longPressAction"),NO,"v",@[]);
+ if(LKUReserve(r,LKUHoldAction,active&&hold)){
  MSHookMessageEx(c,sel_registerName("longPressAction"),(IMP)local_systemkeyboardunifier_hold,(IMP *)&local_systemkeyboardunifier_oldHold);
- MSHookMessageEx(factory,sel_registerName("traitsForKey:onKeyplane:"),(IMP)local_systemkeyboardunifier_oldTraits,(IMP *)&local_systemkeyboardunifier_traitsIMP);
- MSHookMessageEx(renderer,sel_registerName("renderKeyContents:withTraits:"),(IMP)local_systemkeyboardunifier_render,(IMP *)&local_systemkeyboardunifier_renderIMP);
+  LKUConfirm(r,LKUHoldAction,local_systemkeyboardunifier_oldHold!=NULL);
+ }
+ local_systemkeyboardunifier_routes=LKURoutePlan(r->ready);
+ LKUReport(local_systemkeyboardunifier_routes.swipe?LKUEventReady:LKUEventMissing);
+ LKUReport(local_systemkeyboardunifier_routes.hold?LKUHoldReady:LKUHoldMissing);
+ LKUReport(local_systemkeyboardunifier_routes.gestures?LKUGestureReady:LKUGestureOff);
+ LKUReport(local_systemkeyboardunifier_routes.feedback?LKUHapticReady:LKUHapticOff);
+ return local_systemkeyboardunifier_routes.swipe&&local_systemkeyboardunifier_routes.hold;
 }
