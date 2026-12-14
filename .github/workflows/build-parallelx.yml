@@ -32,6 +32,24 @@ jobs:
       - name: Setup Apple toolchain and RootHide Theos
         run: |
           set -euo pipefail
+          # Avoid overwriting it: unlink only when the active `openssl` symlink
+          # resolves into the installed legacy formula. Canonicalize both paths
+          # because Homebrew links may be relative and `opt` is itself a symlink.
+          # Hosted runners are ephemeral; openssl@3 stays available via its keg.
+          if brew list --versions openssl@1.1 >/dev/null 2>&1; then
+            legacy_openssl_prefix="$(brew --prefix openssl@1.1)"
+            legacy_openssl_prefix="$(python3 -S -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$legacy_openssl_prefix")"
+            openssl_command="$(command -v openssl || true)"
+            if [ -n "$openssl_command" ] && [ -L "$openssl_command" ]; then
+              openssl_target="$(python3 -S -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$openssl_command")"
+              case "$openssl_target" in
+                "$legacy_openssl_prefix"/*)
+                  echo 'Unlinking only the conflicting openssl@1.1 symlink on this ephemeral runner.'
+                  brew unlink openssl@1.1
+                  ;;
+              esac
+            fi
+          fi
           brew install ldid xz dpkg
           git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
