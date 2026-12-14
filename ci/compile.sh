@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && $(uname -s) == Darwin ]]
 [[ $GITHUB_REPOSITORY == HGFdel-dav/theos-ci && $GITHUB_EVENT_NAME == push && $GITHUB_RUN_ATTEMPT == 1 ]]
-[[ $GITHUB_REF == refs/heads/test/keyboard-unifier-package-016-diagnostics-20261214 ]]
+[[ $GITHUB_REF == refs/heads/test/keyboard-unifier-package-017-recovery-20261215 ]]
 : "${THEOS:?}" "${KEYBOARD_TOOLS:?}" "${GITHUB_WORKSPACE:?}"
 umask 022
 export COPYFILE_DISABLE=1
@@ -32,7 +32,7 @@ make -C plugin clean "${args[@]}"
 make -C plugin package "${args[@]}"
 shopt -s nullglob
 packages=( plugin/packages/*.deb )
-[[ ${#packages[@]} == 1 && ${packages[0]} == plugin/packages/com.local.systemkeyboardunifier_0.1.6_iphoneos-arm64e.deb ]]
+[[ ${#packages[@]} == 1 && ${packages[0]} == plugin/packages/com.local.systemkeyboardunifier_0.1.7_iphoneos-arm64e.deb ]]
 deb=${packages[0]}
 test -s "$deb"
 python3 -B ci/verify_package.py "$deb" ci-out/package > ci-out/verification.log

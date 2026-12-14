@@ -3,8 +3,8 @@
 from pathlib import Path
 import hashlib, json, os, re, stat, subprocess, sys
 
-BASE='451b9ff439c83e751dba8054b4723f5990a7ff14'
-BRANCH='test/keyboard-unifier-package-016-diagnostics-20261214'
+BASE='309e3427329b7c3d844c60456072fa10e8fe5778'
+BRANCH='test/keyboard-unifier-package-017-recovery-20261215'
 WORKFLOW='.github/workflows/keyboard-compile.yml'
 
 def sha(path):

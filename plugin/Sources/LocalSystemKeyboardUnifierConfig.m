@@ -8,6 +8,8 @@
 #endif
 
 @interface LocalSystemKeyboardUnifierConfig ()
+@property (nonatomic) uint64_t readGeneration;
+- (void)lku_readStep:(unsigned)step generation:(uint64_t)generation;
 @property (atomic, copy) NSDictionary *snapshot;
 @property (nonatomic, strong) dispatch_queue_t reloadQueue;
 @end
@@ -36,13 +38,12 @@ static void local_systemkeyboardunifier_preferencesDidChange(CFNotificationCente
     self = [super init];
     if (self) {
         _reloadQueue = dispatch_queue_create("com.local.systemkeyboardunifier.preferences", DISPATCH_QUEUE_SERIAL);
-        [self local_systemkeyboardunifier_reload];
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
             (__bridge const void *)self, local_systemkeyboardunifier_preferencesDidChange,
             (__bridge CFStringRef)LocalSystemKeyboardUnifierPreferencesChanged, NULL,
             CFNotificationSuspensionBehaviorDeliverImmediately);
-        // Close the window between the first read and observer registration.
-        dispatch_async(_reloadQueue, ^{ [self local_systemkeyboardunifier_reload]; });
+        // Register before reading. No synchronous filesystem lookup on the UI thread.
+        [self local_systemkeyboardunifier_refreshAsync];
     }
     return self;
 }
@@ -52,18 +53,33 @@ static void local_systemkeyboardunifier_preferencesDidChange(CFNotificationCente
 }
 
 - (void)local_systemkeyboardunifier_reload {
+    uint64_t generation=++_readGeneration;
+    [self lku_readStep:0 generation:generation];
+}
+
+- (void)lku_readStep:(unsigned)step generation:(uint64_t)generation {
+    if(!LKUCurrentReload(_readGeneration,generation))return;
     NSString *path=local_systemkeyboardunifier_preferencesPath();
     BOOL safe=local_systemkeyboardunifier_writablePreferencePath(path);
     NSDictionary *values=safe?local_systemkeyboardunifier_readPlist(path):nil;
     BOOL valid=values && local_systemkeyboardunifier_validPreferences(values);
-    LKUReport(!safe?LKUPathError:!values?LKUReadError:!valid?LKUSchemaError:LKUConfigOK);
+    LKUReadState state=LKUClassify(safe,values!=nil,valid,[values[@"enabled"] isEqual:@YES]);
+    unsigned delay=LKUDelayMS(state,step);
+    if(delay){
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)delay*NSEC_PER_MSEC), self.reloadQueue, ^{
+            [self lku_readStep:step+1 generation:generation];
+        });
+    }
+    LKUReport(state==LKUNoPath?LKUPathError:state==LKUNoRead?LKUReadError:state==LKUBadData?LKUSchemaError:LKUConfigOK);
     NSDictionary *next=valid?values:@{};
     if(valid){
-        LKUReport([values[@"enabled"] isEqual:@YES]?LKUEnabled:LKUDisabled);
+        LKUReport(state==LKUOn?LKUEnabled:LKUDisabled);
         LKUReport([values[@"symbolSwipeEnabled"] isEqual:@YES]?LKUSymbolsOn:LKUSymbolsOff);
     }
-    if([self.snapshot isEqual:next])return;
-    self.snapshot=next;
+    BOOL changed=![self.snapshot isEqual:next];
+    if(changed)self.snapshot=next;
+    if(valid)LKUReport(LKUSnapshotReady);
+    if(!changed)return;
     dispatch_async(dispatch_get_main_queue(), ^{
         [[NSNotificationCenter defaultCenter] postNotificationName:LocalSystemKeyboardUnifierPreferencesChanged object:self];
     });

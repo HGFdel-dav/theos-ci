@@ -18,6 +18,10 @@ int main(void){@autoreleasepool{
  assert(LKUFileJournal(path,events,NO).count==96);
  NSArray *rows=LKUFileJournal(path,nil,NO);
  assert(rows.count==96&&[rows[0][1] intValue]==4&&[rows[95][1] intValue]==17);
+ assert(LKUConfigSaved==40 && LKUSnapshotReady==41);
+ rows=LKUFileJournal(path,@[@40,@41],NO);
+ assert(rows.count==96 && [rows[94][1] intValue]==40 && [rows[95][1] intValue]==41);
+ assert(!LKUFileJournal(path,@[@42],NO));
  assert(!LKUFileJournal(path,@[@99],NO));
  assert(!LKUValidRows((@[@[@0,@"reject string"]])));
  assert(!LKUValidRows((@[@[@0,@YES]])));

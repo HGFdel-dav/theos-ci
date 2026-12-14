@@ -70,6 +70,7 @@ plugin/Sources/LocalSystemKeyboardUnifierPaths.h
 plugin/Sources/LocalSystemKeyboardUnifierPlane.c
 plugin/Sources/LocalSystemKeyboardUnifierPlane.h
 plugin/Sources/LocalSystemKeyboardUnifierPreferences.h
+plugin/Sources/LocalSystemKeyboardUnifierRecovery.h
 plugin/Sources/LocalSystemKeyboardUnifierRelease.c
 plugin/Sources/LocalSystemKeyboardUnifierRelease.h
 plugin/Sources/LocalSystemKeyboardUnifierRime.c

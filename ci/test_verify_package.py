@@ -110,8 +110,8 @@ def ar_archive(members):
 
 def fixture_entries():
     info_source = plistlib.loads((SOURCE / "plugin/LocalSystemKeyboardUnifierPrefs/Resources/Info.plist").read_bytes())
-    info_source["CFBundleShortVersionString"] = "0.1.6"
-    info_source["CFBundleVersion"] = "0.1.6"
+    info_source["CFBundleShortVersionString"] = "0.1.7"
+    info_source["CFBundleVersion"] = "0.1.7"
     return {
         DYLIB: synthetic_macho(),
         PREFBIN: synthetic_macho(),
@@ -148,14 +148,14 @@ def _tar_entries(payload, control_text, control_extras=(), extra_data=(), symlin
     return tar_archive(control), tar_archive(entries)
 
 
-def create_deb(path, payload=None, version="0.1.6", architecture="iphoneos-arm64e",
+def create_deb(path, payload=None, version="0.1.7", architecture="iphoneos-arm64e",
                control_extras=(), extra_data=(), symlink=False, traversal=False,
                corrupt_signature=False):
     payload = dict(payload if payload is not None else fixture_entries())
     if corrupt_signature:
         payload[DYLIB] = synthetic_macho(corrupt=True)
     control_text = (SOURCE / 'plugin/control').read_text(encoding='utf-8').replace(
-        'Version: 0.1.6', 'Version: ' + version).replace('Architecture: iphoneos-arm64e', 'Architecture: ' + architecture)
+        'Version: 0.1.7', 'Version: ' + version).replace('Architecture: iphoneos-arm64e', 'Architecture: ' + architecture)
     control_tar, data_tar = _tar_entries(payload, control_text, control_extras, extra_data,
                                          symlink=symlink, traversal=traversal)
     control_gz = gzip.compress(control_tar, mtime=0)

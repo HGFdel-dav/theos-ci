@@ -11,7 +11,8 @@ typedef enum {
     LKURetryLimit, LKUInputSkipped, LKUPlaneSkipped, LKUQwerty,
     LKUGeometryMissing, LKUOverlayAttached, LKUGestureReady, LKUHapticReady,
     LKUGestureOff, LKUHapticOff, LKUFactoryMissing, LKUFactoryHit,
-    LKUViewMissing, LKUViewReady, LKUConfigSaved
+    LKUViewMissing, LKUViewReady, LKUConfigSaved,
+    LKUSnapshotReady
 } LKUDiagEvent;
 
 #ifdef __cplusplus

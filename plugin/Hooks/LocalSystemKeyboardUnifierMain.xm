@@ -1,6 +1,7 @@
 #import "LocalSystemKeyboardUnifierDiagnostics.h"
 #import "LocalSystemKeyboardUnifierActivation.h"
 #import <Foundation/Foundation.h>
+#import <os/log.h>
 #import "LocalSystemKeyboardUnifierRuntime.h"
 #import "LocalSystemKeyboardUnifierAppearance.h"
 #import "LocalSystemKeyboardUnifierConfig.h"
@@ -28,8 +29,12 @@ static void local_systemkeyboardunifier_activateIfNeeded(void) {
 }
 %ctor {
     @autoreleasepool {
+        os_log(OS_LOG_DEFAULT,"LKU 0.1.7: entry");
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!local_systemkeyboardunifier_notesHost()) return;
+            if (!local_systemkeyboardunifier_notesHost()) {
+                os_log_error(OS_LOG_DEFAULT,"LKU 0.1.7: host rejected");
+                return;
+            }
             LKUReport(LKULoad);
             static dispatch_once_t once;
             dispatch_once(&once, ^{

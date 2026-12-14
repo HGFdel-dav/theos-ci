@@ -1,7 +1,7 @@
-name: Keyboard Unifier 0.1.6 - RootHide diagnostics test DEB
+name: Keyboard Unifier 0.1.7 - RootHide diagnostics test DEB
 on:
   push:
-    branches: [test/keyboard-unifier-package-016-diagnostics-20261214]
+    branches: [test/keyboard-unifier-package-017-recovery-20261215]
 permissions:
   contents: read
 concurrency:
@@ -77,7 +77,7 @@ jobs:
       - name: Save verified test DEB and matching sources
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: KeyboardUnifier-0.1.6-RootHide-${{ github.sha }}
+          name: KeyboardUnifier-0.1.7-RootHide-${{ github.sha }}
           path: delivery/
           if-no-files-found: error
           retention-days: 14

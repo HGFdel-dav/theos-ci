@@ -52,7 +52,7 @@ check('panel_numeric_normalization','local_systemkeyboardunifier_panelValue(key,
 check('panel_pslist_cache','if (!_specifiers)' in prefs and '_specifiers=items' in prefs and 'PSListController' in (r/'plugin'/(name+'Prefs')/(name+'RootListController.h')).read_text())
 for p in (r/'plugin').rglob('*.plist'):plistlib.loads(p.read_bytes())
 info=plistlib.loads((r/'plugin'/(name+'Prefs')/'Resources/Info.plist').read_bytes());panel=plistlib.loads((r/'plugin'/(name+'Prefs')/('Resources/'+name+'Root.plist')).read_bytes())
-check('version_unified',info['CFBundleVersion']==info['CFBundleShortVersionString']=='0.1.6' and 'Version: 0.1.6\n' in (r/'plugin/control').read_text() and '0.1.6' in panel['items'][0]['label'])
+check('version_unified',info['CFBundleVersion']==info['CFBundleShortVersionString']=='0.1.7' and 'Version: 0.1.7\n' in (r/'plugin/control').read_text() and '0.1.7' in panel['items'][0]['label'])
 check('all_switches_opt_in',all(x.get('default') is False for x in panel['items'] if x['cell']=='PSSwitchCell'))
 check('master_present',sum(x.get('key')=='enabled' and x['cell']=='PSSwitchCell' and x.get('enabled') is True for x in panel['items'])==1)
 paths=(source/(name+'Paths.h')).read_text(); store=(source/(name+'Preferences.h')).read_text(); config=(source/(name+'Config.m')).read_text()
@@ -94,10 +94,15 @@ check('release_native_cleanup',all(x in s for x in ['if(objc_getAssociatedObject
 
 journal=(source/(name+'Journal.h')).read_text();diag=(source/(name+'Diagnostics.m')).read_text()
 check('diagnostics_entry',all(any(x.get('action')=='local_systemkeyboardunifier_'+k for x in panel['items']) and 'local_systemkeyboardunifier_'+k+' {' in prefs for k in ['showJournal','exportJournal','clearJournal']))
-check('journal_bounds',all(x in journal for x in ['O_NOFOLLOW','LOCK_NB','next.count>96','st.st_nlink!=1','st.st_size>16384','writablePreferencePath(prefs)','LKUValidRows(rows)','LKUValidRows(next)']))
+check('journal_bounds',all(x in journal for x in ['O_NOFOLLOW','LOCK_NB','next.count>96','st.st_nlink!=1','st.st_size>16384','LKUCheckedFile(path,YES)','LKUValidRows(rows)','LKUValidRows(next)']))
 check('log_scope',all(x not in journal+diag for x in ['NSURLSession','UIPasteboard','representedString','gestureText','insertText','NSLog(','syslog(']) and 'atomic_fetch_or' in diag)
 check('log_chain',all(x in main+config+s+prefs for x in ['LKURecordSave();','LKUReport(LKUNotice)','LKUConfigOK','LKUReport(LKULoad)','LKUReport(LKULayoutHit)','LKUReport(LKUQwerty)','LKUReport(LKUOverlayAttached)']))
 check('activation_test','ci/activation.c' in sh)
 check('journal_native_coverage','ci/journal_foundation.m' in sh and 'LKUFileJournal(path,events,clear)' in journal)
-record={'scope':'local AST/plist/structure and textual adapter wiring; not Objective-C compilation or UI execution','checks':checks,'native_apple':'NOT_RUN','ios_compile':'NOT_RUN','units':units,'inputs':{str(p.relative_to(r)):hashlib.sha256(p.read_bytes()).hexdigest()for p in [source/(name+'Runtime.m'),source/(name+'Bindings.h'),source/(name+'Gesture.c'),r/'ci/native.sh']}}
+check('root_recovery', 'if (cached.length) return cached;' in paths and 'if (!candidate.length) return nil;' in paths and 'LKUCanResolve' in paths and 'dispatch_once(&once, ^{ lock=[NSObject new]; });' in paths)
+check('journal_isolation', 'writablePreferencePath(prefs)' not in journal and 'LKUCheckedFile(path,NO)' in paths and 'if(diagnostic) expected=' in paths and 'st.st_nlink != 1' in paths)
+check('config_retry',all(x in config for x in ['LKUClassify(', 'LKUDelayMS(', 'LKUCurrentReload(', 'self lku_readStep:step+1 generation:generation', 'valid?values:@{}']))
+check('independent_milestones',main.index('0.1.7: entry')<main.index('0.1.7: host rejected')<main.index('LKUReport(LKULoad)') and '0.1.7: config path unavailable' in diag)
+check('ack_after_read',config.index('self.snapshot=next')<config.index('if(valid)LKUReport(LKUSnapshotReady)') and 'LKUSnapshotReady' in prefs and prefs.split('NSArray *labels=@[',1)[1].split('];',1)[0].count('@"')==42)
+record={'scope': 'local AST/plist/structure and textual adapter wiring; not Objective-C compilation or UI execution','checks':checks,'native_apple':'NOT_RUN','ios_compile':'NOT_RUN','units':units,'inputs':{str(p.relative_to(r)):hashlib.sha256(p.read_bytes()).hexdigest()for p in [source/(name+'Runtime.m'),source/(name+'Bindings.h'),source/(name+'Gesture.c'),r/'ci/native.sh']}}
 (out/'RESULT.json').write_text(json.dumps(record,ensure_ascii=False,indent=2)+'\n');print('PASS',len(checks),'local source checks; Apple UIKit/Foundation NOT_RUN')

@@ -17,7 +17,7 @@ static inline BOOL LKUValidRows(id rows){
  for(id row in rows){
   if(![row isKindOfClass:NSArray.class]||[row count]!=2)return NO;
   for(id v in row)if(![v isKindOfClass:NSNumber.class]||CFGetTypeID((__bridge CFTypeRef)v)==CFBooleanGetTypeID()||CFNumberIsFloatType((__bridge CFNumberRef)v))return NO;
-  if([row[0] longLongValue]<0||[row[0] longLongValue]>100000000||[row[1] longLongValue]<0||[row[1] longLongValue]>LKUConfigSaved)return NO;
+  if([row[0] longLongValue]<0||[row[0] longLongValue]>100000000||[row[1] longLongValue]<0||[row[1] longLongValue]>LKUSnapshotReady)return NO;
  }
  return YES;
 }
@@ -64,8 +64,9 @@ static inline dispatch_queue_t LKUJournalQueue(void){
 #import "LocalSystemKeyboardUnifierPaths.h"
 static inline NSArray *LKUJournal(NSArray<NSNumber *> *events,BOOL clear){
  NSString *prefs=local_systemkeyboardunifier_preferencesPath();
- if(!local_systemkeyboardunifier_writablePreferencePath(prefs))return nil;
+ if(!prefs.length)return nil;
  NSString *path=[prefs.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"com.local.systemkeyboardunifier.diagnostics.plist"];
+ if(!LKUCheckedFile(path,YES))return nil;
  return LKUFileJournal(path,events,clear);
 }
 #endif

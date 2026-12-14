@@ -43,17 +43,23 @@ static NSString *LKUSummary(NSArray *rows){
 @"已收到绘制特征",
 @"外观视图未就绪",
 @"已有外观视图入口",
-@"设置端保存、读回并发出通知"];
- NSMutableString *report=[NSMutableString stringWithString:@"统一键盘增强 0.1.6 · 本地历史记录\n入口就绪不代表功能生效。最近记录在前。\n\n"];
+@"设置端保存、读回并发出通知",
+@"运行端已采用有效配置（或与现有配置一致）"];
+ NSMutableString *report=[NSMutableString stringWithString:@"统一键盘增强 0.1.7 · 本地历史记录\n入口就绪不代表功能生效。最近记录在前。\n\n"];
  NSDateFormatter *fmt=[NSDateFormatter new];fmt.dateFormat=@"MM-dd HH:mm";
  BOOL runtime=NO;
+ NSString *lastRead=nil;
  for(NSArray *pair in rows.reverseObjectEnumerator){
   NSUInteger code=[pair[1] unsignedIntegerValue];
   if(code!=LKUConfigSaved)runtime=YES;
+  if(!lastRead&&(code==LKUSnapshotReady||code==LKUPathError||code==LKUReadError||code==LKUSchemaError||code==LKULoad||code==LKUConfigSaved)){
+   lastRead=code==LKUConfigSaved?@"已保存，尚未看到后续运行端配置回执":code==LKULoad?@"已启动，尚未看到本次配置回执":labels[code];
+  }
   NSDate *date=[NSDate dateWithTimeIntervalSince1970:[pair[0] doubleValue]*60];
   [report appendFormat:@"%@  %@\n",[fmt stringFromDate:date],labels[code]];
  }
  if(!runtime)[report insertString:@"尚未收到备忘录记录，无法判断是否加载或能否写入日志。\n" atIndex:0];
+ if(lastRead)[report insertString:[NSString stringWithFormat:@"按历史写入顺序：%@。不代表当前键盘效果。\n",lastRead] atIndex:0];
  return report;
 }
 #import "LocalSystemKeyboardUnifierRootListController.h"

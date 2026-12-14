@@ -46,11 +46,8 @@ static inline NSString *local_systemkeyboardunifier_canonicalFile(NSString *path
     return [parent stringByAppendingPathComponent:path.lastPathComponent];
 }
 
-static inline NSString *local_systemkeyboardunifier_hiddenRoot(void) {
+static inline NSString *local_systemkeyboardunifier_findRoot(void) {
 #ifdef THEOS_PACKAGE_SCHEME_ROOTHIDE
-    static NSString *cached;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
         NSFileManager *fm = [NSFileManager defaultManager];
         NSString *mapped = [jbroot(@"/") stringByStandardizingPath];
         struct stat mappedStat;
@@ -58,8 +55,7 @@ static inline NSString *local_systemkeyboardunifier_hiddenRoot(void) {
             [mapped.lastPathComponent hasPrefix:@".jbroot-"] &&
             mapped.lastPathComponent.length > @".jbroot-".length &&
             lstat(mapped.fileSystemRepresentation, &mappedStat) == 0 && S_ISDIR(mappedStat.st_mode)) {
-            cached = [mapped copy];
-            return;
+            return [mapped copy];
         }
         NSMutableArray<NSDictionary *> *ranked = [NSMutableArray array];
         BOOL foundHiddenRoot = NO;
@@ -96,17 +92,40 @@ static inline NSString *local_systemkeyboardunifier_hiddenRoot(void) {
             NSComparisonResult byDate = [b[@"date"] compare:a[@"date"]];
             return byDate != NSOrderedSame ? byDate : [a[@"root"] compare:b[@"root"]];
         }];
-        cached = [ranked.firstObject[@"root"] copy];
+        NSString *cached = [ranked.firstObject[@"root"] copy];
         if (!cached.length && !foundHiddenRoot) {
             BOOL directory=NO;
             if([fm fileExistsAtPath:@"/var/jb" isDirectory:&directory] && directory)
                 cached=@"/var/jb";
         }
-    });
-    return cached;
+        return cached;
+
 #else
     return nil;
 #endif
+}
+
+#include "LocalSystemKeyboardUnifierRecovery.h"
+static inline NSString *local_systemkeyboardunifier_hiddenRoot(void) {
+    static NSString *cached;
+    static NSTimeInterval next;
+    static NSObject *lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock=[NSObject new]; });
+    @synchronized(lock) {
+        if (cached.length) return cached;
+        NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+        if (!LKUCanResolve(now,next)) return nil;
+        next=now+0.15;
+        NSString *candidate=local_systemkeyboardunifier_findRoot();
+        if (!candidate.length) return nil;
+        NSString *base=[LocalSystemKeyboardUnifierAppGroupRoot stringByResolvingSymlinksInPath].stringByStandardizingPath;
+        NSString *real=[candidate stringByResolvingSymlinksInPath].stringByStandardizingPath;
+        if (![real.stringByDeletingLastPathComponent isEqualToString:base] ||
+            ![real.lastPathComponent hasPrefix:@".jbroot-"] || real.lastPathComponent.length<=@".jbroot-".length) return nil;
+        cached=[candidate copy];
+        return cached;
+    }
 }
 
 static inline NSString *local_systemkeyboardunifier_preferencesPath(void) {
@@ -120,7 +139,7 @@ static inline NSString *local_systemkeyboardunifier_preferencesPath(void) {
 #endif
 }
 
-static inline BOOL local_systemkeyboardunifier_writablePreferencePath(NSString *path) {
+static inline BOOL LKUCheckedFile(NSString *path,BOOL diagnostic) {
     if (!path.length) return NO;
     struct stat st;
     if (lstat(path.fileSystemRepresentation, &st) == 0) {
@@ -130,7 +149,9 @@ static inline BOOL local_systemkeyboardunifier_writablePreferencePath(NSString *
     }
 #ifdef THEOS_PACKAGE_SCHEME_ROOTHIDE
     NSString *root = local_systemkeyboardunifier_hiddenRoot();
-    if (!root.length || ![path isEqualToString:[root stringByAppendingPathComponent:LocalSystemKeyboardUnifierPreferenceRelative]]) return NO;
+    NSString *expected=[root stringByAppendingPathComponent:LocalSystemKeyboardUnifierPreferenceRelative];
+    if(diagnostic) expected=[expected.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"com.local.systemkeyboardunifier.diagnostics.plist"];
+    if (!root.length || ![path isEqualToString:expected]) return NO;
     NSString *canonicalBase = [LocalSystemKeyboardUnifierAppGroupRoot stringByResolvingSymlinksInPath].stringByStandardizingPath;
     NSString *realRoot = [root stringByResolvingSymlinksInPath].stringByStandardizingPath;
     NSString *parent = [path.stringByDeletingLastPathComponent stringByResolvingSymlinksInPath].stringByStandardizingPath;
@@ -147,6 +168,10 @@ static inline BOOL local_systemkeyboardunifier_writablePreferencePath(NSString *
 #else
     return YES;
 #endif
+}
+
+static inline BOOL local_systemkeyboardunifier_writablePreferencePath(NSString *path) {
+    return LKUCheckedFile(path,NO);
 }
 
 // Explicit one-time migration only; never run this in an injected process constructor.
