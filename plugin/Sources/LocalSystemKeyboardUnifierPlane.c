@@ -43,3 +43,30 @@ uint32_t local_systemkeyboardunifier_hints(const LKUPlaneSnapshot *p,LKUBox v,co
  for(int k=0;k<26;k++)if(local_systemkeyboardunifier_actionForKey(s,k,LKU_UP)==LKU_SYMBOL)result|=1u<<k;
  return result;
 }
+
+/* Incomplete redraw: accept only complete rows with verified bounds, identity
+   (adapter) and separation from all other observed rows. Never used for hits. */
+uint32_t local_systemkeyboardunifier_visibleHints(const LKUPlaneSnapshot *p,LKUBox v,const LKUSettings *s){
+ if(!p||!p->mask||(p->mask&~LKU_LETTERS_MASK)||!p->generation||p->generation==UINT64_MAX||
+    !local_systemkeyboardunifier_validBox(v)||!local_systemkeyboardunifier_validateSettings(s)||!s->enabled||!s->symbols_enabled)return 0;
+ if(p->mask==LKU_LETTERS_MASK)return local_systemkeyboardunifier_hints(p,v,s);
+ static const char *const rows[]={"qwertyuiop","asdfghjkl","zxcvbnm"};
+ uint32_t visible=0;double floorY=v.y;
+ for(unsigned row=0;row<3;row++){
+  uint32_t present=0;bool complete=true;
+  double left=v.x,top=0,width=0,height=0,bottom=floorY;
+  for(const char *c=rows[row];*c;c++){
+   int k=*c-'a';uint32_t bit=1u<<k;
+   if(!(p->mask&bit)){complete=false;continue;}
+   LKUBox f=p->frames[k];
+   if(!local_systemkeyboardunifier_validBox(f)||f.x<left-1||f.y<floorY-1||f.x+f.width>v.x+v.width+1||f.y+f.height>v.y+v.height+1)return 0;
+   if(!present){top=f.y;width=f.width;height=f.height;}
+   if(fabs(f.y-top)>height*.2||fabs(f.height-height)>height*.2||fabs(f.width-width)>width*.3)return 0;
+   left=f.x+f.width;bottom=fmax(bottom,f.y+f.height);present|=bit;
+  }
+  floorY=bottom;
+  if(complete)visible|=present;
+ }
+ for(int k=0;k<26;k++)if((visible&(1u<<k))&&local_systemkeyboardunifier_actionForKey(s,k,LKU_UP)!=LKU_SYMBOL)visible&=~(1u<<k);
+ return visible;
+}

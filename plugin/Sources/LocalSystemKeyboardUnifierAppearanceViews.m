@@ -71,7 +71,7 @@ static BOOL local_systemkeyboardunifier_styleInputMatches(void){
  if(local_systemkeyboardunifier_styleFlag(traits,"isSecureTextEntry",YES))return NO;
  id mode=local_systemkeyboardunifier_styleGet(keyboard,"inputMode");
  NSString *name=[mode isKindOfClass:NSString.class]?mode:local_systemkeyboardunifier_styleGet(mode,"normalizedIdentifier");
- return [name isKindOfClass:NSString.class]&&[@[@"en_US",@"en-US",@"zh_Hans-Pinyin"] containsObject:name];
+ return LKUSupportedMode(name);
 }
 static BOOL local_systemkeyboardunifier_styleSystemInput(void){
  if(!NSThread.isMainThread||local_systemkeyboardunifier_styleCheckInProgress)return NO;
@@ -351,7 +351,7 @@ static id local_systemkeyboardunifier_highlightedTextMark(id self,SEL cmd){
  objc_setAssociatedObject(self,&local_systemkeyboardunifier_styleMarkCacheKey,mark,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
  return placeholder;
 }
-BOOL local_systemkeyboardunifier_installViewAppearance(void){
+BOOL local_systemkeyboardunifier_installViewAppearance(BOOL candidates){
  if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED||!NSThread.isMainThread)return NO;
  static LKURegistration reg;
  static dispatch_once_t once;
@@ -369,6 +369,7 @@ BOOL local_systemkeyboardunifier_installViewAppearance(void){
   }];
  }
  });
+ if(candidates){
  Class label=objc_getClass("TUICandidateLabel"),style=objc_getClass("UIKeyboardCandidateViewStyle");
  if(LKUReserve(&reg,1,label&&[label isSubclassOfClass:UILabel.class]&&local_systemkeyboardunifier_methodMatches(label,@selector(setTextColor:),NO,"v",@[@"@"]))){
   local_systemkeyboardunifier_hookViewStyle(label,YES,NO);
@@ -379,6 +380,7 @@ BOOL local_systemkeyboardunifier_installViewAppearance(void){
   BOOL ok=local_systemkeyboardunifier_styleHook(style,highlight,"@",@[],(IMP)local_systemkeyboardunifier_highlightedTextMark,(IMP *)&local_systemkeyboardunifier_originalHighlightedText);
   LKUConfirm(&reg,2,ok);
  }
+ }else{
  unsigned bit=4;
  for(NSString *name in @[@"UIKBBackdropView",@"UIKeyboardDockView",@"TUICandidateView"]){
   Class c=NSClassFromString(name);
@@ -389,6 +391,8 @@ BOOL local_systemkeyboardunifier_installViewAppearance(void){
   }
   bit<<=1;
  }
- LKUReport(reg.ready?LKUViewReady:LKUViewMissing);
- return reg.ready==31;
+ }
+ unsigned required=candidates?3u:28u;
+ LKUReport((reg.ready&required)?LKUViewReady:LKUViewMissing);
+ return (reg.ready&required)==required;
 }

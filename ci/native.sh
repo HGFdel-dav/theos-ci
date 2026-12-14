@@ -9,7 +9,7 @@ for name in run_cloud run_gesture cloud_run_lifecycle run_next run_appearance ru
   python3 "plugin/tests/$name.py" "$GITHUB_WORKSPACE/ci-out/$name" || status=1
 done
 for opt in O0 O2; do
-  "$CC" -std=c11 -"$opt" -Wall -Wextra -Werror -Iplugin/Sources ci/activation.c -o "$RUNNER_TEMP/activation-$opt"
+  "$CC" -std=c11 -"$opt" -Wall -Wextra -Werror -Iplugin/Sources ci/activation.c plugin/Sources/LocalSystemKeyboardUnifierAppearanceCore.c -o "$RUNNER_TEMP/activation-$opt"
   "$RUNNER_TEMP/activation-$opt"
   "$CC" -std=c11 -"$opt" -Wall -Wextra -Werror -Iplugin/Sources \
     plugin/Sources/LocalSystemKeyboardUnifierRime.c plugin/tests/rime_limits.c -o "$RUNNER_TEMP/rime-limits-$opt"

@@ -50,13 +50,12 @@ static void local_systemkeyboardunifier_hook(unsigned bit,Class c,const char *na
 }
 BOOL local_systemkeyboardunifier_installAppearance(void) {
  if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED||!NSThread.isMainThread)return NO;
- BOOL view=local_systemkeyboardunifier_installViewAppearance();
  BOOL trait=local_systemkeyboardunifier_installTraitAppearance();
  local_systemkeyboardunifier_hook(1,objc_getClass("UIKeyboardCandidateViewStyle"),"highlightedBackgroundColor","@",@[],(IMP)local_systemkeyboardunifier_highlight,(IMP *)&local_systemkeyboardunifier_oldHighlight);
  local_systemkeyboardunifier_hook(2,objc_getClass("UIKeyboardCandidateViewStyle"),"lineColor","@",@[],(IMP)local_systemkeyboardunifier_line,(IMP *)&local_systemkeyboardunifier_oldLine);
  local_systemkeyboardunifier_hook(4,objc_getClass("UIKeyboardImpl"),"shouldShowDictationKey","B",@[],(IMP)local_systemkeyboardunifier_dictation,(IMP *)&local_systemkeyboardunifier_oldDictation);
  local_systemkeyboardunifier_hook(8,objc_getClass("UIKeyboardImpl"),"shouldShowInternationalKey","B",@[],(IMP)local_systemkeyboardunifier_globe,(IMP *)&local_systemkeyboardunifier_oldGlobe);
  local_systemkeyboardunifier_hook(16,objc_getClass("UIKBRenderGeometry"),"setRoundRectRadius:","v",@[@"d"],(IMP)local_systemkeyboardunifier_radius,(IMP *)&local_systemkeyboardunifier_oldRadius);
- LKUReport((view||trait||styleRegistry.ready)?LKUAppearanceReady:LKUAppearanceMissing);
- return view&&trait&&styleRegistry.ready==31;
+ LKUReport((trait||styleRegistry.ready)?LKUAppearanceReady:LKUAppearanceMissing);
+ return trait&&styleRegistry.ready==31;
 }

@@ -9,7 +9,7 @@ endif
 ifneq ($(GITHUB_REPOSITORY),HGFdel-dav/theos-ci)
 $(error CI_ONLY_REPOSITORY_MISMATCH)
 endif
-ifneq ($(GITHUB_REF),refs/heads/test/keyboard-unifier-package-017-recovery-20261215)
+ifneq ($(GITHUB_REF),refs/heads/test/keyboard-unifier-package-018-independent-20261215)
 $(error CI_ONLY_BRANCH_MISMATCH)
 endif
 ifneq ($(GITHUB_EVENT_NAME),push)

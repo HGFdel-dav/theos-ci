@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "LocalSystemKeyboardUnifierAppearanceCore.h"
 #include <stdio.h>
 #include "LocalSystemKeyboardUnifierActivation.h"
 #include "LocalSystemKeyboardUnifierRecovery.h"
@@ -31,9 +32,25 @@ int main(void){
  recovery();
  for(unsigned m=0;m<64;m++){
   LKURoutes p=LKURoutePlan(m);
-  assert(p.draw==((m&7)==7));assert(p.gestures==((m&15)==15));
-  assert(p.swipe==((m&31)==31));assert(p.feedback==((m&31)==31));assert(p.hold==((m&47)==47));
+  assert(p.draw==((m&7)==7));assert(p.gestures==((m&8)!=0));
+  assert(p.swipe==((m&24)==24));assert(p.feedback==((m&24)==24));assert(p.hold==((m&40)==40));
+  assert(local_systemkeyboardunifier_styleTarget(true,true,false,false,false,true,true)==LKU_STYLE_DARK);
+  assert(local_systemkeyboardunifier_styleTarget(true,true,true,true,true,false,false)==LKU_STYLE_TEXT);
+  assert(local_systemkeyboardunifier_styleTarget(false,true,true,true,true,true,false)==LKU_STYLE_OFF);
+  assert(local_systemkeyboardunifier_styleTarget(true,false,false,false,false,true,true)==LKU_STYLE_OFF);
  }
+ LKURoutes noRender=LKURoutePlan(LKUTouches|LKUEvents);
+ assert(noRender.feedback&&noRender.swipe&&!noRender.draw);
+ for(unsigned bits=0;bits<32;bits++){
+  LKUSessionKind kind=LKUPickSession(bits&1,bits&2,bits&4,bits&8,bits&16);
+  if((bits&3)!=3)assert(kind==LKUSkip);
+  else if((bits&24)==24)assert(kind==LKUInteractive);
+  else assert(kind==((bits&4)?LKUPassive:LKUSkip));
+ }
+ LKUProbeBudget independent={0};
+ assert(LKUProbeBegin(&independent,true));
+ assert(!LKUProbeFinish(&independent,false));
+ assert(independent.complete&&!LKUProbeBegin(&independent,true));
  LKUProbeBudget b={0};LKURegistration r={0};
  assert(!LKUProbeBegin(&b,false)&&!b.probes);
  for(int i=0;i<8;i++){

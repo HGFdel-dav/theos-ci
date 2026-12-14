@@ -1,8 +1,13 @@
 #import <Foundation/Foundation.h>
 #import "LocalSystemKeyboardUnifierAppearancePreferences.h"
 #include <assert.h>
+#import "LocalSystemKeyboardUnifierActivation.h"
 #include <math.h>
 int main(void){@autoreleasepool{
+ assert(LKUSupportedMode(@"en_US")&&LKUSupportedMode(@"en-US"));
+ assert(LKUSupportedMode(@"zh_Hans-Pinyin")&&LKUSupportedMode(@"zh-Hans-Pinyin"));
+ assert(!LKUSupportedMode(nil)&&!LKUSupportedMode(@1)&&!LKUSupportedMode(@"en"));
+ assert(!LKUSupportedMode(@"zh-Hans-Pinyin-extra")&&!LKUSupportedMode(@"thirdparty.en_US"));
  NSArray *keys=@[@"lightBackgroundColor",@"darkBackgroundColor",@"nativeCandidateGradientStartHex",@"nativeCandidateGradientEndHex"];
  for(NSString *key in keys){
   assert(local_systemkeyboardunifier_validAppearanceColor(key,@"#abcdef"));

@@ -12,3 +12,4 @@ typedef struct {
 bool local_systemkeyboardunifier_observeKey(LKUPlaneSnapshot *,int,LKUBox,bool sameObject);
 bool local_systemkeyboardunifier_validPlane(const LKUPlaneSnapshot *,LKUBox viewport);
 uint32_t local_systemkeyboardunifier_hints(const LKUPlaneSnapshot *,LKUBox,const LKUSettings *);
+uint32_t local_systemkeyboardunifier_visibleHints(const LKUPlaneSnapshot *,LKUBox,const LKUSettings *);

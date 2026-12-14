@@ -50,11 +50,11 @@ def deliver(deb):
     require([i['file'] for i in build['images']]==list(BINARY_PATHS) and [i['sha256'] for i in build['images']]==[i['sha256'] for i in receipt['binaries']],'different images')
     check_payload(audit/'payload',audit/'debian',receipt)
     dest.mkdir()
-    source_zip(Path.cwd(),git('ls-files').splitlines(),dest/'KeyboardUnifier-0.1.7-Source.zip')
+    source_zip(Path.cwd(),git('ls-files').splitlines(),dest/'KeyboardUnifier-0.1.8-Source.zip')
     for p in (deb, transfer/'SOURCE.json',transfer/'BUILD.json',audit/'independent/VERIFICATION.json',audit/'contents.txt',audit/'control.txt'):
         shutil.copyfile(p,dest/p.name)
         require(sha(p)==sha(dest/p.name),'delivery copy mismatch')
-    (dest/'RESULT.md').write_text(f'''# 统一键盘增强 0.1.7 · 备忘录诊断版
+    (dest/'RESULT.md').write_text(f'''# 统一键盘增强 0.1.8 · 备忘录诊断版
 
 源提交 `{source['commit']}`，RootHide arm64e，iOS 15.5。包 SHA256 `{sha(deb)}`。
 

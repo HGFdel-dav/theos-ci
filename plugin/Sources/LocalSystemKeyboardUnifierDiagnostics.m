@@ -12,7 +12,7 @@ static void LKUFlush(unsigned retry){
   return;
  }
  static dispatch_once_t once;
- dispatch_once(&once,^{os_log_error(OS_LOG_DEFAULT,"LKU 0.1.7: diagnostic storage unavailable");});
+ dispatch_once(&once,^{os_log_error(OS_LOG_DEFAULT,"LKU 0.1.8: diagnostic storage unavailable");});
  pending=nil;
 }
 void LKUReport(LKUDiagEvent event){
@@ -23,11 +23,11 @@ void LKUReport(LKUDiagEvent event){
   uint64_t marker=UINT64_C(1)<<event;
   if(!(atomic_fetch_or(&milestones,marker)&marker)){
    switch(event){
-    case LKULoad: os_log(OS_LOG_DEFAULT,"LKU 0.1.7: host accepted");break;
-    case LKUPathError: os_log_error(OS_LOG_DEFAULT,"LKU 0.1.7: config path unavailable");break;
-    case LKUReadError: os_log_error(OS_LOG_DEFAULT,"LKU 0.1.7: config unavailable");break;
-    case LKUSchemaError: os_log_error(OS_LOG_DEFAULT,"LKU 0.1.7: config invalid");break;
-    case LKUSnapshotReady: os_log(OS_LOG_DEFAULT,"LKU 0.1.7: runtime config ready");break;
+    case LKULoad: os_log(OS_LOG_DEFAULT,"LKU 0.1.8: host accepted");break;
+    case LKUPathError: os_log_error(OS_LOG_DEFAULT,"LKU 0.1.8: config path unavailable");break;
+    case LKUReadError: os_log_error(OS_LOG_DEFAULT,"LKU 0.1.8: config unavailable");break;
+    case LKUSchemaError: os_log_error(OS_LOG_DEFAULT,"LKU 0.1.8: config invalid");break;
+    case LKUSnapshotReady: os_log(OS_LOG_DEFAULT,"LKU 0.1.8: runtime config ready");break;
     default:break;
    }
   }

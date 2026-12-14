@@ -45,7 +45,7 @@ static NSString *LKUSummary(NSArray *rows){
 @"已有外观视图入口",
 @"设置端保存、读回并发出通知",
 @"运行端已采用有效配置（或与现有配置一致）"];
- NSMutableString *report=[NSMutableString stringWithString:@"统一键盘增强 0.1.7 · 本地历史记录\n入口就绪不代表功能生效。最近记录在前。\n\n"];
+ NSMutableString *report=[NSMutableString stringWithString:@"统一键盘增强 0.1.8 · 本地历史记录\n入口就绪不代表功能生效。最近记录在前。\n\n"];
  NSDateFormatter *fmt=[NSDateFormatter new];fmt.dateFormat=@"MM-dd HH:mm";
  BOOL runtime=NO;
  NSString *lastRead=nil;

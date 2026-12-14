@@ -40,4 +40,4 @@ with tempfile.TemporaryDirectory(prefix='lku-next-')as td:
   for name,(_,a,b,fixture)in mutants.items():run(fixture,opt,name,name)
 report={'scope':platform.system()+' host production C only; not UIKit/iOS','compiler':cc,'inputs':inputs,'rows':rows}
 (out/'RESULT.json').write_text(json.dumps(report,indent=2)+'\n')
-print('PASS move24/plane9/rime14 groups O0/O2; eleven compiled bad variants rejected at each optimization')
+print('PASS move24/plane12/rime14 groups O0/O2; eleven compiled bad variants rejected at each optimization')

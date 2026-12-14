@@ -19,20 +19,29 @@ static BOOL local_systemkeyboardunifier_notesHost(void) {
            os.majorVersion == 15 && os.minorVersion == 5;
 }
 static void local_systemkeyboardunifier_activateIfNeeded(void) {
-    static LKUProbeBudget budget;
+    static LKUProbeBudget styles,labels,backdrops;
     if (!NSThread.isMainThread || !local_systemkeyboardunifier_notesHost()) return;
     BOOL enabled=[[LocalSystemKeyboardUnifierConfig local_systemkeyboardunifier_shared] local_systemkeyboardunifier_isEnabled];
-    if (!LKUProbeBegin(&budget,enabled)) return;
-    BOOL keyboard=local_systemkeyboardunifier_installKeyboardHooks();
-    BOOL appearance=local_systemkeyboardunifier_installAppearance();
-    if (LKUProbeFinish(&budget,!keyboard||!appearance)) LKUReport(LKURetryLimit);
+    if(enabled)local_systemkeyboardunifier_installKeyboardHooks();
+    if (LKUProbeBegin(&styles,enabled)) {
+        BOOL appearance=local_systemkeyboardunifier_installAppearance();
+        if (LKUProbeFinish(&styles,!appearance)) LKUReport(LKURetryLimit);
+    }
+    if (LKUProbeBegin(&labels,enabled)) {
+        BOOL candidates=local_systemkeyboardunifier_installViewAppearance(YES);
+        if (LKUProbeFinish(&labels,!candidates)) LKUReport(LKURetryLimit);
+    }
+    if (LKUProbeBegin(&backdrops,enabled)) {
+        BOOL backgrounds=local_systemkeyboardunifier_installViewAppearance(NO);
+        if (LKUProbeFinish(&backdrops,!backgrounds)) LKUReport(LKURetryLimit);
+    }
 }
 %ctor {
     @autoreleasepool {
-        os_log(OS_LOG_DEFAULT,"LKU 0.1.7: entry");
+        os_log(OS_LOG_DEFAULT,"LKU 0.1.8: entry");
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!local_systemkeyboardunifier_notesHost()) {
-                os_log_error(OS_LOG_DEFAULT,"LKU 0.1.7: host rejected");
+                os_log_error(OS_LOG_DEFAULT,"LKU 0.1.8: host rejected");
                 return;
             }
             LKUReport(LKULoad);

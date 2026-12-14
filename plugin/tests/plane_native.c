@@ -21,4 +21,16 @@ int main(void){unsigned g=0;LKUPlaneSnapshot p={0};LKUBox view=box(0,0,270,130);
  p=full();assert(!local_systemkeyboardunifier_validPlane(&p,box(0,0,200,50)));assert(!local_systemkeyboardunifier_validPlane(&p,box(NAN,0,270,130)));g++;
  p=full();assert(local_systemkeyboardunifier_hints(&p,view,&s)==((1u<<26)-1));s.optional_enabled=true;s.actions[0][LKU_UP]=LKU_COPY;assert(local_systemkeyboardunifier_hints(&p,view,&s)==(((1u<<26)-1)&~1u));s.symbols_enabled=false;assert(local_systemkeyboardunifier_hints(&p,view,&s)==0);s.symbols_enabled=true;s.enabled=false;assert(local_systemkeyboardunifier_hints(&p,view,&s)==0);g++;
  p=full();for(int row=0;row<3;row++)for(const char *c=rows[row];*c;c++){int k=*c-'a';assert(local_systemkeyboardunifier_observeKey(&p,k,box(p.frames[k].x,p.frames[k].y,p.frames[k].width,p.frames[k].height),true)==false);}assert(local_systemkeyboardunifier_validPlane(&p,view));g++;
+ local_systemkeyboardunifier_defaults(&s);s.enabled=true;s.symbols_enabled=true;s.optional_enabled=true;
+ p=full();assert(local_systemkeyboardunifier_visibleHints(&p,view,&s)==LKU_LETTERS_MASK);
+ p.mask&=~(1u<<('a'-'a'));
+ uint32_t expected=0;
+ for(const char *q="qwertyuiopzxcvbnm";*q;q++)expected|=1u<<(*q-'a');
+ assert(local_systemkeyboardunifier_visibleHints(&p,view,&s)==expected);g++;
+ s.enabled=false;assert(!local_systemkeyboardunifier_visibleHints(&p,view,&s));s.enabled=true;
+ s.symbols_enabled=false;assert(!local_systemkeyboardunifier_visibleHints(&p,view,&s));s.symbols_enabled=true;
+ s.actions['q'-'a'][LKU_UP]=LKU_COPY;
+ assert(local_systemkeyboardunifier_visibleHints(&p,view,&s)==(expected&~(1u<<('q'-'a'))));g++;
+ p.frames['z'-'a'].y=0;assert(!local_systemkeyboardunifier_visibleHints(&p,view,&s));
+ p.frames['z'-'a'].y=NAN;assert(!local_systemkeyboardunifier_visibleHints(&p,view,&s));g++;
  printf("PASS plane snapshot %u scenario groups; host geometry only\n",g);return 0;}
