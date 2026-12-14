@@ -526,9 +526,9 @@ static void local_systemkeyboardunifier_layoutSubviews(UIView *view,SEL cmd) {
  [local_systemkeyboardunifier_layouts addObject:view];local_systemkeyboardunifier_refreshSoon();
 }
 void local_systemkeyboardunifier_installKeyboardHooks(void) {
- if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_VALIDATED)return;
- /* Product remains locally blocked from packaging until native ABI/behavior review.
-    Installation is all-or-nothing for the touch family; absent selector => no hook. */
+ if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED||!NSThread.isMainThread)return;
+ static BOOL installed;if(installed)return;
+ /* Reject incomplete input and drawing interfaces before touching callbacks. */
  Class c=objc_getClass("UIKeyboardLayoutStar");if(!c)return;
  SEL down4=sel_registerName("touchDownWithKey:withTouchInfo:atPoint:executionContext:");
  SEL down3=sel_registerName("touchDownWithKey:atPoint:executionContext:");
@@ -542,9 +542,16 @@ void local_systemkeyboardunifier_installKeyboardHooks(void) {
  if(!local_systemkeyboardunifier_methodMatches(c,@selector(willMoveToWindow:),NO,"v",@[@"@"]))return;
  if(![c isSubclassOfClass:UIView.class]||!local_systemkeyboardunifier_methodMatches(c,@selector(layoutSubviews),NO,"v",@[]))return;
  SEL makeEvent=sel_registerName("createKeyEventForStringAction:forKey:inputFlags:");
- if(local_systemkeyboardunifier_methodMatches(c,makeEvent,NO,"@",@[@"@",@"@",@"Q"]))
+ Class factory=objc_getClass("UIKBRenderFactory"),renderer=objc_getClass("UIKBRenderer");
+ if(!local_systemkeyboardunifier_methodMatches(factory,sel_registerName("traitsForKey:onKeyplane:"),NO,"@",@[@"@",@"@"])||
+    !local_systemkeyboardunifier_methodMatches(renderer,sel_registerName("renderKeyContents:withTraits:"),NO,"v",@[@"@",@"@"]))return;
+ BOOL wide=local_systemkeyboardunifier_methodMatches(c,makeEvent,NO,"@",@[@"@",@"@",@"Q"]);
+ BOOL narrow=local_systemkeyboardunifier_methodMatches(c,makeEvent,NO,"@",@[@"@",@"@",@"I"]);
+ if(!wide&&!narrow)return;
+ installed=YES;
+ if(wide)
   MSHookMessageEx(c,makeEvent,(IMP)local_systemkeyboardunifier_factoryQ,(IMP *)&local_systemkeyboardunifier_oldFactoryQ);
- else if(local_systemkeyboardunifier_methodMatches(c,makeEvent,NO,"@",@[@"@",@"@",@"I"]))
+ else if(narrow)
   MSHookMessageEx(c,makeEvent,(IMP)local_systemkeyboardunifier_factoryI,(IMP *)&local_systemkeyboardunifier_oldFactoryI);
  local_systemkeyboardunifier_sessions=[NSHashTable weakObjectsHashTable];
  local_systemkeyboardunifier_layouts=[NSHashTable weakObjectsHashTable];
@@ -574,10 +581,6 @@ void local_systemkeyboardunifier_installKeyboardHooks(void) {
  MSHookMessageEx(c,sel_registerName("touchUp:executionContext:"),(IMP)local_systemkeyboardunifier_up,(IMP *)&local_systemkeyboardunifier_oldUp);
  if(local_systemkeyboardunifier_methodMatches(c,sel_registerName("longPressAction"),NO,"v",@[]))
  MSHookMessageEx(c,sel_registerName("longPressAction"),(IMP)local_systemkeyboardunifier_hold,(IMP *)&local_systemkeyboardunifier_oldHold);
- Class factory=objc_getClass("UIKBRenderFactory"),renderer=objc_getClass("UIKBRenderer");
- if(local_systemkeyboardunifier_methodMatches(factory,sel_registerName("traitsForKey:onKeyplane:"),NO,"@",@[@"@",@"@"])&&
-    local_systemkeyboardunifier_methodMatches(renderer,sel_registerName("renderKeyContents:withTraits:"),NO,"v",@[@"@",@"@"])) {
-  MSHookMessageEx(factory,sel_registerName("traitsForKey:onKeyplane:"),(IMP)local_systemkeyboardunifier_oldTraits,(IMP *)&local_systemkeyboardunifier_traitsIMP);
-  MSHookMessageEx(renderer,sel_registerName("renderKeyContents:withTraits:"),(IMP)local_systemkeyboardunifier_render,(IMP *)&local_systemkeyboardunifier_renderIMP);
- }
+ MSHookMessageEx(factory,sel_registerName("traitsForKey:onKeyplane:"),(IMP)local_systemkeyboardunifier_oldTraits,(IMP *)&local_systemkeyboardunifier_traitsIMP);
+ MSHookMessageEx(renderer,sel_registerName("renderKeyContents:withTraits:"),(IMP)local_systemkeyboardunifier_render,(IMP *)&local_systemkeyboardunifier_renderIMP);
 }

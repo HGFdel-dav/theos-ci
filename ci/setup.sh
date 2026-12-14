@@ -2,7 +2,7 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && $(uname -s) == Darwin && $(uname -m) == x86_64 ]]
 [[ $GITHUB_REPOSITORY == HGFdel-dav/theos-ci ]]
-[[ $GITHUB_REF == refs/heads/test/keyboard-unifier-compile-20261213 ]]
+[[ $GITHUB_REF == refs/heads/test/keyboard-unifier-package-015-20261214 ]]
 xcodebuild -version | tee ci-out/XCODE.txt
 grep -qx 'Xcode 16.4' ci-out/XCODE.txt
 grep -qx 'Build version 16F6' ci-out/XCODE.txt

@@ -57,7 +57,8 @@ static BOOL local_systemkeyboardunifier_styleFlag(id object,const char *name,BOO
  SEL sel=sel_registerName(name);
  return local_systemkeyboardunifier_canCall(object,sel,"B",@[])?((BOOL(*)(id,SEL))objc_msgSend)(object,sel):fallback;
 }
-static BOOL local_systemkeyboardunifier_styleSystemInput(void){
+static BOOL local_systemkeyboardunifier_styleCheckInProgress;
+static BOOL local_systemkeyboardunifier_styleInputMatches(void){
  if(local_systemkeyboardunifier_styleHidden||local_systemkeyboardunifier_styleInactive)return NO;
  Class c=objc_getClass("UIKeyboardImpl");SEL shared=sel_registerName("sharedInstance");
  if(!local_systemkeyboardunifier_methodMatches(c,shared,YES,"@",@[]))return NO;
@@ -69,6 +70,15 @@ static BOOL local_systemkeyboardunifier_styleSystemInput(void){
  id mode=local_systemkeyboardunifier_styleGet(keyboard,"inputMode");
  NSString *name=[mode isKindOfClass:NSString.class]?mode:local_systemkeyboardunifier_styleGet(mode,"normalizedIdentifier");
  return [name isKindOfClass:NSString.class]&&[@[@"en_US",@"en-US",@"zh_Hans-Pinyin"] containsObject:name];
+}
+static BOOL local_systemkeyboardunifier_styleSystemInput(void){
+ if(!NSThread.isMainThread||local_systemkeyboardunifier_styleCheckInProgress)return NO;
+ local_systemkeyboardunifier_styleCheckInProgress=YES;
+ BOOL allowed=NO;
+ @try { allowed=local_systemkeyboardunifier_styleInputMatches(); }
+ @catch(NSException *exception){ (void)exception; }
+ @finally { local_systemkeyboardunifier_styleCheckInProgress=NO; }
+ return allowed;
 }
 BOOL local_systemkeyboardunifier_appearanceInputAllowed(void){
  return NSThread.isMainThread&&local_systemkeyboardunifier_styleSystemInput();
@@ -337,7 +347,7 @@ static id local_systemkeyboardunifier_highlightedTextMark(id self,SEL cmd){
  return placeholder;
 }
 void local_systemkeyboardunifier_installViewAppearance(void){
- if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_VALIDATED||!NSThread.isMainThread)return;
+ if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED||!NSThread.isMainThread)return;
  static BOOL installed;if(installed)return;installed=YES;
  local_systemkeyboardunifier_budgetLock=[NSObject new];
  local_systemkeyboardunifier_styleViews=[NSHashTable weakObjectsHashTable];

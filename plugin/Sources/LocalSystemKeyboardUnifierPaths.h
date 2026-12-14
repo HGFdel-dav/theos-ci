@@ -123,17 +123,22 @@ static inline NSString *local_systemkeyboardunifier_preferencesPath(void) {
 static inline BOOL local_systemkeyboardunifier_writablePreferencePath(NSString *path) {
     if (!path.length) return NO;
     struct stat st;
-    if (lstat(path.fileSystemRepresentation, &st) == 0 &&
-        (!S_ISREG(st.st_mode) || st.st_nlink != 1)) return NO;
+    if (lstat(path.fileSystemRepresentation, &st) == 0) {
+        if (!S_ISREG(st.st_mode) || st.st_nlink != 1) return NO;
+    } else if (errno != ENOENT) {
+        return NO;
+    }
 #ifdef THEOS_PACKAGE_SCHEME_ROOTHIDE
     NSString *root = local_systemkeyboardunifier_hiddenRoot();
     if (!root.length || ![path isEqualToString:[root stringByAppendingPathComponent:LocalSystemKeyboardUnifierPreferenceRelative]]) return NO;
     NSString *canonicalBase = [LocalSystemKeyboardUnifierAppGroupRoot stringByResolvingSymlinksInPath].stringByStandardizingPath;
     NSString *realRoot = [root stringByResolvingSymlinksInPath].stringByStandardizingPath;
     NSString *parent = [path.stringByDeletingLastPathComponent stringByResolvingSymlinksInPath].stringByStandardizingPath;
+    if (root.length == 0) return NO;
     if([root isEqualToString:@"/var/jb"]) {
-        NSString *realVar=[@"/var/mobile/Library/Preferences" stringByResolvingSymlinksInPath];
-        return ![parent isEqualToString:realVar] && [parent hasPrefix:[realRoot stringByAppendingString:@"/"]];
+        // A compatibility alias may resolve only inside a verified current hidden root.
+        if (![realRoot.stringByDeletingLastPathComponent isEqualToString:canonicalBase] ||
+            ![realRoot.lastPathComponent hasPrefix:@".jbroot-"]) return NO;
     }
     return [realRoot.stringByDeletingLastPathComponent isEqualToString:canonicalBase] &&
            [realRoot.lastPathComponent hasPrefix:@".jbroot-"] &&

@@ -1,35 +1,44 @@
 #!/usr/bin/env bash
+# Invoked exclusively by the Apple job. No installation or device argument.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && $(uname -s) == Darwin ]]
-[[ $GITHUB_REPOSITORY == HGFdel-dav/theos-ci ]]
-[[ $GITHUB_REF == refs/heads/test/keyboard-unifier-compile-20261213 ]]
-: "${THEOS:?}" "${KEYBOARD_TOOLS:?}"
-test -s ci-out/runtime-off.h
+[[ $GITHUB_REPOSITORY == HGFdel-dav/theos-ci && $GITHUB_EVENT_NAME == push && $GITHUB_RUN_ATTEMPT == 1 ]]
+[[ $GITHUB_REF == refs/heads/test/keyboard-unifier-package-015-20261214 ]]
+: "${THEOS:?}" "${KEYBOARD_TOOLS:?}" "${GITHUB_WORKSPACE:?}"
+umask 022
+export COPYFILE_DISABLE=1
+export PATH="$THEOS/bin:$PATH"
+    test -f "$THEOS/bin/dm.pl"
+    test -f "$THEOS/bin/logos.pl"
+perl -c "$THEOS/bin/dm.pl"
+test -s ci-out/SOURCE.json
+test ! -e plugin/packages
+test ! -e plugin/.theos
 mkdir -p ci-out/negative
-# -n never builds anything. Rejection must be our intentional gate, not missing tools.
-for goal in package stage install uninstall do internal-stage internal-package; do
-  if make -n -C plugin "$goal" CI_SYNTAX_ONLY=1 THEOS_PACKAGE_SCHEME=roothide > "ci-out/negative/$goal.log" 2>&1; then
-    echo "ERROR: forbidden goal accepted: $goal"; exit 1
-  fi
-  grep -q CI_ONLY_PACKAGING_STAGING_INSTALL_FORBIDDEN "ci-out/negative/$goal.log"
+args=( LKU_PACKAGE_CANDIDATE=1 THEOS_PACKAGE_SCHEME=roothide ARCHS=arm64e
+       TARGET=iphone:clang:15.5:15.0 FINALPACKAGE=1 DEBUG=0 messages=yes
+       THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip _THEOS_PLATFORM_DPKG_DEB=dm.pl
+       THEOS_PLATFORM_SDK_ROOT="$DEVELOPER_DIR" SYSROOT="$THEOS/sdks/iPhoneOS15.5.sdk"
+       ISYSROOT="$THEOS/sdks/iPhoneOS15.5.sdk" TARGET_CODESIGN="$KEYBOARD_TOOLS/bin/ldid" )
+# Use just the guard file for negative probes: no Theos recipes, even under -n.
+guard=plugin/LocalSystemKeyboardUnifierBuild.mk
+for goal in install uninstall do show internal-install internal-uninstall internal-package bogus; do
+  if make -n -f "$guard" "${args[@]}" "$goal" >"ci-out/negative/$goal.log" 2>&1; then exit 1; fi
+  grep -q PACKAGE_CANDIDATE_INSTALL_OR_UNKNOWN_GOAL_FORBIDDEN "ci-out/negative/$goal.log"
 done
-if make -n -C plugin all CI_SYNTAX_ONLY=0 > ci-out/negative/default.log 2>&1; then exit 1; fi
-grep -q LOCAL_CANDIDATE_NOT_RELEASE_READY ci-out/negative/default.log
-make -C plugin all CI_SYNTAX_ONLY=1 THEOS_PACKAGE_SCHEME=roothide ARCHS=arm64e \
-  TARGET=iphone:clang:15.5:15.0 FINALPACKAGE=1 DEBUG=0 messages=yes \
-  THEOS_PLATFORM_SDK_ROOT="$DEVELOPER_DIR" \
-  SYSROOT="$THEOS/sdks/iPhoneOS15.5.sdk" \
-  ISYSROOT="$THEOS/sdks/iPhoneOS15.5.sdk" \
-  TARGET_CODESIGN="$KEYBOARD_TOOLS/bin/ldid" \
-  ADDITIONAL_CFLAGS="-include $GITHUB_WORKSPACE/ci-out/runtime-off.h -Werror=macro-redefined"
-# This job produces build evidence only. No stage, package, DEB upload or installation.
-! find plugin -type f -name '*.deb' | grep -q .
-test ! -d plugin/.theos/_
-for name in LocalSystemKeyboardUnifier.dylib LocalSystemKeyboardUnifierPrefs; do
-  image=$(find plugin -type f -path '*/.theos/obj/*' -name "$name" -print -quit)
-  test -n "$image"
-  test "$(lipo -archs "$image")" = arm64e
-  { file "$image"; otool -l "$image"; shasum -a 256 "$image"; } > "ci-out/$name.metadata.txt"
-done
-git diff --exit-code
-printf '%s\n' 'PASS Theos compile/link only. Runtime disabled, DEB prohibited, no installable artifact.'
+if make -n -f "$guard" package >ci-out/negative/no-opt-in.log 2>&1; then exit 1; fi
+grep -q PACKAGE_CANDIDATE_OPT_IN_REQUIRED ci-out/negative/no-opt-in.log
+make -C plugin clean "${args[@]}"
+make -C plugin package "${args[@]}"
+shopt -s nullglob
+packages=( plugin/packages/*.deb )
+[[ ${#packages[@]} == 1 && ${packages[0]} == plugin/packages/com.local.systemkeyboardunifier_0.1.5_iphoneos-arm64e.deb ]]
+deb=${packages[0]}
+test -s "$deb"
+python3 -B ci/verify_package.py "$deb" ci-out/package > ci-out/verification.log
+python3 -B ci/inspect_build.py "$deb"
+git diff --exit-code HEAD --
+mkdir transfer
+cp "$deb" ci-out/package/VERIFICATION.json ci-out/BUILD.json ci-out/SOURCE.json transfer/
+(cd transfer && shasum -a 256 ./*.deb ./*.json > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+printf '%s\n' 'PASS Apple build and static DEB checks. Awaiting independent dpkg inspection; no device test.'

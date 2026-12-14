@@ -43,7 +43,7 @@ static id local_systemkeyboardunifier_publicShadow(id self,SEL cmd,id key,id pla
  return local_systemkeyboardunifier_shadowTraits(self,cmd,key,plane,(IMP)local_systemkeyboardunifier_originalPublicTraits);
 }
 void local_systemkeyboardunifier_installTraitAppearance(void){
- if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_VALIDATED||!NSThread.isMainThread)return;
+ if(!LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED||!NSThread.isMainThread)return;
  static BOOL installed;if(installed)return;installed=YES;
  Class c=objc_getClass("UIKBRenderFactory");
  SEL private=sel_registerName("_traitsForKey:onKeyplane:"),public=sel_registerName("traitsForKey:onKeyplane:");
