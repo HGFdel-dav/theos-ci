@@ -32,10 +32,10 @@ jobs:
       - name: Setup Apple toolchain and RootHide Theos
         run: |
           set -euo pipefail
-          # Avoid overwriting it: unlink only when the active `openssl` symlink
-          # resolves into the installed legacy formula. Canonicalize both paths
-          # because Homebrew links may be relative and `opt` is itself a symlink.
-          # Hosted runners are ephemeral; openssl@3 stays available via its keg.
+          # Homebrew may not track a runner-image symlink in the keg's link set;
+          # `brew unlink` can therefore report success while removing zero links.
+          # Only touch the exact PATH entry after its resolved target is verified.
+          # The runner is ephemeral; the old formula itself remains installed.
           if brew list --versions openssl@1.1 >/dev/null 2>&1; then
             legacy_openssl_prefix="$(brew --prefix openssl@1.1)"
             legacy_openssl_prefix="$(python3 -S -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$legacy_openssl_prefix")"
@@ -44,8 +44,33 @@ jobs:
               openssl_target="$(python3 -S -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$openssl_command")"
               case "$openssl_target" in
                 "$legacy_openssl_prefix"/*)
-                  echo 'Unlinking only the conflicting openssl@1.1 symlink on this ephemeral runner.'
-                  brew unlink openssl@1.1
+                  brew unlink openssl@1.1 || echo 'brew unlink returned non-zero; checking the exact conflicting link safely.'
+                  python3 -S - "$openssl_command" "$legacy_openssl_prefix" <<'PY'
+          import os, stat, sys
+          link_path, legacy_prefix = sys.argv[1:]
+          link_path = os.path.abspath(link_path)
+          legacy_prefix = os.path.realpath(legacy_prefix)
+          try:
+              link_stat = os.lstat(link_path)
+          except FileNotFoundError:
+              print('The conflicting openssl link is already absent after brew unlink.')
+              raise SystemExit(0)
+          if not stat.S_ISLNK(link_stat.st_mode):
+              raise SystemExit('Refusing to remove openssl path: it is no longer a symlink.')
+          target = os.path.realpath(link_path)
+          if target == legacy_prefix or os.path.commonpath((legacy_prefix, target)) != legacy_prefix:
+              raise SystemExit('Refusing to remove openssl symlink: its target is outside openssl@1.1.')
+          current_stat = os.lstat(link_path)
+          if (current_stat.st_dev, current_stat.st_ino) != (link_stat.st_dev, link_stat.st_ino):
+              raise SystemExit('Refusing to remove openssl path: the symlink changed during verification.')
+          current_target = os.path.realpath(link_path)
+          if current_target != target:
+              raise SystemExit('Refusing to remove openssl path: its target changed during verification.')
+          os.unlink(link_path)
+          if os.path.lexists(link_path):
+              raise SystemExit('Failed to remove the exact openssl@1.1 symlink.')
+          print('Removed only the verified openssl@1.1 symlink from the ephemeral runner.')
+          PY
                   ;;
               esac
             fi
