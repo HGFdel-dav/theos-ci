@@ -1,6 +1,7 @@
 #import "PXCloneMenu.h"
 #import "PXCloneCrane.h"
 #import "PXClonePrefs.h"
+#import "PXCloneIdentifier.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <UIKit/UIKit.h>
 #import <notify.h>
@@ -31,19 +32,7 @@ enum { PXMaxCleanupSweep = 4096 };
 #pragma mark - Identifier
 
 static NSString *PXVirtualIdentifier(NSString *bundleID, NSString *containerID) {
-    uint64_t hash = 1469598103934665603ULL;
-    NSString *seed = [NSString stringWithFormat:@"clonex|%@|%@", bundleID, containerID];
-    const char *bytes = seed.UTF8String;
-    for (size_t i = 0; i < strlen(bytes); i++) {
-        hash ^= (uint8_t)bytes[i];
-        hash *= 1099511628211ULL;
-    }
-    uint64_t second = hash ^ 0x9E3779B97F4A7C15ULL;
-    return [NSString stringWithFormat:@"%@%08X-%04X-%04X-%04X-%012llX",
-            PXCloneVirtualPrefix,
-            (unsigned)(hash >> 32), (unsigned)((hash >> 16) & 0xFFFF),
-            (unsigned)(hash & 0xFFFF), (unsigned)((second >> 48) & 0xFFFF),
-            (unsigned long long)(second & 0xFFFFFFFFFFFFULL)];
+    return PXCloneVirtualIdentifierForBundle(bundleID, containerID);
 }
 
 static NSMutableDictionary<NSString *, NSDictionary *> *PXMap(void) {
@@ -53,8 +42,8 @@ static NSMutableDictionary<NSString *, NSDictionary *> *PXMap(void) {
     return map;
 }
 
-// Rebuild from the Crane container list; the reverse lookup must survive a
-// process restart, so it is never persisted.
+// Rebuild from enabled containers; registration does not depend on ARC menu
+// membership. A disabled container must not be reclaimed by a cache miss.
 static void PXRebuildMap(void) {
     NSMutableDictionary *map = PXMap();
     [map removeAllObjects];
@@ -66,6 +55,7 @@ static void PXRebuildMap(void) {
         for (NSDictionary *container in containers) {
             NSString *containerID = container[@"container"];
             if (![containerID isKindOfClass:NSString.class] || !containerID.length) continue;
+            if (![PXClonePrefs.shared isVisibleBundle:bundle container:containerID]) continue;
             map[PXVirtualIdentifier(bundle, containerID)] = @{@"bundle": bundle,
                                                               @"container": containerID};
         }
@@ -76,7 +66,7 @@ NSDictionary<NSString *, NSString *> *PXCloneItemForIdentifier(NSString *identif
     if (![identifier isKindOfClass:NSString.class]) return nil;
     if (![identifier hasPrefix:PXCloneVirtualPrefix]) return nil;
     NSDictionary *hit = PXMap()[identifier];
-    if (hit) return hit;
+    if (hit && [PXClonePrefs.shared isVisibleBundle:hit[@"bundle"] container:hit[@"container"]]) return hit;
     PXRebuildMap();
     return PXMap()[identifier];
 }
@@ -88,7 +78,7 @@ BOOL PXCloneIsVirtualIdentifier(NSString *identifier) {
 #pragma mark - Preferences
 
 static id PXRead(NSString *key) {
-    CFPreferencesAppSynchronize((__bridge CFStringRef)PXPXDomain);
+    // One explicit synchronize per snapshot, never between staged writes.
     CFPropertyListRef value = CFPreferencesCopyAppValue((__bridge CFStringRef)key,
                                                         (__bridge CFStringRef)PXPXDomain);
     return value ? (__bridge_transfer id)value : nil;
@@ -138,176 +128,180 @@ static UIImage *PXBadgedIcon(NSString *bundleID, BOOL isDefault) {
 
 void PXCloneSyncMenu(void) {
     if (!NSThread.isMainThread) {
-        dispatch_async(dispatch_get_main_queue(), ^{ PXCloneSyncMenu(); });
-        return;
+        dispatch_async(dispatch_get_main_queue(), ^{ PXCloneSyncMenu(); }); return;
     }
-
-    // Two fail-closed guards: the menu is only ever rewritten from a loaded
-    // preference store and a populated catalog. Skipping is deliberate - the
-    // sync removes everything that is not "desired", so running it on partial
-    // data would silently delete the user's rows instead of retrying later.
     PXClonePrefs *prefs = PXClonePrefs.shared;
-    if (!prefs || prefs.storageError) return;
-
+    if (!prefs || !prefs.isLoaded || prefs.storageError) return;
     NSArray<NSDictionary *> *catalog = PXCloneCrane.cachedCatalog;
-    if (catalog.count == 0) return;
-    // Menu-open refresh is frequent. Do not regenerate PNGs, rewrite five
-    // preferences, or redraw ParallelX when the catalog/visibility is unchanged.
+    if (catalog.count == 0) return; // transient empty catalog never deletes rows
     static NSArray *lastCatalog;
     static NSDictionary *lastVisibility;
+    static NSMutableSet *iconAttempts;
     NSDictionary *visibility = prefs.snapshot;
-    if ([lastCatalog isEqualToArray:catalog] && [lastVisibility isEqualToDictionary:visibility]) return;
-
-    NSMutableArray<NSString *> *applications = [NSMutableArray array];
-    id rawApplications = PXRead(@"applications");
-    if ([rawApplications isKindOfClass:NSArray.class])
-        for (id item in (NSArray *)rawApplications)
-            if ([item isKindOfClass:NSString.class] && [item length]) [applications addObject:item];
-
-    NSMutableArray<NSDictionary *> *actions = [NSMutableArray array];
-    id rawActions = PXRead(@"customActions");
-    if ([rawActions isKindOfClass:NSArray.class])
-        for (id item in (NSArray *)rawActions)
-            if ([item isKindOfClass:NSDictionary.class]) [actions addObject:item];
-
-    NSMutableDictionary *names = [NSMutableDictionary dictionary];
-    id rawNames = PXRead(@"applicationNames");
-    if ([rawNames isKindOfClass:NSDictionary.class]) [names addEntriesFromDictionary:rawNames];
-
-    NSMutableDictionary *symbols = [NSMutableDictionary dictionary];
-    id rawSymbols = PXRead(@"shortcutSymbols");
-    if ([rawSymbols isKindOfClass:NSDictionary.class]) [symbols addEntriesFromDictionary:rawSymbols];
-
-    NSMutableDictionary *images = [NSMutableDictionary dictionary];
-    id rawImages = PXRead(@"shortcutImages");
-    if ([rawImages isKindOfClass:NSDictionary.class]) [images addEntriesFromDictionary:rawImages];
-
-    // Our previous records are recognised by their marker in customActions, so
-    // ParallelX's own px.custom.* actions are never mistaken for ours.
-    NSMutableSet<NSString *> *previous = [NSMutableSet set];
-    NSUInteger scanned = 0;
-    for (NSDictionary *record in actions) {
-        if (++scanned > (NSUInteger)PXMaxCleanupSweep) break;
-        if (![record[@"type"] isEqual:PXCloneRecordType]) continue;
-        id identifier = record[@"id"];
-        if ([identifier isKindOfClass:NSString.class]) [previous addObject:identifier];
+    BOOL sourcesChanged = ![lastCatalog isEqualToArray:catalog] ||
+        ![lastVisibility isEqualToDictionary:visibility];
+    if (!iconAttempts || sourcesChanged) iconAttempts = [NSMutableSet set];
+    if (!CFPreferencesAppSynchronize((__bridge CFStringRef)PXPXDomain)) return;
+    NSDictionary *resets = visibility[@"CXSelectionResets"];
+    if (resets && ![resets isKindOfClass:NSDictionary.class]) return;
+    NSArray *keys = @[@"applications", @"customActions", @"applicationNames", @"shortcutSymbols", @"shortcutImages", @"pxCloneAppliedResets"];
+    NSMutableDictionary *before = [NSMutableDictionary dictionary];
+    for (NSString *key in keys) {
+        id value = PXRead(key);
+        BOOL array = [key isEqual:@"applications"] || [key isEqual:@"customActions"];
+        if (value && !(array ? [value isKindOfClass:NSArray.class] : [value isKindOfClass:NSDictionary.class])) return;
+        before[key] = value ?: (array ? (id)@[] : (id)@{});
     }
-
-    NSMutableDictionary<NSString *, NSDictionary *> *desired = [NSMutableDictionary dictionary];
+    // Refuse corrupt rows rather than normalize and overwrite user content.
+    for (id identifier in before[@"applications"])
+        if (![identifier isKindOfClass:NSString.class] || ![identifier length]) return;
+    // Favorites are a separate native selection. Use them only as a conflict
+    // check and a guard against deleting a definition still in use there.
+    id savedFavorites = PXRead(@"searchFavorites");
+    if (savedFavorites && ![savedFavorites isKindOfClass:NSArray.class]) return;
+    NSArray *favorites = savedFavorites ?: @[];
+    for (id key in favorites) if (![key isKindOfClass:NSString.class]) return;
+    NSArray *rawActions = before[@"customActions"];
+    if (rawActions.count > PXMaxCleanupSweep) return;
+    for (id row in rawActions) if (![row isKindOfClass:NSDictionary.class]) return;
+    NSMutableArray *applications = [before[@"applications"] mutableCopy];
+    NSMutableArray *actions = [rawActions mutableCopy];
+    NSMutableDictionary *names = [before[@"applicationNames"] mutableCopy];
+    NSMutableDictionary *symbols = [before[@"shortcutSymbols"] mutableCopy];
+    NSMutableDictionary *images = [before[@"shortcutImages"] mutableCopy];
+    // Prefer the real selected state to any previously cached rows. Only a
+    // successful off transition invalidates a selection, never a menu refresh.
+    NSMutableDictionary *known = [NSMutableDictionary dictionary];
+    NSMutableArray *order = [NSMutableArray array];
+    NSMutableDictionary *desired = [NSMutableDictionary dictionary];
     for (NSDictionary *app in catalog) {
+        if (![app isKindOfClass:NSDictionary.class]) return;
         NSString *bundle = app[@"bundle"];
-        NSArray<NSDictionary *> *containers = app[@"containers"];
-        if (![bundle isKindOfClass:NSString.class] || !bundle.length) continue;
-        if (![containers isKindOfClass:NSArray.class] || containers.count < 2) continue;
-
+        NSArray *containers = app[@"containers"];
+        if (![bundle isKindOfClass:NSString.class] || !bundle.length ||
+            ![containers isKindOfClass:NSArray.class] || containers.count < 2) return;
         for (NSDictionary *container in containers) {
+            if (![container isKindOfClass:NSDictionary.class]) return;
             NSString *containerID = container[@"container"];
-            if (![containerID isKindOfClass:NSString.class] || !containerID.length) continue;
-            if (![PXClonePrefs.shared isVisibleBundle:bundle container:containerID]) continue;
-            desired[PXVirtualIdentifier(bundle, containerID)] = @{@"bundle": bundle,
-                                                                  @"container": containerID};
-        }
-    }
-
-    // Drop only records of ours that are no longer valid; keep every other
-    // entry, and keep the user's ordering for the ones that stay.
-    NSMutableSet<NSString *> *stale = [NSMutableSet set];
-    for (NSString *identifier in previous)
-        if (!desired[identifier]) [stale addObject:identifier];
-    for (NSString *identifier in applications)
-        if ([identifier hasPrefix:PXCloneLegacyPrefix] && !desired[identifier])
-            [stale addObject:identifier];
-    if (stale.count) {
-        [applications filterUsingPredicate:[NSPredicate predicateWithBlock:
-            ^BOOL(NSString *identifier, id bindings) {
-                (void)bindings;
-                return ![stale containsObject:identifier];
-            }]];
-        NSMutableArray<NSDictionary *> *kept = [NSMutableArray arrayWithCapacity:actions.count];
-        for (NSDictionary *record in actions) {
-            id identifier = record[@"id"];
-            if ([identifier isKindOfClass:NSString.class] && [stale containsObject:identifier]) continue;
-            [kept addObject:record];
-        }
-        actions = kept;
-        for (NSString *identifier in stale) {
-            [names removeObjectForKey:identifier];
-            [symbols removeObjectForKey:identifier];
-            [images removeObjectForKey:identifier];
-        }
-    }
-
-    NSMutableDictionary<NSString *, NSDictionary *> *map = PXMap();
-    [map removeAllObjects];
-    for (NSString *identifier in desired) {
-        NSDictionary *item = desired[identifier];
-        NSString *bundle = item[@"bundle"];
-        NSString *containerID = item[@"container"];
-        BOOL isDefault = NO;
-        for (NSDictionary *app in catalog) {
-            if (![app[@"bundle"] isEqual:bundle]) continue;
-            for (NSDictionary *container in app[@"containers"])
-                if ([container[@"container"] isEqual:containerID])
-                    isDefault = [container[@"isDefault"] boolValue];
-        }
-        map[identifier] = item;
-
-        if (![applications containsObject:identifier]) [applications addObject:identifier];
-
-        NSString *appTitle = bundle;
-        for (NSDictionary *app in catalog)
-            if ([app[@"bundle"] isEqual:bundle] && [app[@"name"] length]) appTitle = app[@"name"];
-        NSString *containerName = isDefault ? @"默认" : containerID;
-        for (NSDictionary *app in catalog) {
-            if (![app[@"bundle"] isEqual:bundle]) continue;
-            for (NSDictionary *container in app[@"containers"])
-                if ([container[@"container"] isEqual:containerID] && [container[@"name"] length])
-                    containerName = container[@"name"];
-        }
-        names[identifier] = [NSString stringWithFormat:@"%@ · %@", appTitle, containerName];
-
-        BOOL exists = NO;
-        for (NSDictionary *record in actions)
-            if ([record[@"id"] isEqual:identifier]) { exists = YES; break; }
-        if (!exists) {
-            [actions addObject:@{
-                @"id": identifier,
-                @"title": names[identifier],
-                @"app": bundle,
-                @"appTitle": appTitle,
-                @"kind": @"quick",
-                @"type": PXCloneRecordType,
-            }];
-        } else {
-            // Keep PX's copy but refresh the marker so cleanup can always find it.
-            for (NSDictionary *record in actions) {
-                if (![record[@"id"] isEqual:identifier]) continue;
-                if ([record[@"type"] isEqual:PXCloneRecordType]) continue;
-                NSUInteger index = [actions indexOfObjectIdenticalTo:record];
-                if (index != NSNotFound) {
-                    NSMutableDictionary *fixed = [record mutableCopy];
-                    fixed[@"type"] = PXCloneRecordType;
-                    actions[index] = fixed;
-                }
-                break;
+            if (![containerID isKindOfClass:NSString.class] || !containerID.length) return;
+            NSString *identifier = PXVirtualIdentifier(bundle, containerID);
+            NSDictionary *item = @{@"bundle":bundle, @"container":containerID};
+            if (known[identifier]) return;
+            known[identifier] = item;
+            if ([prefs isVisibleBundle:bundle container:containerID]) {
+                [order addObject:identifier];
+                desired[identifier] = item;
             }
         }
-        if (!symbols[identifier]) symbols[identifier] = @"square.on.square";
-        UIImage *icon = PXBadgedIcon(bundle, isDefault);
-        if (icon) {
-            NSData *png = UIImagePNGRepresentation(icon);
-            if (png) images[identifier] = png;
+    }
+    NSMutableSet *stale = [NSMutableSet set];
+    NSMutableSet *foreign = [NSMutableSet set];
+    NSMutableSet *owned = [NSMutableSet set];
+    NSMutableArray *unique = [NSMutableArray array];
+    for (NSDictionary *row in actions) {
+        id identifier = row[@"id"];
+        if (![identifier isKindOfClass:NSString.class] || ![identifier length]) return;
+        if ([row[@"type"] isEqual:PXCloneRecordType]) {
+            if (![identifier hasPrefix:PXCloneVirtualPrefix] && ![identifier hasPrefix:PXCloneLegacyPrefix]) return;
+            if ([owned containsObject:identifier]) continue;
+            [owned addObject:identifier];
+            // The list can also be incomplete *within* a returned app. Never
+            // treat a missing sibling as OFF. Unidentified legacy rows without
+            // an owning bundle are still cleaned up as in previous versions.
+            if (!desired[identifier] && (known[identifier] || !row[@"app"])) [stale addObject:identifier];
+        } else if (![identifier hasPrefix:PXCloneLegacyPrefix]) {
+            [foreign addObject:identifier];
+        }
+        [unique addObject:row];
+    }
+    for (NSString *identifier in foreign) if (known[identifier] || [owned containsObject:identifier]) return;
+    actions = unique;
+    // The receipt is scoped to this menu domain. It contains only virtual
+    // identifiers and per-off revisions, not app names or container labels.
+    NSMutableDictionary *applied = [before[@"pxCloneAppliedResets"] mutableCopy];
+    for (NSString *identifier in known) {
+        NSDictionary *item = known[identifier];
+        NSString *key = [NSString stringWithFormat:@"%@#%@", item[@"bundle"], item[@"container"]];
+        NSString *revision = resets[key];
+        if (!revision) continue;
+        if (![revision isKindOfClass:NSString.class] || !revision.length) return;
+        if (![applied[identifier] isEqual:revision]) {
+            [applications removeObject:identifier];
+            applied[identifier] = revision;
         }
     }
-
-    PXWrite(@"applications", applications);
-    PXWrite(@"customActions", actions);
-    PXWrite(@"applicationNames", names);
-    PXWrite(@"shortcutSymbols", symbols);
-    PXWrite(@"shortcutImages", images);
-    if (CFPreferencesAppSynchronize((__bridge CFStringRef)PXPXDomain)) {
-        lastCatalog = [catalog copy];
-        lastVisibility = [visibility copy];
-        notify_post(PXPXDockNotification.UTF8String);
+    for (NSString *identifier in applications)
+        if ((known[identifier] && !desired[identifier]) || [identifier hasPrefix:PXCloneLegacyPrefix]) [stale addObject:identifier];
+    if (stale.count) {
+        [applications filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *identifier, id unused) {
+            (void)unused; return ![stale containsObject:identifier];
+        }]];
+        // Never change the other list. Its shared definitions stay in use;
+        // the disabled clone is nevertheless absent from ARC and our map.
+        [stale minusSet:[NSSet setWithArray:favorites]];
+        [actions filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *row, id unused) {
+            (void)unused; return ![stale containsObject:row[@"id"]];
+        }]];
+        for (NSString *identifier in stale) {
+            [names removeObjectForKey:identifier]; [symbols removeObjectForKey:identifier]; [images removeObjectForKey:identifier];
+        }
     }
+    NSMutableDictionary *map = PXMap();
+    [map removeAllObjects]; [map addEntriesFromDictionary:desired];
+    for (NSString *identifier in order) {
+        NSDictionary *item = desired[identifier];
+        NSString *bundle = item[@"bundle"], *containerID = item[@"container"];
+        NSString *appTitle = bundle, *containerName = containerID;
+        BOOL isDefault = NO;
+        for (NSDictionary *app in catalog) if ([app[@"bundle"] isEqual:bundle]) {
+            if ([app[@"name"] isKindOfClass:NSString.class] && [app[@"name"] length]) appTitle = app[@"name"];
+            for (NSDictionary *container in app[@"containers"]) if ([container[@"container"] isEqual:containerID]) {
+                isDefault = [container[@"isDefault"] boolValue];
+                if ([container[@"name"] isKindOfClass:NSString.class] && [container[@"name"] length]) containerName = container[@"name"];
+            }
+        }
+        NSString *title = [NSString stringWithFormat:@"%@ · %@", appTitle, containerName];
+        NSDictionary *record = @{@"id":identifier,@"title":title,@"app":bundle,@"appTitle":appTitle,@"kind":@"quick",@"type":PXCloneRecordType};
+        BOOL found = NO;
+        for (NSUInteger i=0;i<actions.count;i++) if ([actions[i][@"id"] isEqual:identifier]) {
+            found = YES;
+            NSMutableDictionary *updated = [actions[i] mutableCopy];
+            [updated addEntriesFromDictionary:record]; actions[i] = updated; break;
+        }
+        if (!found) [actions addObject:record];
+        names[identifier] = title;
+        if (![symbols[identifier] isKindOfClass:NSString.class]) symbols[identifier] = @"square.on.square";
+        // An unavailable icon is an optional resource, never an incomplete
+        // definition. Try once per input snapshot, then keep the SF fallback.
+        if (!images[identifier] && ![iconAttempts containsObject:identifier]) {
+            [iconAttempts addObject:identifier];
+            UIImage *icon = PXBadgedIcon(bundle, isDefault);
+            NSData *png = icon ? UIImagePNGRepresentation(icon) : nil;
+            if (png) images[identifier] = png;
+        }
+        // No applications append: switch-on registers a '+' candidate only.
+    }
+    NSDictionary *after = @{@"applications":applications,@"customActions":actions,
+        @"applicationNames":names,@"shortcutSymbols":symbols,@"shortcutImages":images,
+        @"pxCloneAppliedResets":applied};
+    NSMutableArray *changed = [NSMutableArray array];
+    for (NSString *key in keys) if (![after[key] isEqual:before[key]]) [changed addObject:key];
+    if (!changed.count) { lastCatalog=[catalog copy]; lastVisibility=[visibility copy]; return; }
+    // Recheck all input keys before writing. This is conflict detection, not a
+    // cross-process atomic transaction. Never rewrite membership to repair icons.
+    if (!CFPreferencesAppSynchronize((__bridge CFStringRef)PXPXDomain)) return;
+    for (NSString *key in keys) {
+        id current = PXRead(key);
+        BOOL array = [key isEqual:@"applications"] || [key isEqual:@"customActions"];
+        if (![(current ?: (array ? (id)@[] : (id)@{})) isEqual:before[key]]) return;
+    }
+    if (![(PXRead(@"searchFavorites") ?: @[]) isEqual:favorites] || prefs.storageError ||
+        ![prefs.snapshot isEqualToDictionary:visibility] ||
+        ![catalog isEqualToArray:PXCloneCrane.cachedCatalog]) return;
+    for (NSString *key in changed) PXWrite(key,after[key]);
+    if (!CFPreferencesAppSynchronize((__bridge CFStringRef)PXPXDomain)) return;
+    for (NSString *key in changed) if (![PXRead(key) isEqual:after[key]]) return;
+    lastCatalog = [catalog copy]; lastVisibility = [visibility copy];
+    notify_post(PXPXDockNotification.UTF8String);
+    notify_post(PXClonePickerUpdated);  // distinct from the edit request; no feedback loop
 }

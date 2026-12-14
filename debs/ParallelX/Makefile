@@ -50,6 +50,7 @@ include $(THEOS_MAKE_PATH)/tweak.mk
 
 LIBRARY_NAME = ParallelXPrefsUI
 ParallelXPrefsUI_FILES = Prefs/PXCloneAccountsController.m \
+	Prefs/PXClonePickerRefresh.m \
 	Prefs/PXWindowMemoryController.m \
 	Common/PXWindowMemoryStore.m \
 	Common/PXCloneCrane.m \

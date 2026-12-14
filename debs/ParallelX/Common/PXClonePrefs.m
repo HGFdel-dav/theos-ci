@@ -1,5 +1,9 @@
 #import "PXClonePrefs.h"
 #import "PXClonePaths.h"
+#import "PXCloneRootPolicy.h"
+#import "PXCloneIdentifier.h"
+#include <limits.h>
+#include <stdlib.h>
 #import <CoreFoundation/CoreFoundation.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -85,6 +89,10 @@ NSString *const PXClonePrefsStoreDomain = @"com.niubiprass.clonex";
 static NSString *const PXStoreKey = @"CXStore";
 
 static NSDictionary * _Nullable PXReadDomainStore(NSError **error) {
+    if (!CFPreferencesAppSynchronize((__bridge CFStringRef)PXClonePrefsStoreDomain)) {
+        if (error) *error = PXPrefsError(PXClonePrefsErrorReadFailed, @"preferences domain synchronization failed");
+        return nil;
+    }
     CFPropertyListRef raw = CFPreferencesCopyAppValue((__bridge CFStringRef)PXStoreKey,
                                                       (__bridge CFStringRef)PXClonePrefsStoreDomain);
     if (!raw) return nil;
@@ -97,19 +105,67 @@ static NSDictionary * _Nullable PXReadDomainStore(NSError **error) {
     return (NSDictionary *)value;
 }
 
+static NSNumber *PXCloneNativeMenuContains(NSString *identifier) {
+    if (!identifier.length ||
+        !CFPreferencesAppSynchronize(CFSTR("com.moxuan.parallelx"))) return nil;
+    CFPropertyListRef raw = CFPreferencesCopyAppValue(CFSTR("applications"), CFSTR("com.moxuan.parallelx"));
+    if (!raw) return @NO; // No native selection key is a known empty selection.
+    id value = CFBridgingRelease(raw);
+    if (![value isKindOfClass:NSArray.class]) return nil;
+    for (id item in (NSArray *)value) if (![item isKindOfClass:NSString.class]) return nil;
+    return @([(NSArray *)value containsObject:identifier]);
+}
+
+static NSString *PXVerifiedDomainPath(NSError **error) {
+    NSString *path = PXCloneCurrentPrefsPath(error);
+    NSString *root = PXCloneActiveRoot(error);
+    if (!path.length || !root.length) return nil;
+    NSString *directory = path.stringByDeletingLastPathComponent;
+    if (!PXCloneRootIsAppGroup(root.fileSystemRepresentation) ||
+        !PXClonePathIsContained(root.fileSystemRepresentation, directory.fileSystemRepresentation)) {
+        if (error) *error = PXPrefsError(PXClonePrefsErrorWriteFailed, @"当前偏好目录不属于已选隐根，未写入。");
+        return nil;
+    }
+    // Only compare the process's logical view with our shared, resolved root.
+    // Neither directory is ever passed to the preferences writer as a path.
+    NSString *relative = [directory substringFromIndex:root.length];
+    char physical[PATH_MAX], logical[PATH_MAX];
+    struct stat chosen, mapped;
+    if (!realpath(directory.fileSystemRepresentation, physical) ||
+        !realpath(relative.fileSystemRepresentation, logical) ||
+        stat(physical, &chosen) != 0 || stat(logical, &mapped) != 0 ||
+        chosen.st_dev != mapped.st_dev || chosen.st_ino != mapped.st_ino ||
+        !PXClonePathIsUnderAppGroup(physical)) {
+        if (error) *error = PXPrefsError(PXClonePrefsErrorWriteFailed, @"偏好目录未确认位于当前隐根，未写入");
+        return nil;
+    }
+    struct stat leaf;
+    int status = lstat(path.fileSystemRepresentation, &leaf);
+    if ((status < 0 && errno != ENOENT) || (status == 0 && !S_ISREG(leaf.st_mode))) {
+        if (error) *error = PXPrefsError(PXClonePrefsErrorWriteFailed, @"偏好目标不是普通文件，未写入");
+        return nil;
+    }
+    return path;
+}
+
 static BOOL PXWriteDomainStore(NSDictionary *store, NSError **error) {
+    NSString *verifiedPath = PXVerifiedDomainPath(error);
+    if (!verifiedPath) return NO;
     CFPreferencesSetAppValue((__bridge CFStringRef)PXStoreKey,
                              (__bridge CFPropertyListRef)store,
                              (__bridge CFStringRef)PXClonePrefsStoreDomain);
     for (int attempt = 0; attempt < 2; attempt++) {
         if (CFPreferencesAppSynchronize((__bridge CFStringRef)PXClonePrefsStoreDomain) &&
             PXSameDictionary(PXReadDomainStore(NULL), store)) {
-            return YES;
+            NSString *readPath = PXVerifiedDomainPath(NULL);
+            NSDictionary *disk = readPath ? PXReadDictionary(readPath, NULL) : nil;
+            if ([readPath isEqual:verifiedPath] && [disk[PXStoreKey] isKindOfClass:NSDictionary.class] &&
+                PXSameDictionary(disk[PXStoreKey], store)) return YES;
         }
         usleep(20000);
     }
-    if (error) *error = PXPrefsError(PXClonePrefsErrorWriteFailed,
-                                     @"preferences domain write did not read back");
+    if (error) *error = PXPrefsError(PXClonePrefsErrorReadbackMismatch,
+                                     @"写入后未能确认保存结果，请重新进入此页核对。");
     return NO;
 }
 
@@ -125,6 +181,20 @@ static NSDictionary * _Nullable PXCloneNormalizedStore(NSDictionary *store, NSEr
         if (![item isKindOfClass:NSString.class]) {
             if (error) *error = PXPrefsError(PXClonePrefsErrorCorruptStore,
                                              @"hidden list holds a non-string entry");
+            return nil;
+        }
+    }
+    // A malformed off-event map must not disable every menu update silently.
+    id resets = store[@"CXSelectionResets"];
+    if (resets && ![resets isKindOfClass:NSDictionary.class]) {
+        if (error) *error = PXPrefsError(PXClonePrefsErrorCorruptStore, @"菜单状态无法读取，未写入。");
+        return nil;
+    }
+    for (id key in (NSDictionary *)resets) {
+        id revision = resets[key];
+        if (![key isKindOfClass:NSString.class] || ![key length] ||
+            ![revision isKindOfClass:NSString.class] || ![revision length]) {
+            if (error) *error = PXPrefsError(PXClonePrefsErrorCorruptStore, @"菜单状态不完整，未写入。");
             return nil;
         }
     }
@@ -232,6 +302,10 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
     return snapshot;
 }
 
+- (BOOL)isLoaded {
+    [_lock lock]; BOOL loaded = _loaded; [_lock unlock]; return loaded;
+}
+
 - (BOOL)isVisibleBundle:(NSString *)bundleID container:(NSString *)containerID {
     if (!bundleID.length || !containerID.length) return NO;
     [_lock lock];
@@ -258,8 +332,9 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
 
     dispatch_async(_worker, ^{
         NSString *key = PXVisibleKey(bundle, container);
+        NSString *identifier = PXCloneVirtualIdentifierForBundle(bundle, container);
         NSError *error = nil;
-        BOOL ok = [self _mutateVisibility:visible key:key error:&error];
+        BOOL ok = [self _mutateVisibility:visible key:key selectionID:identifier error:&error];
         if (ok) {
             int token = 0;
             notify_post(PXClonePrefsNotification.UTF8String);
@@ -286,12 +361,14 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
     _reloadQueued = YES;
     [_lock unlock];
 
+    // Notifications received during an in-progress read must get one more
+    // pass. Clear the flag before reading, not after publishing.
     dispatch_async(self->_worker, ^{
-        NSError *error = nil;
-        if (![self _loadLockedWithError:&error]) [self _setError:error];
         [_lock lock];
         _reloadQueued = NO;
         [_lock unlock];
+        NSError *error = nil;
+        if (![self _loadLockedWithError:&error]) [self _setError:error];
     });
 }
 
@@ -330,6 +407,11 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
         [self _publish:normalized root:PXClonePrefsStoreDomain];
         return YES;
     }
+    // Do not replace a previously populated store on a transient missing read.
+    if (self.isLoaded && self.snapshot.count) {
+        if (error) *error = PXPrefsError(PXClonePrefsErrorReadFailed, @"原设置暂时读不到，请稍后再试。");
+        return NO;
+    }
     return [self _importLegacyStoreWithError:error];
 }
 
@@ -339,9 +421,15 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
 // copies are removed so a later re-jailbreak cannot resurrect stale data, and any
 // failure leaves every source file untouched.
 - (BOOL)_importLegacyStoreWithError:(NSError **)error {
-    NSString *ownPath = PXCloneCurrentPrefsPath(NULL);
-    NSMutableArray<NSString *> *sources = [NSMutableArray array];
-    if (ownPath.length) [sources addObject:ownPath];
+    NSString *ownPath = PXCloneCurrentPrefsPath(error);
+    if (!ownPath.length) return NO;
+    struct stat existing;
+    int probe = lstat(ownPath.fileSystemRepresentation, &existing);
+    if ((probe < 0 && errno != ENOENT) || (probe == 0 && !S_ISREG(existing.st_mode))) {
+        if (error) *error = PXPrefsError(PXClonePrefsErrorReadFailed, @"原设置暂时无法核对，未导入或覆盖。");
+        return NO;
+    }
+    NSMutableArray<NSString *> *sources = [NSMutableArray arrayWithObject:ownPath];
     [sources addObjectsFromArray:PXCloneLegacyPrefsSources(NULL)];
 
     NSMutableDictionary<NSString *, NSDictionary *> *fingerprints = [NSMutableDictionary dictionary];
@@ -355,12 +443,20 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
     NSMutableDictionary *sourceSnapshots = [NSMutableDictionary dictionary];
     for (NSString *path in sources) {
         NSDictionary *raw = PXReadDictionary(path, NULL);
+        if (!raw && probe == 0 && [path isEqualToString:ownPath]) {
+            if (error) *error = PXPrefsError(PXClonePrefsErrorReadFailed, @"当前设置文件无法读取，未覆盖。");
+            return NO;
+        }
         if (!raw) continue;
         id domainStore = raw[PXStoreKey];
         // A previous CFPreferences file wraps the store under CXStore. Import
         // the actual visibility store, never wrap CXStore a second time.
         NSDictionary *payload = domainStore ? ([domainStore isKindOfClass:NSDictionary.class] ? domainStore : nil) : raw;
         NSDictionary *candidate = payload ? PXCloneNormalizedStore(payload, NULL) : nil;
+        if (!candidate && [path isEqualToString:ownPath]) {
+            if (error) *error = PXPrefsError(PXClonePrefsErrorCorruptStore, @"当前设置内容不完整，未使用旧副本覆盖。");
+            return NO;
+        }
         if (!candidate) continue;
         sourceSnapshots[path] = raw;
         if (!chosen || PXCloneFingerprintIsNewer(fingerprints[path], fingerprints[chosenPath])) {
@@ -403,8 +499,19 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
 
 // Must run on the worker. Read-modify-write against the domain; the published
 // snapshot only moves once the domain read back what was written.
-- (BOOL)_mutateVisibility:(BOOL)visible key:(NSString *)key error:(NSError **)error {
-    NSDictionary *current = PXReadDomainStore(NULL);
+- (BOOL)_mutateVisibility:(BOOL)visible key:(NSString *)key
+             selectionID:(NSString *)identifier error:(NSError **)error {
+    // A failed first read/migration is not permission to replace an unknown
+    // store. Recheck on the serial worker, never synchronously in the UI.
+    if (!self.isLoaded && ![self _loadLockedWithError:error]) return NO;
+    NSError *readError = nil;
+    NSDictionary *current = PXReadDomainStore(&readError);
+    if (readError) { if (error) *error = readError; return NO; }
+    if (!current && self.snapshot.count) {
+        if (error) *error = PXPrefsError(PXClonePrefsErrorReadFailed, @"原设置暂时读不到，未写入。请重新进入此页确认。");
+        return NO;
+    }
+    if (current && !PXCloneNormalizedStore(current, error)) return NO;
     NSMutableArray<NSString *> *hidden = [PXHiddenList(current) mutableCopy];
     if (visible) {
         [hidden removeObject:key];
@@ -413,6 +520,28 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
     }
 
     NSMutableDictionary *dictionary = [(current ?: @{}) mutableCopy];
+    // Only create a one-shot removal when the native ARC list actually
+    // contains this item. A previous native '-' leaves it absent; recording
+    // a reset then would incorrectly eat a later manual '+'. Read this other
+    // app's domain on the worker, never from the Settings UI thread.
+    if (!visible) {
+        NSNumber *selected = PXCloneNativeMenuContains(identifier);
+        if (!selected) {
+            if (error) *error = PXPrefsError(PXClonePrefsErrorReadFailed,
+                @"原版菜单选择暂时无法核对，开关未写入。请稍后重试。");
+            return NO;
+        }
+        NSDictionary *prior = current[@"CXSelectionResets"];
+        if (prior && ![prior isKindOfClass:NSDictionary.class]) {
+            if (error) *error = PXPrefsError(PXClonePrefsErrorCorruptStore, @"菜单状态无法读取，未写入。");
+            return NO;
+        }
+        NSMutableDictionary *resets = [prior mutableCopy] ?: [NSMutableDictionary dictionary];
+        if (selected.boolValue) resets[key] = NSUUID.UUID.UUIDString;
+        else [resets removeObjectForKey:key];
+        if (resets.count) dictionary[@"CXSelectionResets"] = [resets copy];
+        else [dictionary removeObjectForKey:@"CXSelectionResets"];
+    }
     dictionary[PXHiddenKey] = [hidden sortedArrayUsingSelector:@selector(compare:)];
 
     NSError *writeError = nil;
@@ -424,8 +553,8 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
     NSDictionary *readback = PXReadDomainStore(NULL);
     if (!readback || !PXSameDictionary(readback, dictionary)) {
         if (error) *error = PXPrefsError(PXClonePrefsErrorReadbackMismatch,
-                                         @"write readback mismatch");
-        if (readback) [self _publish:readback root:PXClonePrefsStoreDomain];
+                                         @"保存结果与预期不一致，请重新进入此页核对。");
+        // Failed readback never replaces the last confirmed in-memory value.
         return NO;
     }
 

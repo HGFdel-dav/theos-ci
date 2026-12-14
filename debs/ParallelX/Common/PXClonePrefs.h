@@ -35,12 +35,13 @@ typedef NS_ENUM(NSInteger, PXClonePrefsError) {
 
 // Deep immutable cache. An unloaded or invalidated cache is @{}.
 - (NSDictionary *)snapshot;
+@property(nonatomic, readonly, getter=isLoaded) BOOL loaded;
 
 // Fail-closed: before a successful load, or after a failed load with no last
 // good snapshot, returns NO. Same-root write failures keep the last state.
 - (BOOL)isVisibleBundle:(NSString *)bundleID container:(NSString *)containerID;
 
-// Copies strings and the block. Reads/merges/writes on the worker under flock,
+// Copies strings and the block. Reads/merges/writes on the serial worker,
 // publishes only after a full-dictionary readback, then posts the Darwin
 // notification. A non-nil completion is called on the main thread exactly once.
 - (void)setVisible:(BOOL)visible

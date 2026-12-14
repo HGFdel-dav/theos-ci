@@ -28,6 +28,7 @@ static BOOL (*PXOrigPerformAction1)(id, SEL, id);
 static NSString *PXLastIdentifier;
 static NSTimeInterval PXLastHandledTime;
 static int PXNotifyToken = -1;
+static int PXDockNotifyToken = -1;
 static void (*PXOrigDragHandle)(id, SEL, id);
 static void (*PXOrigContainersChanged)(id, SEL, id);
 static void (*PXOrigContainerSettingsChanged)(id, SEL, id, id);
@@ -203,15 +204,16 @@ static void PXRefreshAndSync(void) {
     if (!NSThread.isMainThread) {
         dispatch_async(dispatch_get_main_queue(), ^{ PXRefreshAndSync(); }); return;
     }
+    // Keep an ordinary refresh from repeatedly requesting folder reads.
+    // A newer input already queued wins; don't publish its predecessor.
     if (PXRefreshInFlight) { PXRefreshPending = YES; return; }
     PXRefreshInFlight = YES;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *error = nil;
-        [PXClonePrefs.shared reloadSnapshot:&error];
+        BOOL loaded = [PXClonePrefs.shared reloadSnapshot:&error];
         [PXCloneCrane refreshCatalogWithCompletion:^(NSArray<NSDictionary *> *catalog, NSError *catalogError) {
-            (void)catalog;
             PXRefreshInFlight = NO;
-            if (!catalogError) PXCloneSyncMenu();
+            if (!PXRefreshPending && loaded && catalog.count && !catalogError) PXCloneSyncMenu();
             if (PXRefreshPending) {
                 PXRefreshPending = NO;
                 dispatch_async(dispatch_get_main_queue(), ^{ PXRefreshAndSync(); });
@@ -665,6 +667,14 @@ static void PXBootstrap(NSUInteger attempt) {
             });
             if (status != NOTIFY_STATUS_OK) PXNotifyToken = -1;
         }
+        if (PXDockNotifyToken < 0) {
+            int status = notify_register_dispatch(PXClonePickerEdited, &PXDockNotifyToken,
+                                                  dispatch_get_main_queue(), ^(int token) {
+                (void)token;
+                PXRefreshAndSync();
+            });
+            if (status != NOTIFY_STATUS_OK) PXDockNotifyToken = -1;
+        }
         PXRefreshAndSync();
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, PXStartDelayNS),
             dispatch_get_main_queue(), ^{ PXEnsureOriginalPanel(); });
@@ -695,4 +705,5 @@ static void PXBootstrap(NSUInteger attempt) {
 
 %dtor {
     if (PXNotifyToken >= 0) notify_cancel(PXNotifyToken);
+    if (PXDockNotifyToken >= 0) notify_cancel(PXDockNotifyToken);
 }

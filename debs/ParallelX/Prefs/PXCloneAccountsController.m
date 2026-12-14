@@ -8,11 +8,13 @@
 
 
 @interface PXCloneAccountsController () {
-    NSUInteger _generation;
+    NSUInteger _generation;        // appearance / disappearance only
+    NSUInteger _catalogRequest;    // independent of switch completions
     BOOL _visible;
     NSString *_storageErrorText;
     PSSpecifier *_errorSpecifier;
     int _traceNotifyToken;
+    NSMutableDictionary<NSString *, NSNumber *> *_switchWrites;
 }
 @end
 
@@ -24,12 +26,13 @@
         _generation = 0;
         _visible = NO;
         _traceNotifyToken = -1;
+        _switchWrites = [NSMutableDictionary dictionary];
     }
     return self;
 }
 
 - (void)dealloc {
-    if (_traceNotifyToken >= 0) notify_cancel(_traceNotifyToken);
+    if (_switchWrites && _traceNotifyToken >= 0) notify_cancel(_traceNotifyToken);
 }
 
 #pragma mark - Specifiers (main thread, memory only)
@@ -57,6 +60,9 @@
                                                               edit:nil];
     [specifier setProperty:bundle forKey:@"cxBundleID"];
     [specifier setProperty:container forKey:@"cxContainerID"];
+    // Do not accept a speculative first tap before the first snapshot.
+    // After a failed write the last confirmed snapshot remains editable.
+    [specifier setProperty:@(PXClonePrefs.shared.isLoaded) forKey:@"enabled"];
     [specifier setProperty:@(PXClonePrefs.shared != nil &&
                              [PXClonePrefs.shared isVisibleBundle:bundle container:container])
                     forKey:@"default"];
@@ -86,6 +92,11 @@
         return specifiers;
     }
 
+    if (!PXClonePrefs.shared.isLoaded) {
+        [specifiers addObject:[self groupNamed:@"分身账号" footer:storageError ?
+            @"设置还未读到，请返回后重新进入此页重试。" : @"正在读取设置…"]];
+        return specifiers;
+    }
     NSArray<NSDictionary *> *catalog = [PXCloneCrane cachedCatalog];
     if (!catalog.count) {
         [specifiers addObject:[self groupNamed:@"分身账号"
@@ -117,33 +128,35 @@
 - (NSArray *)specifiers {
     if (!_specifiers) {
         _specifiers = [self buildSpecifiers];
-        [self refreshCatalog];
     }
     return _specifiers;
 }
 
 - (void)refreshCatalog {
-    NSUInteger generation = ++_generation;
+    NSUInteger generation = _generation, request = ++_catalogRequest;
     __weak typeof(self) weakSelf = self;
     [PXCloneCrane refreshCatalogWithCompletion:^(NSArray<NSDictionary *> *catalog, NSError *error) {
         PXCloneAccountsController *strongSelf = weakSelf;
-        if (!strongSelf || generation != strongSelf->_generation) return;
+        if (!strongSelf || generation != strongSelf->_generation || request != strongSelf->_catalogRequest) return;
         if (error) strongSelf->_storageErrorText = error.localizedDescription;
-        if (!strongSelf.isViewLoaded || !strongSelf.view.window) return;
+        if (!strongSelf->_visible || !strongSelf.isViewLoaded) return;
         [strongSelf rebuildAndReload];
     }];
 }
 
 - (void)rebuildAndReload {
-    // Rebuild into a temp array first so a partial failure never leaves a
-    // half-constructed _specifiers cache.
-    NSMutableArray *fresh = [self buildSpecifiers];
-    _specifiers = fresh;
+    // PSListController's reloadSpecifiers clears _specifiers and re-invokes
+    // -specifiers. Keeping -specifiers pure (no refreshCatalog call) prevents
+    // an infinite reload loop that would starve switch taps.
+    if (!_visible || !self.isViewLoaded) return;
+    _specifiers = nil;
     [self reloadSpecifiers];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    // Preferences may create a detail controller via initForContentSize:.
+    if (!_switchWrites) { _switchWrites = [NSMutableDictionary dictionary]; _traceNotifyToken = -1; }
     _visible = YES;
     if (_traceNotifyToken < 0) {
         __weak typeof(self) observer = self;
@@ -168,9 +181,11 @@
             if (!strongSelf || !strongSelf->_visible || generation != strongSelf->_generation) return;
             if (!loaded) strongSelf->_storageErrorText = storeError.localizedDescription ?: @"存储无法读取";
             // A cached catalog is shown immediately; refresh completes off-main.
+            NSUInteger request = ++strongSelf->_catalogRequest;
             [PXCloneCrane refreshCatalogWithCompletion:^(NSArray<NSDictionary *> *catalog, NSError *error) {
                 PXCloneAccountsController *self2 = weakSelf;
-                if (!self2 || !self2->_visible || generation != self2->_generation) return;
+                if (!self2 || !self2->_visible || generation != self2->_generation ||
+                    request != self2->_catalogRequest) return;
                 if (error) self2->_storageErrorText = error.localizedDescription;
                 [self2 rebuildAndReload];
             }];
@@ -200,14 +215,30 @@
 
     BOOL visible = [value boolValue];
     NSUInteger generation = _generation;
+    NSString *writeKey = [NSString stringWithFormat:@"%@#%@", bundle, container];
+    NSUInteger writeSequence = [_switchWrites[writeKey] unsignedIntegerValue] + 1;
+    _switchWrites[writeKey] = @(writeSequence);
     __weak typeof(self) weakSelf = self;
     __weak PSSpecifier *weakSpecifier = specifier;
     [PXClonePrefs.shared setVisible:visible bundle:bundle container:container
                          completion:^(BOOL ok, NSError *error) {
         PXCloneAccountsController *strongSelf = weakSelf;
         PSSpecifier *strongSpecifier = weakSpecifier;
-        if (!strongSelf || !strongSpecifier) return;
-        if (generation != strongSelf->_generation) return;
+        if (!strongSelf || !strongSelf->_visible || !strongSelf.isViewLoaded ||
+            generation != strongSelf->_generation ||
+            [strongSelf->_switchWrites[writeKey] unsignedIntegerValue] != writeSequence) return;
+        // A trace update can replace rows while persistence is in flight.
+        if (!strongSpecifier || ![strongSelf->_specifiers containsObject:strongSpecifier]) {
+            strongSpecifier = nil;
+            for (PSSpecifier *current in strongSelf->_specifiers) {
+                if ([[current propertyForKey:@"cxBundleID"] isEqual:bundle] &&
+                    [[current propertyForKey:@"cxContainerID"] isEqual:container]) {
+                    strongSpecifier = current;
+                    break;
+                }
+            }
+            if (!strongSpecifier) return;
+        }
 
         if (ok) {
             if (strongSelf->_errorSpecifier) {
@@ -215,6 +246,7 @@
                 strongSelf->_errorSpecifier = nil;
                 strongSelf->_storageErrorText = nil;
             }
+            [strongSelf reloadSpecifier:strongSpecifier animated:NO];
             return;
         }
         strongSelf->_storageErrorText = error.localizedDescription ?: @"写入失败";
@@ -222,6 +254,9 @@
             PSSpecifier *group = [strongSelf groupNamed:@"存储状态" footer:strongSelf->_storageErrorText];
             strongSelf->_errorSpecifier = group;
             [strongSelf insertSpecifier:group atIndex:0 animated:YES];
+        } else {
+            [strongSelf->_errorSpecifier setProperty:strongSelf->_storageErrorText forKey:@"footerText"];
+            [strongSelf reloadSpecifier:strongSelf->_errorSpecifier animated:NO];
         }
         [strongSelf reloadSpecifier:strongSpecifier animated:YES];
     }];

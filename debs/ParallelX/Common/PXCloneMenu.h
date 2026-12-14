@@ -7,6 +7,11 @@ extern "C" {
 
 NS_ASSUME_NONNULL_BEGIN
 
+// The picker asks the runtime to verify definitions after native edits.
+// This is NOT the vendor dock invalidation that the runtime sends in reply.
+#define PXClonePickerEdited "com.niubiprass.parallelxclone/picker-edited"
+#define PXClonePickerUpdated "com.niubiprass.parallelxclone/picker-updated"
+
 FOUNDATION_EXPORT NSString *const PXCloneVirtualPrefix;
 // Marker written into each injected customActions record. Cleanup matches on
 // this instead of the id prefix, so ParallelX's own px.custom.* records are
