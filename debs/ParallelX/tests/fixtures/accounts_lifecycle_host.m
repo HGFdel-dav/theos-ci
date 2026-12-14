@@ -445,7 +445,11 @@ static void CaseReloadWhileSaving(BOOL fail) {
     Done(fail ? @"refresh_while_write_fails" : @"refresh_while_write_succeeds");
 }
 static void CaseReverseFails(void) {
-    Reset(); PXCloneAccountsController *c = OpenLoaded(); PSSpecifier *r = WorkRow(c);
+    Reset();
+    NSString *identifier = PXCloneVirtualIdentifierForBundle(@"fixture.app", @"work");
+    PX_CHECK(identifier.length, "REVERSE_SELECTED_ID_MISSING");
+    NativeApplications = @[identifier]; // OFF must start with a native menu selection.
+    PXCloneAccountsController *c = OpenLoaded(); PSSpecifier *r = WorkRow(c);
     Plan(@"ok"); Plan(@"fail"); BlockWrite(); TapRow(r, NO);
     WaitGate(WriteEntered, "REVERSE_WRITE_NOT_STARTED"); TapRow(r, YES);
     dispatch_semaphore_signal(WriteRelease); FlushWorker(); ExpectCommitted(NO, "SECOND_FAILURE_LOST_FIRST");

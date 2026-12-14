@@ -261,6 +261,22 @@ class AccountsLifecycleTests(unittest.TestCase):
     def test_real_source_lifecycle_contract(self):
         check_source_contract(CONTROLLER.read_text())
 
+    def test_reverse_failure_fixture_starts_with_native_selection(self):
+        host = HOST.read_text()
+        reverse = host.split('static void CaseReverseFails(void) {', 1)[1].split(
+            'static void CaseMissingDomain(void)', 1)[0]
+        selected = 'NativeApplications = @[identifier];'
+        off = 'TapRow(r, NO);'
+        self.assertIn(selected, reverse)
+        self.assertLess(reverse.index(selected), reverse.index(off))
+        self.assertIn('OFF_WITHOUT_REVISION', reverse)
+        empty_then_selected = host.split('static void CaseOffOnlyResetsSelectedNativeItem(void) {', 1)[1].split(
+            'static void CaseInitialFailure(void)', 1)[0]
+        self.assertLess(empty_then_selected.index('TapRow(row, NO);'),
+                        empty_then_selected.index(selected))
+        self.assertIn('OFF_EMPTY_MENU_NOT_STORED', empty_then_selected)
+        self.assertIn('UNSELECTED_OFF_CREATED_RESET', empty_then_selected)
+
     def test_off_reset_requires_current_native_selection(self):
         probe = helper(PREFS.read_text(), 'PXCloneNativeMenuContains')
         self.assertIn('CFPreferencesAppSynchronize',probe)
