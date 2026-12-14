@@ -1,20 +1,21 @@
-name: Keyboard unifier compile-only
+name: Keyboard Unifier 0.1.5 - RootHide test DEB
 on:
   push:
-    branches: [test/keyboard-unifier-compile-20261213]
+    branches: [test/keyboard-unifier-package-015-ownerfix-dsym-20261214]
 permissions:
   contents: read
 concurrency:
-  group: keyboard-unifier-compile-${{ github.ref }}
+  group: keyboard-package-${{ github.ref }}
   cancel-in-progress: false
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
 jobs:
-  compile-only:
-    if: github.repository == 'HGFdel-dav/theos-ci'
+  package:
+    if: github.repository == 'HGFdel-dav/theos-ci' && github.run_attempt == '1'
     runs-on: macos-15-intel
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
-      PYTHONDONTWRITEBYTECODE: '1'
     defaults:
       run:
         shell: bash
@@ -22,43 +23,61 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 1
+          fetch-depth: 2
           persist-credentials: false
-      - name: Verify exact sealed source and CI-only boundary
-        id: seal
+      - name: Verify exact source and run package verifier tests
         run: |
-          mkdir -p ci-out
-          set -o pipefail
+          mkdir ci-out
           python3 ci/verify.py 2>&1 | tee ci-out/source.log
-      - name: Real Apple Foundation and production C tests
-        id: native
-        if: success()
-        run: |
-          set -o pipefail
-          bash ci/native.sh 2>&1 | tee ci-out/native.log
-      - name: Fixed Theos, iPhoneOS15.5, Logos and ldid
-        id: setup
-        if: always() && steps.seal.outcome == 'success'
-        run: |
-          set -o pipefail
-          bash ci/setup.sh 2>&1 | tee ci-out/toolchain.log
-      - name: Compile only this tweak and PreferenceBundle
-        id: compile
-        if: always() && steps.seal.outcome == 'success' && steps.setup.outcome == 'success'
-        run: |
-          set -o pipefail
-          bash ci/compile.sh 2>&1 | tee ci-out/theos.log
-      - name: Preserve all compiler errors and boundary
-        if: always()
-        run: |
-          mkdir -p ci-out
-          printf '%s\n' 'COMPILE_ONLY; runtime gates=0; no DEB; not installable; no device testing' > ci-out/BOUNDARY.txt
-          printf '%s\n' '${{ github.sha }}' > ci-out/SOURCE-COMMIT
-          printf 'seal=%s\nnative=%s\nsetup=%s\ncompile=%s\n' '${{ steps.seal.outcome }}' '${{ steps.native.outcome }}' '${{ steps.setup.outcome }}' '${{ steps.compile.outcome }}' > ci-out/RESULT.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+          python3 ci/test_verify_package.py 2>&1 | tee ci-out/package-tests.log
+          python3 ci/test_verify_edges.py 2>&1 | tee ci-out/package-edge-tests.log
+          python3 ci/test_inspect_build.py 2>&1 | tee ci-out/dsym-discovery-tests.log
+      - name: Apple Foundation and C regressions
+        run: bash ci/native.sh 2>&1 | tee ci-out/native.log
+      - name: Fixed Theos SDK 15.5 and signing tools
+        run: bash ci/setup.sh 2>&1 | tee ci-out/toolchain.log
+      - name: Build and verify the actual arm64e test DEB
+        run: bash ci/compile.sh 2>&1 | tee ci-out/theos.log
+      - name: Transfer candidate for independent dpkg inspection
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: keyboard-compile-evidence-${{ github.sha }}-${{ github.run_attempt }}
+          name: intermediate-not-for-install-${{ github.sha }}
+          path: transfer/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Preserve Apple logs and symbols
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: keyboard-build-evidence-${{ github.sha }}
           path: ci-out/
+          if-no-files-found: error
+          retention-days: 14
+  verify-deb:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check the same clean source on Linux
+        run: python3 ci/verify.py
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: intermediate-not-for-install-${{ github.sha }}
+          path: transfer
+      - name: Validate control, payload, source binding and page hashes
+        run: bash ci/check_deb.sh
+      - name: Save verified test DEB and matching sources
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: KeyboardUnifier-0.1.5-RootHide-${{ github.sha }}
+          path: delivery/
           if-no-files-found: error
           retention-days: 14

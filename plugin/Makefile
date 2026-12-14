@@ -7,10 +7,10 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = LocalSystemKeyboardUnifier
 LocalSystemKeyboardUnifier_FILES = Hooks/LocalSystemKeyboardUnifierMain.xm Sources/LocalSystemKeyboardUnifierConfig.m Sources/LocalSystemKeyboardUnifierABI.m Sources/LocalSystemKeyboardUnifierRuntime.m Sources/LocalSystemKeyboardUnifierActions.m Sources/LocalSystemKeyboardUnifierGesture.c Sources/LocalSystemKeyboardUnifierRelease.c Sources/LocalSystemKeyboardUnifierPlane.c Sources/LocalSystemKeyboardUnifierRime.c Sources/LocalSystemKeyboardUnifierCloudCore.c Sources/LocalSystemKeyboardUnifierAppearance.m Sources/LocalSystemKeyboardUnifierAppearanceViews.m Sources/LocalSystemKeyboardUnifierAppearanceTraits.m Sources/LocalSystemKeyboardUnifierAppearanceCore.c Sources/LocalSystemKeyboardUnifierCloudCodec.m Sources/LocalSystemKeyboardUnifierCloudLifecycle.c Sources/LocalSystemKeyboardUnifierCloudController.m
-LocalSystemKeyboardUnifier_CFLAGS = -DTHEOS_PACKAGE_SCHEME_ROOTHIDE=1 -I./Headers -I./Sources -fvisibility=hidden -DLocalSystemKeyboardUnifier_STRIP_LOGS=1
+LocalSystemKeyboardUnifier_CFLAGS = -DLOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED=1 -Werror=macro-redefined -DTHEOS_PACKAGE_SCHEME_ROOTHIDE=1 -I./Headers -I./Sources -fvisibility=hidden -DLocalSystemKeyboardUnifier_STRIP_LOGS=1
 LocalSystemKeyboardUnifier_OBJCFLAGS = -fobjc-arc
 LocalSystemKeyboardUnifier_CCFLAGS = -fobjc-arc
-LocalSystemKeyboardUnifier_LDFLAGS = -Wl,-x -Wl,-dead_strip
+LocalSystemKeyboardUnifier_LDFLAGS = -Wl,-x -Wl,-dead_strip -Wl,-map,$(GITHUB_WORKSPACE)/ci-out/tweak.map
 LocalSystemKeyboardUnifier_FRAMEWORKS = UIKit Foundation CoreFoundation QuartzCore
 # Link the injection ABI required by the selected Theos/ElleKit environment.
 # Confirm the library name in the active toolchain before building.

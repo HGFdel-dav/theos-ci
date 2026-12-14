@@ -1,9 +1,9 @@
 #pragma once
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
-/* This is a local candidate. Turn on only after ABI checks and Apple native regression gate pass. */
-#ifndef LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_VALIDATED
-#define LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_VALIDATED 0
+/* Source defaults off. Only the pinned Apple package-candidate build may enable this path. */
+#ifndef LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED
+#define LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_ENABLED 0
 #endif
 FOUNDATION_EXPORT void local_systemkeyboardunifier_installAppearance(void);
 FOUNDATION_EXPORT void local_systemkeyboardunifier_installViewAppearance(void);

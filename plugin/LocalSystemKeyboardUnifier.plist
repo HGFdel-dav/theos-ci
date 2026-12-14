@@ -5,7 +5,7 @@
     <key>Filter</key>
     <dict>
         <key>Bundles</key>
-        <array><string>com.apple.UIKit</string></array>
+        <array><string>com.apple.mobilenotes</string></array>
     </dict>
 </dict>
 </plist>

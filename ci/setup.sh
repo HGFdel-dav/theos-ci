@@ -2,7 +2,7 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && $(uname -s) == Darwin && $(uname -m) == x86_64 ]]
 [[ $GITHUB_REPOSITORY == HGFdel-dav/theos-ci ]]
-[[ $GITHUB_REF == refs/heads/test/keyboard-unifier-compile-20261213 ]]
+[[ $GITHUB_REF == refs/heads/test/keyboard-unifier-package-015-ownerfix-dsym-20261214 ]]
 xcodebuild -version | tee ci-out/XCODE.txt
 grep -qx 'Xcode 16.4' ci-out/XCODE.txt
 grep -qx 'Build version 16F6' ci-out/XCODE.txt
@@ -21,6 +21,13 @@ git -C "$THEOS" submodule update --init --recursive --depth=1 vendor/include ven
 for pair in include:e1132e2bbc3ca15c50e2311bcd349cb7353409e1 lib:85e9b5b8aff11bbefc59525c64c8f55149926e56 dm.pl:d9a3b72e274226dd2823c0a7c1d6d05099f4f51c logos:365a4e7028234e90bc2cbc724e5c87607130d3b3; do
   test "$(git -C "$THEOS/vendor/${pair%%:*}" rev-parse HEAD)" = "${pair#*:}"
 done
+# Prove the pinned dm.pl reproduces the non-root numeric UID/GID defect, then
+# apply the auditable root-only metadata correction used for this package.
+python3 ci/test_dm_owner.py "$THEOS/vendor/dm.pl/dm.pl" ci-out/dm-owner-regression.json
+python3 ci/prepare_dm.py "$THEOS/vendor/dm.pl/dm.pl" "$RUNNER_TEMP/dm-owner-fixed.pl" ci-out/dm-owner-patch.json
+perl -c "$RUNNER_TEMP/dm-owner-fixed.pl" > ci-out/dm-owner-perl-check.log 2>&1
+mv "$RUNNER_TEMP/dm-owner-fixed.pl" "$THEOS/vendor/dm.pl/dm.pl"
+chmod 755 "$THEOS/vendor/dm.pl/dm.pl"
 git -C "$THEOS" submodule status --recursive > ci-out/THEOS-SUBMODULES.txt
 sdk="$root/ios-sdks"
 git init "$sdk"
