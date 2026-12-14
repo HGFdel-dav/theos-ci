@@ -1,6 +1,7 @@
-# Unfinished local candidate: no package may be generated before all release gates pass.
-ifneq ($(CI_SYNTAX_ONLY),1)
-$(error LOCAL_CANDIDATE_NOT_RELEASE_READY: native ABI, dictionary merge and device acceptance remain unverified)
+# Development package gate: build only on the fixed Apple CI branch; never install.
+# Device acceptance is deliberately NOT a prerequisite for generating a test DEB.
+ifneq ($(LKU_PACKAGE_CANDIDATE),1)
+$(error PACKAGE_CANDIDATE_OPT_IN_REQUIRED)
 endif
 ifneq ($(GITHUB_ACTIONS),true)
 $(error CI_ONLY_GITHUB_ACTIONS_REQUIRED)
@@ -8,35 +9,32 @@ endif
 ifneq ($(GITHUB_REPOSITORY),HGFdel-dav/theos-ci)
 $(error CI_ONLY_REPOSITORY_MISMATCH)
 endif
-ifneq ($(GITHUB_REF),refs/heads/test/keyboard-unifier-compile-20261213)
+ifneq ($(GITHUB_REF),refs/heads/test/keyboard-unifier-package-015-ownerfix-20261214)
 $(error CI_ONLY_BRANCH_MISMATCH)
+endif
+ifneq ($(GITHUB_EVENT_NAME),push)
+$(error CI_ONLY_PUSH_REQUIRED)
+endif
+ifneq ($(GITHUB_RUN_ATTEMPT),1)
+$(error CI_ONLY_FIRST_ATTEMPT_REQUIRED)
 endif
 ifneq ($(shell uname -s),Darwin)
 $(error CI_ONLY_APPLE_RUNNER_REQUIRED)
 endif
 ifeq ($(strip $(MAKECMDGOALS)),)
-$(error CI_ONLY_EXPLICIT_ALL_REQUIRED)
+$(error PACKAGE_CANDIDATE_EXPLICIT_GOAL_REQUIRED)
 endif
-ifneq ($(strip $(filter-out all internal-tweak-all internal-bundle-all internal-library-compile internal-bundle-compile internal-tweak-compile,$(MAKECMDGOALS))),)
-$(error CI_ONLY_PACKAGING_STAGING_INSTALL_FORBIDDEN)
+# package/stage are allowed here; install, uninstall, do, show and arbitrary goals are not.
+override _LKU_PACKAGE_GOALS := clean all package stage internal-all internal-clean internal-stage internal-tweak-all internal-tweak-clean internal-tweak-stage internal-bundle-all internal-bundle-clean internal-bundle-stage internal-library-compile internal-bundle-compile internal-tweak-compile
+ifneq ($(strip $(filter-out $(_LKU_PACKAGE_GOALS),$(MAKECMDGOALS))),)
+$(error PACKAGE_CANDIDATE_INSTALL_OR_UNKNOWN_GOAL_FORBIDDEN)
 endif
 ifneq ($(THEOS_PACKAGE_SCHEME),roothide)
 $(error CI_ONLY_ROOTHIDE_REQUIRED)
 endif
-DEBUG ?= 0
-FINALPACKAGE ?= 1
-# Keep architectures aligned with the package scheme and target device.
-ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
-ARCHS = arm64e
-else ifeq ($(THEOS_PACKAGE_SCHEME),rootless)
-ARCHS = arm64
-else
-ARCHS = arm64 arm64e
-endif
-
-# Rootless and Roothide require iOS 15 or newer.
-ifneq ($(filter rootless roothide,$(THEOS_PACKAGE_SCHEME)),)
-TARGET = iphone:clang:15.5:15.0
-else
-TARGET = iphone:clang:15.5:15.0
-endif
+override DEBUG = 0
+override FINALPACKAGE = 1
+override ARCHS = arm64e
+override TARGET = iphone:clang:15.5:15.0
+# gzip is supported on the fixed Apple runner and by Debian consumers.
+THEOS_PLATFORM_DEB_COMPRESSION_TYPE = gzip

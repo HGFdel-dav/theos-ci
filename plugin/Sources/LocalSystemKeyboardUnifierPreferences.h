@@ -8,7 +8,9 @@
 #import "LocalSystemKeyboardUnifierSchema.h"
 
 static inline NSDictionary *local_systemkeyboardunifier_readPreferences(void) {
-    NSDictionary *values=local_systemkeyboardunifier_readPlist(local_systemkeyboardunifier_preferencesPath());
+    NSString *path=local_systemkeyboardunifier_preferencesPath();
+    if(!local_systemkeyboardunifier_writablePreferencePath(path))return @{};
+    NSDictionary *values=local_systemkeyboardunifier_readPlist(path);
     return local_systemkeyboardunifier_validPreferences(values) ? values : @{};
 }
 

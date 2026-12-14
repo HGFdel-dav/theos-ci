@@ -46,7 +46,8 @@ static void geometry(void){size_t w=9,h=9;double a,b;LKUStyleRect bounds={0,0,10
  assert(!local_systemkeyboardunifier_styleTextSpan(bounds,(LKUStyleRect){10,30,80,40},&a,&b)&&a==0&&b==0);assert(!local_systemkeyboardunifier_styleTextSpan(bounds,(LKUStyleRect){30,30,180,40},&a,&b));groups++;
 }
 static void budget(void){LKUStyleBudget b={0};
- for(unsigned i=0;i<8;i++)assert(local_systemkeyboardunifier_styleResizeBudget(&b,0,LKU_STYLE_PATTERN_PIXELS));assert(b.pixels==LKU_STYLE_CACHE_PIXELS);groups++;
+ for(unsigned i=0;i<8;i++){assert(local_systemkeyboardunifier_styleResizeBudget(&b,0,LKU_STYLE_PATTERN_PIXELS));}
+ assert(b.pixels==LKU_STYLE_CACHE_PIXELS);groups++;
  assert(!local_systemkeyboardunifier_styleResizeBudget(&b,0,1)&&b.pixels==LKU_STYLE_CACHE_PIXELS);groups++;
  assert(local_systemkeyboardunifier_styleResizeBudget(&b,LKU_STYLE_PATTERN_PIXELS,2));assert(b.pixels==LKU_STYLE_CACHE_PIXELS-LKU_STYLE_PATTERN_PIXELS+2);groups++;
  size_t saved=b.pixels;assert(!local_systemkeyboardunifier_styleResizeBudget(&b,saved+1,0)&&b.pixels==saved);assert(!local_systemkeyboardunifier_styleResizeBudget(&b,0,LKU_STYLE_PATTERN_PIXELS+1));groups++;
@@ -55,7 +56,10 @@ static void budget(void){LKUStyleBudget b={0};
 static void keyStack(void){LKUStyleKeyStack s={0};
  assert(local_systemkeyboardunifier_styleEnterKey(&s,11));assert(!local_systemkeyboardunifier_styleEnterKey(&s,11)&&s.count==1);groups++;
  assert(local_systemkeyboardunifier_styleEnterKey(&s,22)&&s.count==2);assert(!local_systemkeyboardunifier_styleLeaveKey(&s,11)&&s.count==2);assert(local_systemkeyboardunifier_styleLeaveKey(&s,22));assert(local_systemkeyboardunifier_styleLeaveKey(&s,11)&&s.count==0);groups++;
- for(uintptr_t i=1;i<=8;i++)assert(local_systemkeyboardunifier_styleEnterKey(&s,i));assert(!local_systemkeyboardunifier_styleEnterKey(&s,9)&&s.count==8);for(uintptr_t i=8;i>0;i--)assert(local_systemkeyboardunifier_styleLeaveKey(&s,i));assert(s.count==0);groups++;
+ for(uintptr_t i=1;i<=8;i++){assert(local_systemkeyboardunifier_styleEnterKey(&s,i));}
+ assert(!local_systemkeyboardunifier_styleEnterKey(&s,9)&&s.count==8);
+ for(uintptr_t i=8;i>0;i--){assert(local_systemkeyboardunifier_styleLeaveKey(&s,i));}
+ assert(s.count==0);groups++;
  assert(!local_systemkeyboardunifier_styleEnterKey(NULL,1));assert(!local_systemkeyboardunifier_styleEnterKey(&s,0));assert(!local_systemkeyboardunifier_styleLeaveKey(&s,1));assert(!local_systemkeyboardunifier_styleLeaveKey(NULL,1));groups++;
 }
 static void confirmation(void){LKUStyleSlot previous={0},planned;LKUStyleWrite a;

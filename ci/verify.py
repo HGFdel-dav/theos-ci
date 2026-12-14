@@ -1,39 +1,67 @@
 #!/usr/bin/env python3
-import hashlib,json,os,pathlib,re,subprocess
-r=pathlib.Path.cwd();o=r/'ci-out';o.mkdir(exist_ok=True)
-head=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
-assert head==os.environ['GITHUB_SHA']
-assert subprocess.check_output(['git','status','--porcelain','--untracked-files=no'],text=True)==''
-tracked=subprocess.check_output(['git','ls-files'],text=True).splitlines()
-assert tracked==(r/'PUBLIC-FILES.txt').read_text().splitlines()
-assert [p for p in tracked if p.startswith('.github/workflows/')]==['.github/workflows/keyboard-compile.yml']
-assert not any(re.search(r'(^|/)(debs|packages|\.theos|tests/syntax)(/|$)|\.(deb|dylib|ipa|p12|mobileprovision)$',p) for p in tracked)
-manifest=(r/'SOURCE-INPUTS.sha256').read_text();covered=[]
-for row in manifest.splitlines():
- digest,name=row.split('  ',1);covered.append(name)
- assert (r/name).is_file() and not (r/name).is_symlink(),name
- assert hashlib.sha256((r/name).read_bytes()).hexdigest()==digest,name
-assert sorted(covered)==sorted(set(tracked)-{'SOURCE-INPUTS.sha256','PUBLIC-FILES.txt'})
-source=r/'plugin';gates=set()
-for p in source.rglob('*'):
- if p.suffix not in ('.h','.m','.mm','.xm','.c'):continue
- text=p.read_text()
- gates.update(re.findall(r'\bLOCAL_[A-Z0-9_]*RUNTIME_VALIDATED\b',text))
- for m in re.finditer(r'^\s*#\s*define\s+(LOCAL_[A-Z0-9_]*RUNTIME_VALIDATED)\s+([^\n]+)',text,re.M):
-  assert m.group(2).strip()=='0',(str(p),m.group(0))
-assert 'LOCAL_SYSTEMKEYBOARDUNIFIER_RUNTIME_VALIDATED' in gates
-make=(source/'Makefile').read_text()
-forbidden=[str(p.relative_to(source)) for p in source.rglob('*') if p.is_symlink()]
-assert not forbidden,('source symlinks forbidden',forbidden)
-units=[p.relative_to(source).as_posix() for d in ['Sources','Hooks'] for p in (source/d).rglob('*') if p.suffix in ('.c','.m','.mm','.xm')]
-missing=[p for p in units if p not in make]
-(o/'COMPILE-COVERAGE.json').write_text(json.dumps({'units':units,'missing_from_makefile':missing},indent=2)+'\n')
-assert not missing,('Parent must integrate/remove uncompiled production units before sealing',missing)
-assert 'SUBPROJECTS += LocalSystemKeyboardUnifierPrefs' in make
-build=(source/'LocalSystemKeyboardUnifierBuild.mk').read_text()
-for marker in ['CI_SYNTAX_ONLY','CI_ONLY_PACKAGING_STAGING_INSTALL_FORBIDDEN','LOCAL_CANDIDATE_NOT_RELEASE_READY']:
- assert marker in build,marker
-h=o/'runtime-off.h';h.write_text(''.join('#ifdef '+g+'\n#undef '+g+'\n#endif\n#define '+g+' 0\n' for g in sorted(gates)))
-(o/'SOURCE.json').write_text(json.dumps({'commit':head,'plugin_tree':subprocess.check_output(['git','rev-parse','HEAD:plugin'],text=True).strip(),'manifest_sha256':hashlib.sha256(manifest.encode()).hexdigest(),'runtime_gates':dict.fromkeys(sorted(gates),0),'installable':False},indent=2)+'\n')
-subprocess.run(['python3',str(r/'ci/check_next.py'),str(o/'next-structure')],check=True)
-print('PASS sealed commit/tree/source manifest, single workflow, runtime macros zero; compile-only')
+"""Source checks shared by local preflight and both clean cloud checkouts."""
+from pathlib import Path
+import hashlib, json, os, re, stat, subprocess, sys
+
+BASE='9f26a33b95df0348fa2106b5ea48acd9dd2b9499'
+BRANCH='test/keyboard-unifier-package-015-ownerfix-20261214'
+WORKFLOW='.github/workflows/keyboard-compile.yml'
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def git(*args):
+    return subprocess.check_output(['git',*args],text=True).strip()
+
+def validate(root, files):
+    if not __debug__: raise RuntimeError('optimized Python is not supported')
+    assert files==sorted(set(files))==(root/'PUBLIC-FILES.txt').read_text().splitlines()
+    assert [x for x in files if x.startswith('.github/')] == [WORKFLOW]
+    assert all(re.fullmatch(r'[A-Za-z0-9_@./-]+',x) and not x.startswith('/') and
+               all(k not in ('','.','..','.git','__pycache__','packages','debs','.theos') for k in x.split('/'))
+               and not x.lower().endswith(('.pyc','.dylib','.deb','.ipa','.p12','.mobileprovision','.pem','.key','.env','.zip','.o')) for x in files)
+    for name in files:
+        p=root/name
+        assert not p.is_symlink() and p.is_file() and p.resolve().is_relative_to(root.resolve()), name
+        assert stat.S_IMODE(p.stat().st_mode) in (0o644,0o755),name
+    protected=set(files)-{'PUBLIC-FILES.txt','SOURCE-INPUTS.sha256'}
+    assert (root/'SOURCE-INPUTS.sha256').read_text()==''.join(sha(root/x)+'  '+x+'\n' for x in sorted(protected))
+    assert json.loads((root/'CANDIDATE-INPUTS.json').read_text())=={n[7:]:sha(root/n) for n in files if n.startswith('plugin/')}
+    units=sorted(x[7:] for x in files if x.startswith(('plugin/Sources/','plugin/Hooks/')) and x.endswith(('.c','.m','.mm','.xm')))
+    make=(root/'plugin/Makefile').read_text()
+    lines=[l.split('=',1)[1].split() for l in make.splitlines() if l.startswith('LocalSystemKeyboardUnifier_FILES = ')]
+    assert len(lines)==1 and sorted(lines[0])==units and len(units)==17
+    assert 'SUBPROJECTS += LocalSystemKeyboardUnifierPrefs' in make
+    assert [n for n in files if n.startswith('plugin/LocalSystemKeyboardUnifierPrefs/') and n.endswith('.m')]==['plugin/LocalSystemKeyboardUnifierPrefs/LocalSystemKeyboardUnifierRootListController.m']
+    for n in (WORKFLOW,'ci/compile.sh','ci/setup.sh','ci/check_deb.sh','plugin/LocalSystemKeyboardUnifierBuild.mk'):
+        assert BRANCH in (root/n).read_text(),n
+    return units
+
+if __name__=='__main__':
+    root=Path.cwd()
+    if not __debug__: raise SystemExit('assertions required')
+    local=len(sys.argv)==3 and sys.argv[1]=='--local'
+    if local:
+        assert os.getenv('GITHUB_ACTIONS')!='true' and git('rev-parse','HEAD')==BASE
+        out=Path(sys.argv[2]).resolve()
+        assert not out.is_relative_to(root)
+        files=sorted(git('ls-files','--cached','--others','--exclude-standard').splitlines())
+        identity={'scope':'working copy only','base':BASE,'commit':None}
+    else:
+        assert len(sys.argv)==1 and os.environ['GITHUB_ACTIONS']=='true'
+        assert os.environ['GITHUB_REPOSITORY']=='HGFdel-dav/theos-ci' and os.environ['GITHUB_REF']=='refs/heads/'+BRANCH
+        assert os.environ['GITHUB_EVENT_NAME']=='push' and os.environ['GITHUB_RUN_ATTEMPT']=='1'
+        head=git('rev-parse','HEAD')
+        assert head==os.environ['GITHUB_SHA'] and git('rev-list','--parents','-1','HEAD').split()==[head,BASE]
+        assert not git('status','--porcelain','--untracked-files=no')
+        assert not any(x for x in git('ls-files','--others','--exclude-standard').splitlines() if not x.startswith('ci-out/'))
+        files=git('ls-files').splitlines()
+        identity={'scope':'clean cloud checkout','commit':head,'base':BASE,'tree':git('rev-parse','HEAD^{tree}'),'plugin_tree':git('rev-parse','HEAD:plugin')}
+        out=root/'ci-out'
+    units=validate(root,files)
+    out.mkdir(exist_ok=True,parents=True)
+    subprocess.run([sys.executable,'-B','ci/check_next.py',str(out/'next-structure')],check=True)
+    identity.update(files=len(files),manifest_sha256=sha(root/'SOURCE-INPUTS.sha256'),runtime_build_requested=True,device_tested=False,user_default_enabled=False)
+    (out/'SOURCE.json').write_text(json.dumps(identity,indent=2,sort_keys=True)+'\n')
+    (out/'COMPILE-COVERAGE.json').write_text(json.dumps({'units':units,'missing_from_makefile':[]},indent=2)+'\n')
+    print('PASS',identity['scope'],len(files),'files; test package requested, not an installation receipt')
