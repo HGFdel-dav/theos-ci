@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strict, bounded, static verification of the 0.1.8 RootHide DEB.
+"""Strict, bounded, static verification of the 0.1.9 RootHide DEB.
 
 The verifier never extracts to disk, executes package content, or establishes
 Apple trust/runtime compatibility. All archives and Mach-O data are inspected
@@ -24,7 +24,7 @@ except ImportError:  # package-style import
     from . import macho_verify
 
 PACKAGE = "com.local.systemkeyboardunifier"
-VERSION = "0.1.8"
+VERSION = "0.1.9"
 ARCHITECTURE = "iphoneos-arm64e"
 DIR_MODE = 0o755
 MAX_DEB = 16 * 1024 * 1024

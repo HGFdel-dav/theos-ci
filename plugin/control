@@ -1,6 +1,6 @@
 Package: com.local.systemkeyboardunifier
 Name: 统一键盘增强
-Version: 0.1.8
+Version: 0.1.9
 Architecture: iphoneos-arm64e
 Description: 备忘录内的系统键盘诊断版：上滑副字符、手势、触感与部分外观。默认关闭；不含原生词库和云候选。
 Maintainer: Local

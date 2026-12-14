@@ -1,12 +1,14 @@
 #import "LocalSystemKeyboardUnifierJournal.h"
+#import "LocalSystemKeyboardUnifierPreferences.h"
 static void LKURecordSave(void){
- dispatch_async(LKUJournalQueue(),^{ (void)LKUJournal(@[@(LKUConfigSaved)],NO); });
+ uint64_t revision=LKULastWrittenRevision;
+ dispatch_async(LKUJournalQueue(),^{ (void)LKUJournal(@[@[@(LKUConfigSaved),@(revision)]],NO); });
 }
-static NSString *LKUSummary(NSArray *rows){
+static NSString *LKUSummary(NSArray *rows,BOOL share){
  NSArray *labels=@[@"备忘录内插件已启动",
 @"运行端已读回配置",
 @"设置路径未通过检查",
-@"设置缺失或不可读",
+@"配置读取失败或读取时发生变化",
 @"配置格式不合法",
 @"运行端总开关：开",
 @"运行端总开关：关",
@@ -44,22 +46,38 @@ static NSString *LKUSummary(NSArray *rows){
 @"外观视图未就绪",
 @"已有外观视图入口",
 @"设置端保存、读回并发出通知",
-@"运行端已采用有效配置（或与现有配置一致）"];
- NSMutableString *report=[NSMutableString stringWithString:@"统一键盘增强 0.1.8 · 本地历史记录\n入口就绪不代表功能生效。最近记录在前。\n\n"];
- NSDateFormatter *fmt=[NSDateFormatter new];fmt.dateFormat=@"MM-dd HH:mm";
- BOOL runtime=NO;
- NSString *lastRead=nil;
- for(NSArray *pair in rows.reverseObjectEnumerator){
-  NSUInteger code=[pair[1] unsignedIntegerValue];
-  if(code!=LKUConfigSaved)runtime=YES;
-  if(!lastRead&&(code==LKUSnapshotReady||code==LKUPathError||code==LKUReadError||code==LKUSchemaError||code==LKULoad||code==LKUConfigSaved)){
-   lastRead=code==LKUConfigSaved?@"已保存，尚未看到后续运行端配置回执":code==LKULoad?@"已启动，尚未看到本次配置回执":labels[code];
+@"运行端已采用有效配置（或与现有配置一致）",@"配置文件不存在"];
+ NSString *path=local_systemkeyboardunifier_preferencesPath();
+ uint64_t current=0;
+ NSDictionary *settings=LKUCheckedFile(path,NO)?LKUStableRead(path,&current):nil;
+ if(!local_systemkeyboardunifier_validPreferences(settings))current=0;
+ LKUHistory h={0};
+ for(NSArray *pair in rows)LKUFold(&h,[pair[1] unsignedIntValue],[pair[2] unsignedLongLongValue],current);
+ BOOL ok=LKUMatched(h,current);
+ uint64_t bits=ok?h.flags:0;
+ BOOL (^hit)(unsigned)=^BOOL(unsigned flag){return (bits & (UINT64_C(1)<<flag))!=0;};
+ NSString *unknown=@"暂无证据";
+ NSString *ack=h.error?labels[h.error]:!current?@"设置端暂无法核对":ok?@"曾采用本版配置":h.revision?@"回执版本不同":@"尚未确认";
+ NSMutableString *report=[NSMutableString stringWithString:@"统一键盘增强 0.1.9 · 最近记录\n不是实时状态，就绪不代表实际生效。\n\n"];
+ [report appendFormat:@"本版设置：%@\n备忘录运行端：%@\n配置回执：%@\n总开关回执：%@\n键盘显示通知：%@\n\n",
+  h.saved?@"已保存并读回":current?@"可读，未见对应保存记录":unknown,h.runtime?@"曾收到记录":@"无法确认",ack,
+  hit(LKUEnabled)?@"开启":hit(LKUDisabled)?@"关闭":unknown,h.keyboard?@"曾收到":unknown];
+ [report appendFormat:@"副字符：%@\n上滑：%@\n触感：%@\n基础外观：%@\n外观视图：%@\n",
+  hit(LKUSymbolsOff)?@"已关闭":hit(LKUOverlayAttached)?@"曾添加显示层":hit(LKURenderReady)?@"绘制入口就绪":unknown,
+  hit(LKUSymbolsOff)?@"已关闭":hit(LKUGestureReady)&&hit(LKUEventReady)?@"相关入口就绪":unknown,
+  hit(LKUHapticReady)?@"入口就绪":unknown,hit(LKUAppearanceReady)?@"入口就绪":unknown,hit(LKUViewReady)?@"曾发现入口":unknown];
+ if(!rows)[report appendString:@"\n历史暂不可读。"];
+ if(!h.runtime)[report appendString:@"\n无记录不能证明未启动。请以备忘录顶部短提示辅助判断。"];
+ if(share){
+  [report appendString:@"\n\n最近记录在前；版本仅与导出时比较\n"];
+  NSDateFormatter *fmt=[NSDateFormatter new];fmt.dateFormat=@"MM-dd HH:mm";
+  for(NSArray *pair in rows.reverseObjectEnumerator){
+   unsigned code=[pair[1] unsignedIntValue];
+   uint64_t rev=[pair[2] unsignedLongLongValue];
+   NSDate *date=[NSDate dateWithTimeIntervalSince1970:[pair[0] doubleValue]*60];
+   [report appendFormat:@"%@  %@%@\n",[fmt stringFromDate:date],labels[code],!rev||!current?@"":current==rev?@" · 同版":@" · 异版"];
   }
-  NSDate *date=[NSDate dateWithTimeIntervalSince1970:[pair[0] doubleValue]*60];
-  [report appendFormat:@"%@  %@\n",[fmt stringFromDate:date],labels[code]];
  }
- if(!runtime)[report insertString:@"尚未收到备忘录记录，无法判断是否加载或能否写入日志。\n" atIndex:0];
- if(lastRead)[report insertString:[NSString stringWithFormat:@"按历史写入顺序：%@。不代表当前键盘效果。\n",lastRead] atIndex:0];
  return report;
 }
 #import "LocalSystemKeyboardUnifierRootListController.h"
@@ -195,11 +213,9 @@ static NSString *LKUSummary(NSArray *rows){
 - (void)local_systemkeyboardunifier_readJournal:(BOOL)share {
  dispatch_async(LKUJournalQueue(),^{
   NSArray *rows=LKUJournal(nil,NO);
-  NSString *text=rows?LKUSummary(rows):nil;
+  NSString *text=LKUSummary(rows,share);
   dispatch_async(dispatch_get_main_queue(),^{
    if(!self.view.window||self.presentedViewController)return;
-   if(!text){[self local_systemkeyboardunifier_alert:@"日志暂不可读，请检查共享目录或稍后再试。这不能证明插件未加载。"] ;return;}
-   if(!rows.count){[self local_systemkeyboardunifier_alert:@"暂无记录，不能判断是否加载或能否写入。"] ;return;}
    if(share){
     UIActivityViewController *vc=[[UIActivityViewController alloc] initWithActivityItems:@[text] applicationActivities:nil];
     vc.popoverPresentationController.sourceView=self.view;

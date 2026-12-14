@@ -1,9 +1,36 @@
 #include <assert.h>
+#include "LocalSystemKeyboardUnifierDiagnostics.h"
 #include "LocalSystemKeyboardUnifierAppearanceCore.h"
 #include <stdio.h>
 #include "LocalSystemKeyboardUnifierActivation.h"
 #include "LocalSystemKeyboardUnifierRecovery.h"
 static void recovery(void){
+ for(unsigned current=0;current<4;current++)for(unsigned rev=0;rev<4;rev++){
+  LKUHistory h={0};
+  for(unsigned i=0;i<87;i++)LKUFold(&h,LKUConfigSaved,current,current);
+  assert(!h.runtime && !LKUMatched(h,current) && h.saved==(current!=0));
+  LKUFold(&h,LKULoad,0,current);
+  LKUFold(&h,LKUConfigOK,0,current);
+  assert(h.runtime && !LKUMatched(h,current));
+  LKUFold(&h,LKUSnapshotReady,rev,current);
+  assert(LKUMatched(h,current)==(current!=0 && current==rev));
+  LKUFold(&h,LKUOverlayAttached,rev+1,current);
+  assert(!h.flags);
+  LKUFold(&h,LKUOverlayAttached,rev,current);
+  assert(!!h.flags==LKUMatched(h,current));
+  LKUFold(&h,LKUConfigSaved,current,current);
+  assert(LKUMatched(h,current)==(current!=0 && current==rev));
+  unsigned reset[]={LKULoad,LKUForeground,LKUNotice,LKUFileAbsent,LKUPathError,LKUReadError,LKUSchemaError};
+  for(unsigned i=0;i<7;i++){
+   LKUHistory copy=h;
+   LKUFold(&copy,reset[i],0,current);
+   assert(!copy.flags && !LKUMatched(copy,current));
+   assert(copy.error==(i>=3?(int)reset[i]:0));
+   LKUFold(&copy,LKUSnapshotReady,current,current);
+   assert(LKUMatched(copy,current)==(current!=0));
+  }
+ }
+ puts("PASS receipt matching 16 pairs, 7 invalidations and recovery per pair");
  for(unsigned mask=0;mask<16;mask++){
   LKUReadState a=LKUClassify(mask&1,mask&2,mask&4,mask&8);
   assert(a==(!(mask&1)?LKUNoPath:!(mask&2)?LKUNoRead:!(mask&4)?LKUBadData:mask&8?LKUOn:LKUOff));

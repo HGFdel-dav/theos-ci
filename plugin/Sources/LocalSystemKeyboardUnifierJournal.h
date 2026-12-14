@@ -15,14 +15,14 @@
 static inline BOOL LKUValidRows(id rows){
  if(![rows isKindOfClass:NSArray.class]||[rows count]>96)return NO;
  for(id row in rows){
-  if(![row isKindOfClass:NSArray.class]||[row count]!=2)return NO;
+  if(![row isKindOfClass:NSArray.class]||[row count]!=3)return NO;
   for(id v in row)if(![v isKindOfClass:NSNumber.class]||CFGetTypeID((__bridge CFTypeRef)v)==CFBooleanGetTypeID()||CFNumberIsFloatType((__bridge CFNumberRef)v))return NO;
-  if([row[0] longLongValue]<0||[row[0] longLongValue]>100000000||[row[1] longLongValue]<0||[row[1] longLongValue]>LKUSnapshotReady)return NO;
+  if([row[0] longLongValue]<0||[row[0] longLongValue]>100000000||[row[1] longLongValue]<0||[row[1] longLongValue]>LKUFileAbsent||[row[2] longLongValue]<0)return NO;
  }
  return YES;
 }
 // Empty = no receipt. nil = inaccessible/inconsistent, never an implicit success.
-static inline NSArray *LKUFileJournal(NSString *path, NSArray<NSNumber *> *events,BOOL clear){
+static inline NSArray *LKUFileJournal(NSString *path, NSArray *events,BOOL clear){
  BOOL writeMode=clear||events.count;
  int flags=(writeMode?O_RDWR:O_RDONLY)|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK;
  if(events.count)flags|=O_CREAT;
@@ -43,8 +43,9 @@ static inline NSArray *LKUFileJournal(NSString *path, NSArray<NSNumber *> *event
   if(!events.count)return rows;
   NSMutableArray *next=[rows mutableCopy];
   NSNumber *minute=@(time(NULL)/60);
-  for(NSNumber *code in events){
-   [next addObject:@[minute,code]];
+  for(id item in events){
+   if(![item isKindOfClass:NSArray.class] || [item count]!=2)return nil;
+   [next addObject:@[minute,item[0],item[1]]];
    if(next.count>96)[next removeObjectAtIndex:0];
   }
   if(!LKUValidRows(next))return nil;
@@ -62,11 +63,13 @@ static inline dispatch_queue_t LKUJournalQueue(void){
 
 #if TARGET_OS_IOS
 #import "LocalSystemKeyboardUnifierPaths.h"
-static inline NSArray *LKUJournal(NSArray<NSNumber *> *events,BOOL clear){
+static inline NSArray *LKUJournal(NSArray *events,BOOL clear){
  NSString *prefs=local_systemkeyboardunifier_preferencesPath();
  if(!prefs.length)return nil;
- NSString *path=[prefs.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"com.local.systemkeyboardunifier.diagnostics.plist"];
- if(!LKUCheckedFile(path,YES))return nil;
- return LKUFileJournal(path,events,clear);
+ NSString *path=[prefs.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"com.local.systemkeyboardunifier.diagnostics019.plist"];
+ if(!LKUCheckedFile(path,YES)){LKUResolveRoot(YES);return nil;}
+ NSArray *result=LKUFileJournal(path,events,clear);
+ if(!result)LKUResolveRoot(YES);
+ return result;
 }
 #endif

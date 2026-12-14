@@ -106,14 +106,19 @@ static inline NSString *local_systemkeyboardunifier_findRoot(void) {
 }
 
 #include "LocalSystemKeyboardUnifierRecovery.h"
-static inline NSString *local_systemkeyboardunifier_hiddenRoot(void) {
+static inline NSString *LKUResolveRoot(BOOL invalidate) {
     static NSString *cached;
     static NSTimeInterval next;
     static NSObject *lock;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ lock=[NSObject new]; });
     @synchronized(lock) {
-        if (cached.length) return cached;
+        if (invalidate) { cached=nil; next=0; return nil; }
+        if (cached.length) {
+            struct stat live;
+            if (!lstat(cached.fileSystemRepresentation,&live) && S_ISDIR(live.st_mode)) return cached;
+            cached=nil;
+        }
         NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
         if (!LKUCanResolve(now,next)) return nil;
         next=now+0.15;
@@ -128,6 +133,7 @@ static inline NSString *local_systemkeyboardunifier_hiddenRoot(void) {
     }
 }
 
+static inline NSString *local_systemkeyboardunifier_hiddenRoot(void) { return LKUResolveRoot(NO); }
 static inline NSString *local_systemkeyboardunifier_preferencesPath(void) {
 #ifdef THEOS_PACKAGE_SCHEME_ROOTHIDE
     NSString *root = local_systemkeyboardunifier_hiddenRoot();
@@ -150,7 +156,7 @@ static inline BOOL LKUCheckedFile(NSString *path,BOOL diagnostic) {
 #ifdef THEOS_PACKAGE_SCHEME_ROOTHIDE
     NSString *root = local_systemkeyboardunifier_hiddenRoot();
     NSString *expected=[root stringByAppendingPathComponent:LocalSystemKeyboardUnifierPreferenceRelative];
-    if(diagnostic) expected=[expected.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"com.local.systemkeyboardunifier.diagnostics.plist"];
+    if(diagnostic) expected=[expected.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"com.local.systemkeyboardunifier.diagnostics019.plist"];
     if (!root.length || ![path isEqualToString:expected]) return NO;
     NSString *canonicalBase = [LocalSystemKeyboardUnifierAppGroupRoot stringByResolvingSymlinksInPath].stringByStandardizingPath;
     NSString *realRoot = [root stringByResolvingSymlinksInPath].stringByStandardizingPath;
