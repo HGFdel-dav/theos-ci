@@ -2,8 +2,8 @@
 """Reuse the approved committed-input gate on the separately pinned source checkout."""
 from pathlib import Path
 import argparse,hashlib,json,subprocess,sys
-COMMIT='624d871ff2d84ced493319fd41f7db7814fcaf88'
-VERSION='41.1.25'
+COMMIT='c8d5e1f961bdf4d0b911b13599cdafd48df9565c'
+VERSION='41.1.26'
 def check(root):
  root=Path(root).resolve()
  def git(*args):return subprocess.check_output(['git','-C',str(root),*args],stderr=subprocess.PIPE,timeout=60)
