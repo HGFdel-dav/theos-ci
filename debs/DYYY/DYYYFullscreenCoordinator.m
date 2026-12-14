@@ -44,6 +44,15 @@
 @property(nonatomic, assign) NSUInteger homeWrites;
 @property(nonatomic, assign) NSUInteger homeWaits;
 @property(nonatomic, assign) BOOL homePending;
+@property(nonatomic, assign) BOOL barQueued;
+@property(nonatomic, assign) BOOL barRefreshing;
+@property(nonatomic, assign) BOOL interactionBusy;
+@property(nonatomic, assign) BOOL guideValid;
+@property(nonatomic, assign) BOOL guideFS;
+@property(nonatomic, assign) BOOL guideBlur;
+@property(nonatomic, assign) CGRect guideRect;
+@property(nonatomic, assign) BOOL correctedPage;
+@property(nonatomic, assign) NSUInteger sampleNumber;
 @property(nonatomic, assign) BOOL homeMoving;
 @property(nonatomic, assign) BOOL feedPending;
 @property(nonatomic, assign) BOOL feedSubject;
@@ -118,6 +127,10 @@ static NSUInteger gDYYYLiveLayoutDiagnosticSamples;
 static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 
 @interface DYYYFullscreenCoordinator ()
++ (CGRect)homeFeedFrame:(UIView *)table proposed:(CGRect)frame state:(DYYYFullscreenPlayerState *)state;
++ (void)queueRootBars:(UIWindow *)window;
++ (void)layoutRootTabBar:(UIView *)bar;
++ (void)updateInteraction:(UIViewController *)controller view:(UIView *)view state:(DYYYFullscreenPlayerState *)state;
 + (void)applyFeedTable:(UIView *)table bottomBarHeight:(CGFloat)bottomBarHeight;
 + (BOOL)hasCurrentNativeHostForView:(UIView *)view state:(DYYYFullscreenPlayerState *)state;
 + (BOOL)hasCurrentClosedInteractionForView:(UIView *)view state:(DYYYFullscreenPlayerState *)state;
@@ -125,7 +138,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 @end
 
 @implementation DYYYFullscreenCoordinator
-+ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.25"; }
++ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.26"; }
 + (BOOL)isLiveTransitionActiveForController:(UIViewController *)controller {
     for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
         UIView *root=controller.viewIfLoaded;
@@ -336,6 +349,12 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     if (preview || [self hasPreviewInFeed:table]) return YES;
     return source ? [source isEqualToString:@"homepage_hot"] : home;
 }
+// A horizontal carousel or arbitrary non-paging table must never be snapped.
++ (BOOL)customFeedPage:(UIScrollView *)scroll {
+    if (scroll.pagingEnabled || ![scroll isKindOfClass:[UITableView class]]) return NO;
+    Class feed=NSClassFromString(@"AWEFeedTableView");
+    return feed && [scroll isKindOfClass:feed];
+}
 // Do not infer a video from round(offset / height). Only follow an actual settled cell.
 + (void)resizeHomeFeed:(UIScrollView *)scroll state:(DYYYFullscreenPlayerState *)state {
     UITableView *table=[scroll isKindOfClass:[UITableView class]] ? (UITableView *)scroll : nil;
@@ -345,18 +364,27 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     NSIndexPath *path=nil;
     UITableViewCell *cell=nil;
     NSInteger count=0;
-    if (table && table.pagingEnabled && !table.hasUncommittedUpdates && table.numberOfSections==1 &&
+    BOOL custom=[self customFeedPage:scroll];
+    CGFloat bar=state.pendingBottomBarHeight;
+    if (table && (table.pagingEnabled || custom) && !table.hasUncommittedUpdates && table.numberOfSections==1 &&
         isfinite(height) && height>0 && isfinite(old.x) && isfinite(old.y) && isfinite(top)) {
         count=[table numberOfRowsInSection:0];
         path=[table indexPathForRowAtPoint:CGPointMake(CGRectGetMidX(table.bounds),old.y+top+height*0.5)];
         if (path && path.row>=0 && path.row<count) {
             CGRect row=[table rectForRowAtIndexPath:path];
-            if ([DYYYFullscreenGeometry isFiniteLayoutRect:row] && fabs(row.size.height-height)<=0.5 &&
+            BOOL matches=fabs(row.size.height-height)<=0.5;
+            if (custom && !matches && bar>0 && fabs(row.size.height-height-bar)<=1 &&
+                fabs(row.size.height-[self homeTarget:scroll bar:bar].size.height)<=0.5) matches=YES;
+            if ([DYYYFullscreenGeometry isFiniteLayoutRect:row] && matches &&
                 (fabs(row.origin.y-old.y-top)<=0.5 ||
                  (state.pendingBottomBarHeight>0 && state.pendingBottomBarHeight<height*.25 &&
                   fabs(fabs(row.origin.y-old.y-top)-state.pendingBottomBarHeight)<=1))) cell=[table cellForRowAtIndexPath:path];
         }
     }
+    if (custom && (!cell || cell.hidden || cell.window!=table.window || ![cell isDescendantOfView:table] ||
+        !isfinite(bar) || bar<=0 || bar>=height*.25 || state.correctedPage ||
+        fabs(cell.bounds.size.width-scroll.bounds.size.width)>1 ||
+        fabs(scroll.contentSize.width-scroll.bounds.size.width)>1)) cell=nil;
     UIView *parent=scroll.superview;
     UIWindow *window=scroll.window;
     UIViewController *owner=[DYYYUtils firstAvailableViewControllerFromView:scroll];
@@ -381,7 +409,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         DYYYFullscreenPlayerState *current=objc_getAssociatedObject(t,@selector(state:));
         if (!t || !same || !controller || !w || !weakParent || t.superview!=weakParent || t.window!=w ||
             !current || current.applying || current.homeEpoch!=epoch || [self state:w].feedGeneration!=generation ||
-            t.hidden || !t.pagingEnabled || !DYYYGetBool(@"DYYYEnableFullScreen") ||
+            t.hidden || (custom ? ![self customFeedPage:t] : !t.pagingEnabled) || !DYYYGetBool(@"DYYYEnableFullScreen") ||
             [DYYYUtils firstAvailableViewControllerFromView:t]!=controller || ![self isHomeFeed:t owner:controller] ||
             [self shouldYieldNativeGeometryForView:t controller:controller] || [self hasCommentInWindow:w] ||
             !CGRectEqualToRect([self feedViewport:t bar:current.pendingBottomBarHeight],viewport) || !CGRectEqualToRect(t.frame,frame) ||
@@ -395,6 +423,14 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             !isfinite(end) || !isfinite(y) || y < -top || y>end+0.5 || fabs(h-row.size.height)>0.5 ||
             fabs(CGRectGetMaxY(frame)-CGRectGetMaxY(viewport))>0.5 || fabs(y-old.y)<=0.5 ||
             fabs(y-old.y)>=h*0.5) return;
+        if (custom) {
+            // Correct just the measured bar discrepancy. Never guess after a reload or page jump.
+            if (current.correctedPage || same.hidden || same.window!=w || ![same isDescendantOfView:t] ||
+                current.pendingBottomBarHeight!=bar || fabs(fabs(y-old.y)-bar)>1 ||
+                fabs(row.size.width-t.bounds.size.width)>1 || fabs(t.contentSize.width-t.bounds.size.width)>1 ||
+                fabs(t.bounds.origin.y-old.y)>0.5 || !CGAffineTransformIsIdentity(same.transform)) return;
+            current.correctedPage=YES;
+        }
         current.applying=YES;
         @try { [t setContentOffset:CGPointMake(old.x,y) animated:NO]; }
         @catch (__unused NSException *exception) { return; }
@@ -421,7 +457,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             ![self isHomeFeed:t owner:owner] || [self hasCommentInWindow:window]) return;
         BOOL moving=t.tracking || t.dragging || t.decelerating;
         if ([self shouldYieldNativeGeometryForView:t controller:owner]) {
-            if (moving) { s.homeMoving=YES;s.homeWrites=0;s.checkingPage=NO; }
+            if (moving) { s.homeMoving=YES;s.homeWrites=0;s.checkingPage=NO;s.correctedPage=NO; }
             if (s.homeWaits>0 && window.bounds.size.width<window.bounds.size.height &&
                 !UIInterfaceOrientationIsLandscape(window.windowScene.interfaceOrientation)) {
                 s.homeWaits--;
@@ -445,10 +481,11 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         unsigned route=[self hasPreviewInFeed:t] ? 1 : 0;
         if (verified[route]<8 && s.homeEpoch==epoch && t.window==window && DYYYRotationTraceEnabled()) {
             verified[route]++;
+            unsigned long instance=(unsigned long)s.sampleNumber;
             CGFloat want=target.size.height, actual=t.bounds.size.height;
             CGFloat bottom=CGRectGetMaxY([t convertRect:t.bounds toView:window]);
             dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
-                @try { DYYYNSLog(@"[DYYYFeed] v=%@ phase=after preview=%u resize=%d target=%.1f list=%.1f bottom=%.1f",DYYY_VERSION,route,resize,want,actual,bottom); }
+                @try { DYYYNSLog(@"[DYYYFeed] v=%@ phase=after listID=%lu preview=%u resize=%d target=%.1f list=%.1f bottom=%.1f",DYYY_VERSION,instance,route,resize,want,actual,bottom); }
                 @catch (__unused NSException *exception) {}
             });
         }
@@ -464,13 +501,13 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     if (state.homeOwner!=owner || state.homeParent!=table.superview || state.homeWindow!=window ||
         state.homeGeneration!=generation || !CGRectEqualToRect(state.homeViewport,window.bounds) ||
         !UIEdgeInsetsEqualToEdgeInsets(state.homeSafeArea,window.safeAreaInsets)) {
-        state.checkingPage=NO;state.homeEpoch++;state.homePending=NO;state.homeWrites=0;state.homeMoving=NO;
+        state.correctedPage=NO;state.checkingPage=NO;state.homeEpoch++;state.homePending=NO;state.homeWrites=0;state.homeMoving=NO;
         state.homeOwner=owner;state.homeParent=table.superview;state.homeWindow=window;
         state.homeViewport=window.bounds;state.homeSafeArea=window.safeAreaInsets;state.homeGeneration=generation;
     }
     BOOL moving=table.tracking || table.dragging || table.decelerating;
     if (moving && !state.homeMoving) {
-        state.checkingPage=NO;state.homeEpoch++;state.homePending=NO;state.homeMoving=YES;state.homeWrites=0;
+        state.correctedPage=NO;state.checkingPage=NO;state.homeEpoch++;state.homePending=NO;state.homeMoving=YES;state.homeWrites=0;
     }
     if (state.homePending || table.hidden) return;
     BOOL defer=[self shouldYieldNativeGeometryForView:table controller:owner];
@@ -480,7 +517,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         if (CGRectIsNull(target)) return;
         if (fabs(target.size.height-table.frame.size.height)<=0.5) {
             if (!(table.superview.clipsToBounds && CGRectGetMaxY(target)>CGRectGetMaxY(table.superview.bounds)+1) &&
-                (!table.pagingEnabled || (state.checkingPage && state.checkedHeight==target.size.height &&
+                ((!table.pagingEnabled && (state.correctedPage || ![self customFeedPage:table])) || (state.checkingPage && state.checkedHeight==target.size.height &&
                 state.checkedOffset.y==table.contentOffset.y))) return;
         } else if (state.homeWrites>=2) return;
     }
@@ -504,7 +541,8 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         state.hasFeedAttempt=NO;active.pendingLiveFeedTable=table;
         active.pendingBottomBarHeight=bottomBarHeight;return;
     }
-    UIViewController *controller=[DYYYUtils firstAvailableViewControllerFromView:table];
+    UIViewController *owner=[DYYYUtils firstAvailableViewControllerFromView:table];
+    UIViewController *controller=owner;
     for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
         UIView *root=controller.viewIfLoaded;
         DYYYFullscreenPlayerState *rotation=objc_getAssociatedObject(root,@selector(state:));
@@ -515,7 +553,6 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         }
     }
     BOOL fullscreen=DYYYGetBool(@"DYYYEnableFullScreen");
-    UIViewController *owner=[DYYYUtils firstAvailableViewControllerFromView:table];
     BOOL home=fullscreen && [self isHomeFeed:table owner:owner];
 #if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
     // Bounded structural samples only; no labels, URLs, content or object addresses.
@@ -524,13 +561,16 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     if (fullscreen && samples[kind]<12 && DYYYRotationTraceEnabled() &&
         ![self shouldYieldNativeGeometryForView:table controller:owner]) {
         samples[kind]++;
+        static NSUInteger nextNumber;
+        if (!state.sampleNumber) state.sampleNumber=++nextNumber;
+        unsigned long instance=(unsigned long)state.sampleNumber;
         CGFloat wh=table.window.bounds.size.height, ph=table.superview.bounds.size.height;
         CGFloat th=table.bounds.size.height, edge=CGRectGetMaxY([table convertRect:table.bounds toView:table.window]);
         BOOL clip=table.superview.clipsToBounds;
         UIScrollView *scroll=[table isKindOfClass:[UIScrollView class]] ? (UIScrollView *)table : nil;
         BOOL paging=scroll.pagingEnabled;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
-            @try { DYYYNSLog(@"[DYYYFeed] v=%@ route=%u window=%.1f parent=%.1f list=%.1f bottom=%.1f bar=%.1f clip=%d paging=%d",DYYY_VERSION,kind,wh,ph,th,edge,bottomBarHeight,clip,paging); }
+            @try { DYYYNSLog(@"[DYYYFeed] v=%@ listID=%lu route=%u window=%.1f parent=%.1f list=%.1f bottom=%.1f bar=%.1f clip=%d paging=%d",DYYY_VERSION,instance,kind,wh,ph,th,edge,bottomBarHeight,clip,paging); }
             @catch (__unused NSException *exception) {}
         });
     }
@@ -542,7 +582,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     }
     if (state.feedClipHost) [self restoreFeedClip:state];
     if (state.homeWindow || state.homePending) {
-        state.checkingPage=NO;state.homeEpoch++;state.homePending=NO;state.homeWindow=nil;
+        state.correctedPage=NO;state.checkingPage=NO;state.homeEpoch++;state.homePending=NO;state.homeWindow=nil;
     }
     if ([UIView inheritedAnimationDuration]>0 || [self shouldYieldNativeGeometryForView:table controller:nil]) {
         state.hasFeedAttempt=NO;return;
@@ -909,6 +949,15 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     return [view isKindOfClass:[UIControl class]] || [view isKindOfClass:[UILabel class]] ||
         (button && [view isKindOfClass:button]);
 }
++ (BOOL)backgroundTreeOnly:(UIView *)root button:(Class)button budget:(NSUInteger *)budget {
+    if (!root || !*budget) return NO;
+    --*budget;
+    if ([self protectedBarView:root button:button] || root.gestureRecognizers.count || root.isAccessibilityElement) return NO;
+    for (UIView *child in root.subviews) {
+        if (![self backgroundTreeOnly:child button:button budget:budget]) return NO;
+    }
+    return YES;
+}
 + (void)layoutBottomBar:(UIView *)bar controller:(UIViewController *)controller enabled:(BOOL)enabled {
     DYYYFullscreenPlayerState *state = [self state:bar];
     if (state.updatingBottomBar) return;
@@ -935,21 +984,27 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         if (!state.bottomBackgrounds) state.bottomBackgrounds = [NSMapTable weakToStrongObjectsMapTable];
         UIView *skin = !controller && [bar respondsToSelector:@selector(skinContainerView)] ? [(AWENormalModeTabBar *)bar skinContainerView] : nil;
         Class button = NSClassFromString(@"AWENormalModeTabBarGeneralButton");
+        Class chrome = NSClassFromString(@"_UIBarBackground");
         NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:bar];
         for (NSUInteger i = 0; i < queue.count && i < 32; i++) {
             UIView *view = queue[i];
+            if (!controller && view!=bar && [self protectedBarView:view button:button]) continue;
+            BOOL dedicated=!controller && view!=bar && (view==skin || (chrome && [view isKindOfClass:chrome]));
             CGRect rect = [view convertRect:view.bounds toView:bar];
             BOOL coversBar = rect.size.width >= bar.bounds.size.width - 1 && rect.size.height >= bar.bounds.size.height - 1;
             BOOL decoration = ![view isKindOfClass:[UIControl class]] && ![view isKindOfClass:[UILabel class]];
-            if (!controller && view!=bar && [self protectedBarView:view button:button]) continue;
-            BOOL surface = !controller && view!=bar && [self barDecoration:rect bounds:bar.bounds skin:view==skin
+            BOOL surface = !controller && view!=bar && [self barDecoration:rect bounds:bar.bounds skin:dedicated
                 direct:view.superview==bar && [view class]==[UIView class] protected:!decoration];
             BOOL background = surface || view == bar || [view isKindOfClass:[UIVisualEffectView class]] ||
                 [NSStringFromClass(view.class) containsString:@"Background"] || (decoration && coversBar);
             if (background) {
                 BOOL backgroundOnly = view != bar && (surface || (coversBar && ([NSStringFromClass(view.class) containsString:@"Background"] || [view isKindOfClass:[UIImageView class]])));
                 // Never hide a container that may own text, buttons or touch targets.
-                if (!controller && view.subviews.count) backgroundOnly = NO;
+                if (!controller && backgroundOnly) {
+                    NSUInteger budget=24;
+                    backgroundOnly=(dedicated || !view.subviews.count) &&
+                        [self backgroundTreeOnly:view button:button budget:&budget];
+                }
                 if (![state.bottomBackgrounds objectForKey:view]) {
                     UIVisualEffect *effect = [view isKindOfClass:[UIVisualEffectView class]] ? ((UIVisualEffectView *)view).effect : nil;
                     NSMutableDictionary *saved = [@{@"color": view.backgroundColor ?: [NSNull null], @"opaque": @(view.opaque), @"effect": effect ?: [NSNull null]} mutableCopy];
@@ -971,7 +1026,12 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
                 if ([view isKindOfClass:[UIVisualEffectView class]] && ((UIVisualEffectView *)view).effect) ((UIVisualEffectView *)view).effect = nil;
                 target.applyingBottomBackground = NO;
             }
-            if (queue.count < 32 && ![view isKindOfClass:[UIControl class]]) [queue addObjectsFromArray:view.subviews];
+            if (queue.count < 32 && ![view isKindOfClass:[UIControl class]] && !(dedicated && view.hidden)) {
+                for (UIView *child in view.subviews) {
+                    if (queue.count>=32) break;
+                    [queue addObject:child];
+                }
+            }
         }
     } @finally {
         state.updatingBottomBar = NO;
@@ -983,11 +1043,10 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     UIView *bar = target.transparentBottomBar;
     if (!bar || target.applyingBottomBackground) return color;
     DYYYFullscreenPlayerState *state = objc_getAssociatedObject(bar, @selector(state:));
-    NSDictionary *saved = [state.bottomBackgrounds objectForKey:view];
+    NSMutableDictionary *saved = [state.bottomBackgrounds objectForKey:view];
     if (!saved) return color;
-    NSMutableDictionary *updated = [saved mutableCopy];
-    updated[@"color"] = color ?: [NSNull null];
-    [state.bottomBackgrounds setObject:updated forKey:view];
+    id proposed=color ?: [NSNull null];
+    if (saved[@"color"]!=proposed) saved[@"color"]=proposed;
     return state.bottomBarEnabled && bar.window ? UIColor.clearColor : color;
 }
 + (void)layoutBottomInput:(UIView *)view controller:(UIViewController *)controller {
@@ -1027,6 +1086,8 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 + (BOOL)layoutNativeInteraction:(UIViewController *)controller {
     if (![NSThread isMainThread]) return NO;
     UIView *view = controller.viewIfLoaded;
+    DYYYFullscreenPlayerState *guard=objc_getAssociatedObject(view,@selector(state:));
+    if (guard.applying || guard.interactionBusy) return YES;
     if ([self shouldYieldNativeGeometryForView:view controller:controller]) return NO;
     UIView *parent = view.superview;
     if (view.window) [[self interactions] addObject:controller];
@@ -1123,32 +1184,51 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         for (UIView *image in [self images].allObjects) if (image.window) [image setNeedsLayout];
     });
 }
++ (void)queueRootBars:(UIWindow *)window {
+    if (!window || ![NSThread isMainThread]) return;
+    DYYYFullscreenPlayerState *gate=[self state:window];
+    if (gate.barQueued || gate.barRefreshing) return;
+    gate.barQueued=YES;
+    __weak UIWindow *weakWindow=window;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIWindow *w=weakWindow;
+        if (!w) return;
+        DYYYFullscreenPlayerState *batch=[self state:w];
+        batch.barQueued=NO;
+        if (batch.barRefreshing) return;
+        batch.barRefreshing=YES;
+        @try {
+            for (UIView *bar in [self tabBars].allObjects) if (bar.window==w) [self layoutRootTabBar:bar];
+        } @finally { batch.barRefreshing=NO; }
+    });
+}
 + (void)layoutRootTabBar:(UIView *)bar {
-    BOOL playback = NO;
-    if (bar.window && DYYYGetBool(@"DYYYEnableFullScreen")) {
+    if (!bar || ![NSThread isMainThread]) return;
+    DYYYFullscreenPlayerState *state=[self state:bar];
+    if (state.updatingBottomBar) return;
+    BOOL enabled=DYYYGetBool(@"DYYYHideBottomBg");
+    if (!enabled && bar.window && DYYYGetBool(@"DYYYEnableFullScreen")) {
+        enabled=state.bottomBarEnabled && [self hasCommentInWindow:bar.window];
         Class type=NSClassFromString(@"AWENormalModeTabBarGeneralButton");
-        for (UIView *child in bar.subviews) {
-            if (!type || ![child isKindOfClass:type] || child.hidden || ![child respondsToSelector:@selector(status)]) continue;
+        if (!enabled && type) for (UIView *child in bar.subviews) {
+            if (child.hidden || ![child isKindOfClass:type] || ![child respondsToSelector:@selector(status)]) continue;
             if ([(AWENormalModeTabBarGeneralButton *)child status]==2 && [child.accessibilityLabel isEqualToString:@"首页"]) {
-                playback=YES;break;
+                enabled=YES;break;
             }
         }
+        if (!enabled) for (UIViewController *controller in [self interactions].allObjects) {
+            if (controller.viewIfLoaded.window!=bar.window || ![self usesFullscreenLayoutForController:controller] ||
+                ![DYYYFloatingButtonCoordinator isControllerVisible:controller]) continue;
+            enabled=YES;break;
+        }
     }
-    DYYYFullscreenPlayerState *state = objc_getAssociatedObject(bar, @selector(state:));
-    if ([self hasCommentInWindow:bar.window] && state.bottomBarEnabled) playback = YES;
-    if (!playback) for (UIViewController *controller in [self interactions].allObjects) {
-        if (controller.viewIfLoaded.window != bar.window || ![self usesFullscreenLayoutForController:controller] ||
-            ![DYYYFloatingButtonCoordinator isControllerVisible:controller]) continue;
-        playback = YES;
-        break;
-    }
-    BOOL enabled = DYYYGetBool(@"DYYYHideBottomBg") || (DYYYGetBool(@"DYYYEnableFullScreen") && playback);
     [self layoutBottomBar:bar controller:nil enabled:enabled];
 }
 + (void)registerTabBar:(UIView *)tabBar {
     if (![NSThread isMainThread]) return;
     [[self tabBars] addObject:tabBar];
-    [self layoutRootTabBar:tabBar];
+    if (tabBar.window) [self queueRootBars:tabBar.window];
+    else [self layoutBottomBar:tabBar controller:nil enabled:NO];
     CGRect rect = tabBar.window ? [tabBar convertRect:tabBar.bounds toView:tabBar.window] : CGRectNull;
     NSString *signature = [NSString stringWithFormat:@"%p/%@/%d", tabBar.window, NSStringFromCGRect(rect), [self visible:tabBar]];
     NSString *previous = objc_getAssociatedObject(tabBar, @selector(registerTabBar:));
@@ -1158,25 +1238,33 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     }
 }
 + (void)layoutInteraction:(UIViewController *)controller {
-    if (![NSThread isMainThread] || ![self usesRecommendedLayoutForController:controller]) return;
-    UIView *view = controller.viewIfLoaded;
+    if (![NSThread isMainThread]) return;
+    UIView *view=controller.viewIfLoaded;
+    if (!view.window) return;
+    DYYYFullscreenPlayerState *state=[self state:view];
+    if (state.applying || state.interactionBusy || ![self usesRecommendedLayoutForController:controller]) return;
+    state.interactionBusy=YES;
+    @try {
+        [self updateInteraction:controller view:view state:state];
+    } @finally { state.interactionBusy=NO; }
+}
++ (void)updateInteraction:(UIViewController *)controller view:(UIView *)view state:(DYYYFullscreenPlayerState *)state {
     if ([self shouldYieldNativeGeometryForView:view controller:controller]) return;
     UIView *parent = view.superview;
     if (!view.window || ![self view:view spansWidthOf:parent]) return;
     [[self interactions] addObject:controller];
-    for (UIView *bar in [self tabBars].allObjects) if (bar.window == view.window) [self layoutRootTabBar:bar];
+    [self queueRootBars:view.window];
     // Image captions and video controls share the same per-cell bar edge.
     // Preserve the original image layout while comments own the viewport.
     if ([self isImageContentController:controller] && [self hasCommentInWindow:view.window]) return;
-    DYYYFullscreenPlayerState *state = [self state:view];
-    if (state.applying) return;
+    BOOL fullscreen=DYYYGetBool(@"DYYYEnableFullScreen");
     state.owner = controller;
     CGRect current = view.frame;
     if (!state.hasNativeFrame || !CGRectEqualToRect(current, state.lastAppliedFrame)) state.nativeFrame = current;
     state.hasNativeFrame = YES;
     CGRect target = state.nativeFrame;
     target.size.height = MIN(target.size.height, MAX(0, CGRectGetMaxY(parent.bounds) - target.origin.y));
-    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
+    if (fullscreen) {
         target.size.height = MAX(0, CGRectGetMaxY(parent.bounds) - target.origin.y);
         CGRect guide = [parent convertRect:target toView:view.window];
         for (UIView *tabBar in [self tabBars].allObjects) {
@@ -1192,7 +1280,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         target = [parent convertRect:guide fromView:view.window];
     }
     BOOL activeComment = [self hasCommentInWindow:view.window];
-    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
+    if (fullscreen) {
         if (activeComment && [self hasCurrentClosedInteractionForView:view state:state]) {
             // 评论隐藏 Tab 并不代表信息区可扩高，否则原生底部约束会下跳一个 Tab 高度。
             target.size.height = state.closedInteractionSize.height;
@@ -1211,11 +1299,9 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         @try { view.frame = target; }
         @finally { state.applying = NO; }
     }
-    NSString *signature = [NSString stringWithFormat:@"%@/%d/%d", NSStringFromCGRect(target),
-                           DYYYGetBool(@"DYYYEnableFullScreen"), DYYYGetBool(@"DYYYEnableCommentBlur")];
-    NSString *previous = objc_getAssociatedObject(controller, @selector(layoutInteraction:));
-    if (![signature isEqualToString:previous]) {
-        objc_setAssociatedObject(controller, @selector(layoutInteraction:), signature, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    BOOL blur=DYYYGetBool(@"DYYYEnableCommentBlur");
+    if (!state.guideValid || state.guideFS!=fullscreen || state.guideBlur!=blur || !CGRectEqualToRect(state.guideRect,target)) {
+        state.guideValid=YES;state.guideFS=fullscreen;state.guideBlur=blur;state.guideRect=target;
         // 仅几何输入变化时更新播放器，不能每次 layout 都再次标记自身。
         for (UIView *player in [self players].allObjects) if (player.window == view.window) [player setNeedsLayout];
     }
@@ -1381,8 +1467,35 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         CGAffineTransformIsIdentity(view.transform) &&
         [DYYYFullscreenGeometry isFiniteLayoutRect:state.nativeHostFrame];
 }
+// A split update may arrive in either order. Only keep an already full, stationary
+// list at its current size. Never use a scroll view's bounds origin as its frame.
++ (BOOL)keepFullFeed:(UIView *)view state:(DYYYFullscreenPlayerState *)state size:(CGSize)size center:(CGPoint)center {
+    if (!state.homeWindow || state.mediaHost || state.applying || ![NSThread isMainThread] ||
+        !isfinite(center.x) || !isfinite(center.y) || !isfinite(size.width) || !isfinite(size.height) ||
+        size.height<=0 || size.width<=0 || !isfinite(state.pendingBottomBarHeight) ||
+        fabs(view.bounds.size.height-size.height-state.pendingBottomBarHeight)>1 ||
+        fabs(view.bounds.size.width-size.width)>1 ||
+        [self shouldYieldNativeGeometryForView:view controller:state.homeOwner]) return NO;
+    CGRect current=view.frame;
+    if (![DYYYFullscreenGeometry isFiniteLayoutRect:current] ||
+        fabs(current.origin.x-view.superview.bounds.origin.x)>0.5 ||
+        fabs(current.origin.y-view.superview.bounds.origin.y)>0.5 ||
+        fabs(CGRectGetMaxY(current)-CGRectGetMaxY(view.superview.bounds))>0.5) return NO;
+    CGRect proposed=CGRectMake(center.x-size.width*.5,center.y-size.height*.5,size.width,size.height);
+    CGRect full=[self homeFeedFrame:view proposed:proposed state:state];
+    return fabs(full.size.height-current.size.height)<=0.5 && fabs(full.origin.y-current.origin.y)<=0.5;
+}
 + (CGRect)boundsForMediaHost:(UIView *)view proposed:(CGRect)bounds {
     DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));
+    if (state.feedSubject && !state.applying && [NSThread isMainThread] && state.homeWindow &&
+        bounds.size.height!=view.bounds.size.height && [DYYYFullscreenGeometry isFiniteLayoutRect:bounds]) {
+        CGRect parent=view.superview.bounds;
+        CGPoint shortCenter=CGPointMake(CGRectGetMidX(parent),parent.origin.y+bounds.size.height*.5);
+        if ([self keepFullFeed:view state:state size:bounds.size center:shortCenter]) {
+            bounds.size.height=view.bounds.size.height;
+            return DYYYRotationTraceRect(view,@"bounds",bounds,@"feed-size");
+        }
+    }
     if (!state.mediaHost || state.applying || ![NSThread isMainThread]) return DYYYRotationTraceRect(view,@"bounds",bounds,@"unregistered-or-applying");
     if (![DYYYFullscreenGeometry isFiniteLayoutRect:bounds] || [self shouldYieldNativeGeometryForView:view controller:state.owner]) {
         state.mediaHostSuspended = YES;
@@ -1404,6 +1517,14 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 }
 + (CGPoint)centerForMediaHost:(UIView *)view proposed:(CGPoint)center {
     DYYYFullscreenPlayerState *state = objc_getAssociatedObject(view, @selector(state:));
+    if (state.feedSubject && !state.applying && [NSThread isMainThread] && state.homeWindow) {
+        CGSize shortSize=view.bounds.size;
+        shortSize.height-=state.pendingBottomBarHeight;
+        if (fabs(center.y-view.center.y)>1 && [self keepFullFeed:view state:state size:shortSize center:center]) {
+            center.y=CGRectGetMidY(view.frame);
+            return DYYYRotationTracePoint(view,center,@"feed-center");
+        }
+    }
     if (!state.mediaHost || state.applying || ![NSThread isMainThread]) return DYYYRotationTracePoint(view,center,@"unregistered-or-applying");
     if (!isfinite(center.x) || !isfinite(center.y) || [self shouldYieldNativeGeometryForView:view controller:state.owner]) {
         state.mediaHostSuspended = YES;
@@ -1519,6 +1640,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         state.layoutWindowSize = window.bounds.size;
         state.layoutSafeArea = window.safeAreaInsets;
         state.hasNativeFrame = NO;
+        state.guideValid=NO;
         state.hasNormalWindowFrame = NO;
         state.normalRenderSize = CGSizeZero;
         state.hasClosedImageTransform = NO;

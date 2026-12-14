@@ -110,6 +110,7 @@
 @interface UICollectionViewCell:UIView @end
 @implementation UICollectionViewCell @end
 static CGRect DYYYRotationTraceRect(UIView *v, NSString *op, CGRect r, NSString *why){return r;}
+static CGPoint DYYYRotationTracePoint(UIView *v, CGPoint point, NSString *why){return point;}
 #ifdef __APPLE__
 typedef NSMutableArray ReplayList;
 #else

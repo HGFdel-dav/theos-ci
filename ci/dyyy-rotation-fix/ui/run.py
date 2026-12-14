@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract and replay real 41.1.25 fullscreen coordinator methods under GNU ObjC."""
+"""Extract and replay real 41.1.26 fullscreen coordinator methods under GNU ObjC."""
 from pathlib import Path
 import argparse, hashlib, json, re, subprocess, tempfile, datetime, os, shutil, sys
 HERE=Path(__file__).resolve().parent
@@ -11,6 +11,8 @@ SIGS+=['+ (NSString *)contentSourceForController:', '+ (BOOL)isHomeFeed:', '+ (v
 SIGS+=['+ (void)layoutFeedPreview:', '+ (BOOL)hasPreviewInFeed:', '+ (CGRect)feedViewport:', '+ (CGRect)homeTarget:', '+ (void)restoreFeedClip:', '+ (void)updateFeedClip:']
 SIGS+=['+ (CGRect)frameForInteractionView:', '+ (BOOL)keepsMediaHostFullscreen:', '+ (BOOL)hasCurrentClosedInteractionForView:', '+ (BOOL)usesRecommendedLayoutForController:', '+ (void)layoutInteraction:', '+ (BOOL)view:', '+ (CGRect)bottomBarRect:', '+ (CGRect)rect:', '+ (UIView *)cellForPlayer:', '+ (UIScrollView *)pagingViewForCell:']
 SIGS+=['+ (CGRect)homeFeedFrame:', '+ (BOOL)barDecoration:', '+ (BOOL)protectedBarView:', '+ (void)layoutRootTabBar:']
+SIGS+=['+ (BOOL)customFeedPage:', '+ (void)queueRootBars:', '+ (void)updateInteraction:', '+ (BOOL)backgroundTreeOnly:']
+SIGS+=['+ (BOOL)keepFullFeed:', '+ (CGRect)boundsForMediaHost:', '+ (CGPoint)centerForMediaHost:', '+ (BOOL)hasCurrentNativeHostForView:']
 GEOM=['+ (CGRect)unoccludedViewport:', '+ (BOOL)isFiniteLayoutRect:', '+ (CGRect)feedFrame:', '+ (CGRect)aspectFit:']
 def digest(b): return hashlib.sha256(b).hexdigest()
 def method(text,sig):
@@ -51,6 +53,8 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
     if mutant:
         csrc=SOURCE/'DYYYFullscreenCoordinator.m';raw=csrc.read_text()
         edits={
+          'custom-page':'return feed && [scroll isKindOfClass:feed];',
+          'bar-batch':'[self queueRootBars:view.window];',
           'feed-proposal':'frame.size.height=CGRectGetMaxY(p.bounds)-frame.origin.y;',
           'image-inset':'if ([self isImageContentController:controller] && [self hasCommentInWindow:view.window]) return;',
           'feed-edge':'bounds.size.height+=gap;',
@@ -62,6 +66,8 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
         if mutant not in edits: raise ValueError('unknown mutation '+mutant)
         token=edits[mutant]
         if mutant=='home-resume': changed=raw.replace(token,'if (NO &&',1)
+        elif mutant=='custom-page': changed=raw.replace(token,'return NO;',1)
+        elif mutant=='bar-batch': changed=raw.replace(token,'for (UIView *b in [self tabBars].allObjects) if(b.window==view.window)[self layoutRootTabBar:b];',1)
         elif mutant=='image-inset': changed=raw.replace(token,'if ([self isImageContentController:controller]) return;',1)
         elif mutant=='feed-proposal': changed=raw.replace(token,'',1)
         elif mutant=='feed-edge': changed=raw.replace(token,'',1)
@@ -95,7 +101,7 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
 + (ReplayList *)interactions{if(!gInteractions)gInteractions=ReplayCollection();return (ReplayList *)gInteractions;}
 + (NSArray *)tabBars{if(!gTabBars)gTabBars=ReplayCollection();return gTabBars;}
 + (NSArray *)players{if(!gPlayers)gPlayers=ReplayCollection();return gPlayers;}
-+ (void)layoutBottomBar:(UIView *)bar controller:(UIViewController *)c enabled:(BOOL)active{[self state:bar].bottomBarEnabled=active;}
++ (void)layoutBottomBar:(UIView *)bar controller:(UIViewController *)c enabled:(BOOL)active{gBarPasses++;[self state:bar].bottomBarEnabled=active;}
 """
     adapter_decls='\n'.join(m.split('{')[0]+';' for m in adapters.splitlines() if m)
     coord_decl='@interface DYYYFullscreenCoordinator:NSObject\n'+method_decls+'\n'+adapter_decls+'\n@end\n'
@@ -107,11 +113,12 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
     text=text.replace('@implementation UIView\n','@implementation UIView\n+ (CGFloat)inheritedAnimationDuration{return gAnimation;}\n')
     text=text.replace('static BOOL gMain=YES,gFS=YES,gComment=NO,gBlur=NO;', 'static BOOL gMain=YES,gFS=YES,gComment=NO,gBlur=NO,gAgreement=YES,gHideBg=NO;')
     text=text.replace('return strstr(c,"CommentBlur")?gBlur:gFS;', 'return strstr(c,"HideBottomBg")?gHideBg:strstr(c,"UserAgreement")?gAgreement:(strstr(c,"CommentBlur")?gBlur:gFS);')
+    text=text.replace('static BOOL DYYYGetBool(NSString *s){','static unsigned gBarPasses,gPrefReads;\nstatic BOOL DYYYGetBool(NSString *s){gPrefReads++;')
     text=text.replace('@throw [NSObject new];','@throw [NSException new];')
     text=text.replace('_frame=r;_bounds.size=r.size;_center=CGPointMake(CGRectGetMidX(r),CGRectGetMidY(r));','_frame=r;_bounds.size=r.size;_center=CGPointMake(CGRectGetMidX(r),CGRectGetMidY(r));if(gAfterFrameWrite)gAfterFrameWrite(self);')
-    text=text.replace(' BOOL _reenter,',' BOOL _clip; NSUInteger _subcount; NSArray *_children; NSString *_title; BOOL _reenter,').replace('@property BOOL hidden;', '@property BOOL hidden; @property BOOL clipsToBounds; @property(readonly) NSArray *subviews; @property(assign) NSString *accessibilityLabel;',1)
+    text=text.replace(' BOOL _reenter,',' BOOL _clip; NSUInteger _subcount; NSArray *_children,*_gestures; BOOL _accessible; NSString *_title; BOOL _reenter,').replace('@property BOOL hidden;', '@property BOOL hidden; @property BOOL clipsToBounds; @property(readonly) NSArray *subviews; @property(readonly) NSArray *gestureRecognizers; @property BOOL isAccessibilityElement; @property(assign) NSString *accessibilityLabel;',1)
     text=text.replace('@implementation UIView\n','''@implementation UIView
-@synthesize clipsToBounds=_clip,accessibilityLabel=_title;
+@synthesize clipsToBounds=_clip,accessibilityLabel=_title,gestureRecognizers=_gestures,isAccessibilityElement=_accessible;
 - (NSArray *)subviews {
  if (!_children && _subcount) {
   _children=ReplayCollection();
@@ -145,14 +152,17 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
         (outdir/'compile.log').write_text((e.stdout or '')+'TIMEOUT\n');raise RuntimeError('host compile timeout')
     (outdir/'compile.log').write_text(p.stdout)
     if p.returncode: raise RuntimeError(f'host compile failed ({p.returncode})')
-    try:r=subprocess.run([str(outdir/'replay')],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=30)
+    try:r=subprocess.run([str(outdir/'replay')],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30)
     except subprocess.TimeoutExpired as e:
         (outdir/'run.log').write_text((e.stdout or '')+'TIMEOUT\n');raise RuntimeError('host replay timeout')
-    (outdir/'run.log').write_text(r.stdout)
-    result={'mode':mode,'command':cmd,'compile_exit':p.returncode,'run_exit':r.returncode,'output':r.stdout,'extracted_methods':[s for s in SIGS],'geometry_methods':GEOM,'boundary':manifest['boundary']}
+    (outdir/'work-counts.log').write_text(r.stderr)
+    # Retain all diagnostics except the two measured counters in the original failure channel.
+    report=''.join(l for l in r.stderr.splitlines(keepends=True) if not l.startswith(('BATCH callbacks=', 'PAGES correct=')))+r.stdout
+    (outdir/'run.log').write_text(report)
+    result={'mode':mode,'command':cmd,'compile_exit':p.returncode,'run_exit':r.returncode,'output':report,'extracted_methods':[s for s in SIGS],'geometry_methods':GEOM,'boundary':manifest['boundary']}
     (outdir/'RESULT.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2));return r.returncode
 if __name__=='__main__':
-    ap=argparse.ArgumentParser();ap.add_argument('--output',required=True);ap.add_argument('--mode',choices=('native','gnu-host'),default='native');ap.add_argument('--mutant',choices=('feed-snapshot','identity-transition','live-media-map','home-resume','feed-edge','image-inset','feed-proposal'));a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('--output',required=True);ap.add_argument('--mode',choices=('native','gnu-host'),default='native');ap.add_argument('--mutant',choices=('feed-snapshot','identity-transition','live-media-map','home-resume','feed-edge','image-inset','feed-proposal','custom-page','bar-batch'));a=ap.parse_args()
     try:sys.exit(run(a.output,mode=a.mode,mutant=a.mutant))
     except Exception as e: print(f'ERROR: {e}',file=sys.stderr);sys.exit(2)

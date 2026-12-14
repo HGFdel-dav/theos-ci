@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""41.1.25 first, separate 24, 23 and 22 layout checks, then full history (41.1.21)."""
+"""41.1.26 first, separate 25, 24, 23 and 22 layout checks, then full history (41.1.21)."""
 import argparse,hashlib,json,os,platform,re,shutil,subprocess,sys,tempfile
 from pathlib import Path
 sys.dont_write_bytecode=True
 from collections import Counter
-from inputs import ROOT, META, PARENT, PRIOR23, PRIOR22, HISTORY, VERSION, git, require, validate, original, row, scope
+from inputs import ROOT, META, PARENT, PRIOR24, PRIOR23, PRIOR22, HISTORY, VERSION, git, require, validate, original, row, scope
 HERE=Path(__file__).resolve().parent
 LEGACY=ROOT/'ci/dyyy-rotation-diagnostic'
 sys.path.insert(0,str(LEGACY))
@@ -91,7 +91,7 @@ def main():
         mode='native' if native else 'gnu-host'
         ui=HERE/'ui/run.py'
         run('layout',ui,'--mode',mode,'--output',out/'layout')
-        count=layout_count(out/'layout',mode);require(count>=255,'incomplete layout checks: expected 239 + at least 16')
+        count=layout_count(out/'layout',mode);require(count>=310,'incomplete layout checks: expected 293 + at least 17')
         check_cases(out/'layout')
         result['layout_assertions']=count;result['layout_mode']=mode
         for name,reason in [
@@ -102,6 +102,8 @@ def main():
             ('feed-edge','FAIL feed edge'),
             ('image-inset','FAIL image inset'),
             ('feed-proposal','FAIL feed proposal'),
+            ('custom-page','FAIL custom page'),
+            ('bar-batch','FAIL bar batch'),
         ]:
             run(name,ui,'--mode',mode,'--mutant',name,'--output',out/name,want=1)
             check_mutant(out/name,mode,reason)
@@ -117,7 +119,8 @@ def main():
         if native:require(trace['apple_foundation_executed'],'Apple trace not executed')
         if not native:require(len(trace['mutants'])==2 and all(x['behavior_rejected'] for x in trace['mutants']),'trace mutants missing')
         for commit,version,base,checker,expected,label,key in (
-            (PARENT,'41.1.24',PRIOR23,'ci/dyyy-rotation-fix/inputs.py',239,'direct-parent','direct_parent'),
+            (PARENT,'41.1.25',PRIOR24,'ci/dyyy-rotation-fix/inputs.py',293,'direct-parent','direct_parent'),
+            (PRIOR24,'41.1.24',PRIOR23,'ci/dyyy-rotation-fix/inputs.py',239,'prior-24','prior_24'),
             (PRIOR23,'41.1.23',PRIOR22,'ci/dyyy-rotation-fix/inputs.py',196,'prior-23','prior_23'),
             (PRIOR22,'41.1.22',HISTORY,'ci/dyyy-four-work/check_inputs.py',163,'prior-22','prior_22'),
         ):
@@ -129,7 +132,7 @@ def main():
                 layout=label+'-layout'
                 run(layout,'ci/dyyy-rotation-fix/ui/run.py','--mode',mode,'--output',out/layout,cwd=fixture)
                 prior_count=layout_count(out/layout,mode)
-                require(prior_count==expected and count-prior_count>=16,'missing baseline or new layout assertions: '+version)
+                require(prior_count==expected and count-prior_count>=17,'missing baseline or new layout assertions: '+version)
                 result[key]=dict(commit=commit,inputs=parent,layout_assertions=prior_count)
         result['added_layout_assertions']=count-result['direct_parent']['layout_assertions']
         with tempfile.TemporaryDirectory(prefix='dyyy-exact-41121-') as td:

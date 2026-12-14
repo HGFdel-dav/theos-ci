@@ -6,8 +6,8 @@ static void Smoke(void){
  Drain();CHECK(t->_writes==1,"queued table writes once");CHECK(fabs(t.frame.size.height-797)<.01,"portrait fullscreen height");
  CHECK(![DYYYFullscreenCoordinator state:t].feedPending,"pending cleared");
 }
-static void OverlayCases(void),EdgeCases(void),HomeCases(void),FeedAsync(void),FeedSnapshot(void),YieldCases(void),PortraitCases(void),TransitionCases(void),LiveMapping(void),LiveRejects(void),EndWithoutTable(void),LiveQueuedGuards(void),FieldCases(void);
-int main(void){Smoke();FeedAsync();FeedSnapshot();YieldCases();PortraitCases();TransitionCases();LiveMapping();LiveRejects();EndWithoutTable();LiveQueuedGuards();FieldCases();HomeCases();EdgeCases();OverlayCases();printf("checks=%lu failures=%lu\n",checks,failures);return failures?1:0;}
+static void Stress26(void),OverlayCases(void),EdgeCases(void),HomeCases(void),FeedAsync(void),FeedSnapshot(void),YieldCases(void),PortraitCases(void),TransitionCases(void),LiveMapping(void),LiveRejects(void),EndWithoutTable(void),LiveQueuedGuards(void),FieldCases(void);
+int main(void){Smoke();FeedAsync();FeedSnapshot();YieldCases();PortraitCases();TransitionCases();LiveMapping();LiveRejects();EndWithoutTable();LiveQueuedGuards();FieldCases();HomeCases();EdgeCases();OverlayCases();Stress26();printf("checks=%lu failures=%lu\n",checks,failures);return failures?1:0;}
 
 // Feed table scheduling / snapshot / native-yield cases.
 typedef struct {UIWindow *w;UIView *root,*table;UIViewController *owner;} Feed;
@@ -489,4 +489,103 @@ static void OverlayCases(void){
  CHECK([DYYYFullscreenCoordinator protectedBarView:[UIControl new] button:button],"tab protects custom controls");
  CHECK(![DYYYFullscreenCoordinator protectedBarView:[UIView new] button:button],"tab decoration still eligible");
  CHECK(!home.hidden&&!mine.hidden&&!home->_writes&&!mine->_writes,"tab button frames unchanged");
+}
+
+// Actual feed subclass, pagingEnabled==NO, full-width rows and a real visible cell.
+static Feed Custom26(CGFloat h,CGFloat row,NSInteger index,CGFloat delta){
+ Feed f=Edge(NO);UITableView *t=[AWEFeedTableView new];f.table=t;
+ InitView(t,CGRectMake(0,0,390,h),f.root,f.w);t->cached=row;t->index=index;
+ t->visible=[UITableViewCell new];InitView(t->visible,CGRectMake(0,row*index,390,row),t,f.w);
+ t.contentSize=CGSizeMake(390,row*5);t.adjustedContentInset=(UIEdgeInsets){9,0,0,0};
+ t.contentOffset=CGPointMake(3,row*index-9+delta);t->_bounds.origin=t.contentOffset;
+ return f;
+}
+static void Stress26(void){
+ gComment=NO;gHideBg=NO;gInteractions=ReplayCollection();gTabBars=ReplayCollection();
+ Feed f=Edge(NO);UIView *bar=MakeView(CGRectMake(0,761,390,83),f.w,f.w);
+ [(ReplayList *)gTabBars addObject:bar];UIView *v=MakeView(f.root.bounds,f.root,f.w);
+ UIViewController *c=MakeController(v);c.referString=@"homepage_hot";
+ gBarPasses=0;gPrefReads=0;
+ for(int i=0;i<1000;i++){c.image=(i&1);[DYYYFullscreenCoordinator layoutInteraction:c];}
+ CHECK(gBarPasses==0&&Pending()==1,"bar batch no synchronous scan");Drain();
+ fprintf(stderr,"BATCH callbacks=1000 passes=%u prefs=%u writes=%lu\n",gBarPasses,gPrefReads,(unsigned long)v->_writes);
+ CHECK(gBarPasses==1&&!Pending(),"bar batch coalesces one window");
+ CHECK(gPrefReads<=2002,"bar batch bounded preference lookups");
+ CHECK(v->_writes==1&&v.frame.size.height==761,"bar batch image video guide preserved");
+ [DYYYFullscreenCoordinator state:v].applying=YES;[DYYYFullscreenCoordinator layoutInteraction:c];Drain();
+ CHECK(gBarPasses==1,"bar batch no work on reentry");[DYYYFullscreenCoordinator state:v].applying=NO;
+ [DYYYFullscreenCoordinator layoutInteraction:c];gFS=NO;Drain();
+ CHECK(![DYYYFullscreenCoordinator state:bar].bottomBarEnabled,"bar batch reads final toggle");gFS=YES;
+ [DYYYFullscreenCoordinator layoutInteraction:c];unsigned last=gBarPasses;bar.window=nil;Drain();
+ CHECK(last==gBarPasses,"bar batch detached ignored");
+ for(int i=0;i<16;i++){
+  f=Custom26(844,844,2,i==1?83:-83);UITableView *t=(UITableView *)f.table;
+  if(i==2){f.root.testController=[AWELiveNewPreStreamViewController new];}
+  if(i==3){t.dragging=YES;LayoutHome(f);RunNext();t.dragging=NO;t.decelerating=YES;RunNext();t.decelerating=NO;}
+  if(i==4)t.contentOffset=CGPointMake(3,1600);
+  if(i==5)t->visible.hidden=YES;
+  if(i==6)t->changing=YES;
+  if(i==7)f.owner.referString=@"search_result";
+  if(i==8)t.tracking=YES;
+  LayoutHome(f);RunNext();CHECK(!t->offsetWrites,"custom page no early scroll");
+  if(i==9)t->visible=[UITableViewCell new];
+  if(i==10)t.dragging=YES;
+  if(i==11)t.contentOffset=CGPointMake(3,1610);
+  if(i==12)gComment=YES;
+  if(i==13)t->cached=761;
+  if(i==14)t.pagingEnabled=YES;
+  if(i==15)f.w.windowScene.interfaceOrientation=3;
+  Drain();gComment=NO;
+  if(i<4)CHECK(t->offsetWrites==1&&t.contentOffset.y==1679&&t.contentOffset.x==3,"custom page one bar correction");
+  else CHECK(!t->offsetWrites,"custom page leaves uncertain targets alone");
+ }
+ f=Custom26(761,761,1,0);UITableView *t=(UITableView *)f.table;gAfterFrameWrite=FollowHeight;
+ LayoutHome(f);Drain();CHECK(t.frame.size.height==844&&t.contentOffset.y==835&&t->offsetWrites==1,"custom page measured cell after resize");
+ f=Custom26(844,844,1,0);t=(UITableView *)f.table;int good=0;
+ for(int i=0;i<300;i++){
+  if(!Pending())gQueueHead=gQueueCount=0;
+  t->index=1+i%3;t->visible=[UITableViewCell new];InitView(t->visible,CGRectMake(0,844*t->index,390,844),t,f.w);
+  CGFloat expected=844*t->index-9;t.contentOffset=CGPointMake(3,expected+(i%2?83:-83));t->_bounds.origin=t.contentOffset;
+  t.dragging=YES;LayoutHome(f);t.dragging=NO;t.decelerating=YES;RunNext();t.decelerating=NO;Drain();
+  if(t.contentOffset.y==expected)good++;
+  for(int k=0;k<4;k++)LayoutHome(f);Drain();
+ }
+ fprintf(stderr,"PAGES correct=%d/300 writes=%ld\n",good,(long)t->offsetWrites);
+ CHECK(good==300&&t->offsetWrites==300&&!Pending()&&!t->_writes,"custom page sustained scrolling");
+
+ UIView *skin=[UIView new];skin->_children=ReplayCollection();
+ UIView *inner=[UIView new];inner->_children=ReplayCollection();
+ [(ReplayList *)skin->_children addObject:inner];Class button=[AWENormalModeTabBarGeneralButton class];
+ NSUInteger budget=24;
+ CHECK([DYYYFullscreenCoordinator backgroundTreeOnly:skin button:button budget:&budget],"skin nested plain background");
+ budget=1;CHECK(![DYYYFullscreenCoordinator backgroundTreeOnly:skin button:button budget:&budget],"skin budget exhausted");
+ inner.isAccessibilityElement=YES;budget=24;
+ CHECK(![DYYYFullscreenCoordinator backgroundTreeOnly:skin button:button budget:&budget],"skin accessibility preserved");inner.isAccessibilityElement=NO;
+ inner->_gestures=ReplayCollection();[(ReplayList *)inner->_gestures addObject:[NSObject new]];budget=24;
+ CHECK(![DYYYFullscreenCoordinator backgroundTreeOnly:skin button:button budget:&budget],"skin touch area preserved");inner->_gestures=nil;
+ [(ReplayList *)inner->_children addObject:[UILabel new]];budget=24;
+ CHECK(![DYYYFullscreenCoordinator backgroundTreeOnly:skin button:button budget:&budget],"skin nested title protected");
+ inner->_children=ReplayCollection();[(ReplayList *)inner->_children addObject:[AWENormalModeTabBarGeneralButton new]];budget=24;
+ CHECK(![DYYYFullscreenCoordinator backgroundTreeOnly:skin button:button budget:&budget],"skin nested button protected");
+ for(int k=0;k<12;k++){
+  f=Custom26(761,844,1,0);t=(UITableView *)f.table;
+  if(k==1)f.root.testController=[AWELiveNewPreStreamViewController new];
+  LayoutHome(f);Drain();
+  CGRect proposed=CGRectMake(3,835,390,761);CGPoint pos=CGPointMake(195,380.5);
+  switch(k){
+   case 2:gFS=NO;break;case 3:gComment=YES;break;case 4:t.dragging=YES;break;
+   case 5:f.w.windowScene.interfaceOrientation=3;break;case 6:t.hidden=YES;break;
+   case 7:proposed.size.height=750;pos.y=375;break;
+   case 8:f.root->_frame.origin.x=390;break;
+   case 9:f.owner.parentViewController=[IESLiveAudienceViewController new];break;
+   case 10:t.decelerating=YES;break;case 11:t.window=nil;break;
+  }
+  CGRect adjusted=[DYYYFullscreenCoordinator boundsForMediaHost:t proposed:proposed];
+  CGPoint adjustedCenter=[DYYYFullscreenCoordinator centerForMediaHost:t proposed:pos];
+  if(k<2){
+   CHECK(adjusted.size.height==844&&adjustedCenter.y==422,"split preserves full screen or preview");
+   CHECK(adjusted.origin.x==3&&adjusted.origin.y==835&&adjustedCenter.x==195,"split preserves scroll origin");
+  }else CHECK(CGRectEqualToRect(adjusted,proposed)&&adjustedCenter.y==pos.y,"split yields to native geometry");
+  CHECK(!Pending()&&!t->offsetWrites,"split no recursive writes");gComment=NO;
+ }
 }
