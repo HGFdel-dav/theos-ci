@@ -7,7 +7,8 @@ static void Smoke(void){
  CHECK(![DYYYFullscreenCoordinator state:t].feedPending,"pending cleared");
 }
 static void Stress26(void),OverlayCases(void),EdgeCases(void),HomeCases(void),FeedAsync(void),FeedSnapshot(void),YieldCases(void),PortraitCases(void),TransitionCases(void),LiveMapping(void),LiveRejects(void),EndWithoutTable(void),LiveQueuedGuards(void),FieldCases(void);
-int main(void){Smoke();FeedAsync();FeedSnapshot();YieldCases();PortraitCases();TransitionCases();LiveMapping();LiveRejects();EndWithoutTable();LiveQueuedGuards();FieldCases();HomeCases();EdgeCases();OverlayCases();Stress26();printf("checks=%lu failures=%lu\n",checks,failures);return failures?1:0;}
+static void Preview27(void);
+int main(void){Smoke();FeedAsync();FeedSnapshot();YieldCases();PortraitCases();TransitionCases();LiveMapping();LiveRejects();EndWithoutTable();LiveQueuedGuards();FieldCases();HomeCases();EdgeCases();OverlayCases();Stress26();Preview27();printf("checks=%lu failures=%lu\n",checks,failures);return failures?1:0;}
 
 // Feed table scheduling / snapshot / native-yield cases.
 typedef struct {UIWindow *w;UIView *root,*table;UIViewController *owner;} Feed;
@@ -588,4 +589,141 @@ static void Stress26(void){
   }else CHECK(CGRectEqualToRect(adjusted,proposed)&&adjustedCenter.y==pos.y,"split yields to native geometry");
   CHECK(!Pending()&&!t->offsetWrites,"split no recursive writes");gComment=NO;
  }
+}
+
+// Geometry in points. These are synthetic stacks, not an Aweme/UIKit hierarchy dump.
+static void ReplayPreviewCallback(UIView *v){[DYYYFullscreenCoordinator layoutFeedPreview:v bottomBarHeight:83];}
+typedef struct {UIWindow *w;UIView *host,*page,*bar,*media,*label,*button,*tag; AWEFeedTableView *table; UIViewController *owner,*pre; ReplayPreviewStack *stack,*inner;} LiveCard27;
+static UIView *PAdd(UIView *v,UIView *parent,CGRect r){
+ InitView(v,r,parent,parent.window);v->_center=CGPointMake(CGRectGetMidX(r),CGRectGetMidY(r));
+ if(!parent->_children)parent->_children=ReplayCollection();[(ReplayList *)parent->_children addObject:v];return v;
+}
+static CGFloat PBottom(UIView *v){return CGRectGetMaxY([v convertRect:v.bounds toView:v.window]);}
+static LiveCard27 Card27(CGFloat h,CGFloat bar,BOOL separate){
+ Reset();gComment=NO;gPreviewCoords=YES;gTabBars=ReplayCollection();gPreviewRoots=nil;
+ LiveCard27 f={0};f.w=MakeWindow(390,h);f.host=PAdd([UIView new],f.w,f.w.bounds);
+ f.owner=MakeController(f.host);f.owner.referString=@"other";
+ f.table=[AWEFeedTableView new];PAdd(f.table,f.host,f.w.bounds);
+ f.page=PAdd([UITableViewCell new],f.table,f.w.bounds);f.pre=[AWELiveNewPreStreamViewController new];
+ f.pre.viewIfLoaded=f.page;f.pre.parentViewController=f.owner;f.page.testController=f.pre;
+ f.media=PAdd([TTPlayerView2 new],f.page,CGRectMake(0,170,390,293));
+ f.bar=PAdd([UIView new],f.w,CGRectMake(0,h-bar,390,bar));[(ReplayList *)gTabBars addObject:f.bar];
+ f.stack=[IESLiveStackView new];PAdd(f.stack,f.page,CGRectMake(0,h-160,390,separate?48:152));
+ f.button=PAdd([AWELivePrestreamGuideView new],f.stack,CGRectMake(100,2,190,40));
+ f.inner=[AWEElementStackView new];PAdd(f.inner,separate?f.page:f.stack,CGRectMake(8,separate?h-87:73,330,79));
+ f.tag=PAdd([AWELiveFeedLabelTagView new],f.inner,CGRectMake(4,0,48,19));
+ f.label=PAdd([UILabel new],f.inner,CGRectMake(4,29,280,46));return f;
+}
+static void PLayout(LiveCard27 f){ReplayPreviewCallback(f.inner);ReplayPreviewCallback(f.stack);}
+static void Preview27(void){
+ for(int k=0;k<4;k++){
+  BOOL separate=k%2;CGFloat h=k<2?844:926,bar=k<2?83:64;
+  LiveCard27 f=Card27(h,bar,separate);CGRect screen=f.media.frame;CGFloat button=PBottom(f.button);
+  for(int i=0;i<100;i++)PLayout(f);
+  CHECK(!f.stack->previewWrites&&!f.inner->previewWrites&&Pending()<=2,"preview overlap merges callbacks before layout");
+  Drain();
+  CHECK(fabs(PBottom(f.label)-(h-bar))<.1,"preview overlap clears actual navigation edge");
+  CHECK(fabs(PBottom(f.button)-(button-(bar-12)))<.1,"preview overlap keeps guide and title separated");
+  CHECK(f.stack->previewWrites==1&&f.inner->previewWrites==(separate?1:0),"preview overlap nested and sibling stacks move only once");
+  CHECK(!f.table->_writes&&!f.media->_writes&&!f.bar->_writes&&CGRectEqualToRect(screen,f.media.frame)&&PBottom(f.table)==h,"preview preserves full background media and tabs");
+  CHECK(!f.button.hidden&&f.button.superview==f.stack&&f.button.bounds.size.height==40&&!f.button->_writes,"preview retains button and local touch size");
+  CGFloat mid=PBottom(f.button)-20;
+  CGPoint hit=[f.button convertPoint:CGPointMake(195,mid) fromView:f.w];
+  CHECK(fabs(hit.y-20)<.1&&fabs(hit.x-95)<.1,"preview simulated button hit follows center");
+  for(int i=0;i<8;i++){PLayout(f);Drain();}
+  CHECK(f.stack->previewWrites==1&&fabs(PBottom(f.label)-(h-bar))<.1&&!Pending(),"preview stable callbacks do not climb");
+  gFS=NO;PLayout(f);Drain();CHECK(fabs(PBottom(f.label)-(h-12))<.1&&PBottom(f.button)==button,"preview switch off restores original");
+  gFS=YES;PLayout(f);Drain();CHECK(fabs(PBottom(f.label)-(h-bar))<.1,"preview switch on reapplies once");
+ }
+ for(int i=0;i<19;i++){
+  LiveCard27 f=Card27(844,83,NO);
+  switch(i){
+   case 0:f.stack->_frame.origin.y-=100;f.stack->_center.y-=100;break;
+   case 1:f.bar.hidden=YES;break;case 2:f.bar.window=MakeWindow(390,844);break;
+   case 3:gTabBars=ReplayCollection();break;case 4:gFS=NO;break;
+   case 5:f.stack.hidden=YES;break;case 6:f.table.dragging=YES;break;
+   case 7:f.table.decelerating=YES;break;case 8:f.w.windowScene.interfaceOrientation=3;break;
+   case 9:f.owner.parentViewController=[IESLiveAudienceViewController new];break;
+   case 10:f.pre.transitionCoordinator=[Transition new];break;
+   case 11:f.stack.transform=(CGAffineTransform){0,1,-1,0,0,0};break;
+   case 12:PAdd([TTPlayerView2 new],f.stack,f.stack.bounds);break;
+   case 13:for(int k=0;k<30;k++)PAdd([UIView new],f.stack,CGRectMake(0,0,10,10));break;
+   case 14:f.page->_frame.origin.y=844;break;
+   case 15:f.bar->_frame.origin.y=250;break;
+   case 16:gComment=YES;break;
+   case 17:f.owner.referString=@"search_result";break;
+   case 18:f.label.hidden=YES;f.tag.hidden=YES;break;
+  }
+  PLayout(f);Drain();CHECK(!f.stack->previewWrites&&!f.inner->previewWrites&&!Pending(),"preview rejects unrelated safe moving or invalid layout");
+ }
+ for(int i=0;i<5;i++){
+  LiveCard27 f=Card27(844,83,NO);PLayout(f);
+  if(i==0)gFS=NO;if(i==1)f.page.testController=f.owner;if(i==2)f.stack.window=nil;
+  if(i==3)f.table.window=MakeWindow(390,844);if(i==4)f.stack.superview=nil;
+  Drain();CHECK(!f.stack->previewWrites&&!Pending(),"preview pending work cancelled on disable reuse or detach");
+ }
+ for(int i=0;i<3;i++){
+  LiveCard27 f=Card27(844,83,NO);f.table->_frame.size.height=f.table->_bounds.size.height=761;
+  if(i==0)f.host->_frame.origin.y=251;
+  if(i==1)f.host->_frame.origin.x=390;
+  if(i==2)f.host->_frame.origin.y=-100;
+  PLayout(f);Drain();
+  CHECK(!f.table->_writes&&f.table.bounds.size.height==761&&!f.stack->previewWrites,"preview viewport never extends an offset page");
+  f.host->_frame.origin=CGPointZero;PLayout(f);Drain();
+  CHECK(PBottom(f.table)==844&&f.table.bounds.size.height==844,"preview viewport resumes after native alignment");
+  CHECK(fabs(PBottom(f.label)-761)<.1,"preview overlap settled card after return");
+ }
+ LiveCard27 f=Card27(844,83,NO);f.stack->_reenter=YES;PLayout(f);Drain();
+ CHECK(f.stack->previewWrites==1&&!Pending(),"preview reentry bounded");
+ f.bar->_frame.origin.y=791;f.bar->_bounds.size.height=f.bar->_frame.size.height=53;PLayout(f);Drain();
+ CHECK(fabs(PBottom(f.label)-791)<.1,"preview remeasures actual navigation height");
+ f.bar.hidden=YES;PLayout(f);Drain();CHECK(PBottom(f.label)==832,"preview native center restored when bar disappears");
+ f=Card27(844,83,NO);PLayout(f);Drain();f.stack.center=CGPointMake(195,650);gFS=NO;PLayout(f);Drain();
+ CHECK(f.stack.center.y==650,"preview never overwrites a newer native layout");
+ f=Card27(844,83,NO);f.stack.transform=(CGAffineTransform){.9,0,0,.9,0,0};f.stack->_frame.origin.y=700;f.stack->_center.y=768.4;PLayout(f);Drain();
+ CHECK(fabs(PBottom(f.label)-761)<.1&&f.stack.transform.d==.9,"preview original scaling retained");
+ f=Card27(844,83,NO);f.page->_bounds.origin.y=33;f.stack->_frame.origin.y+=33;f.stack->_center.y+=33;
+ f.table->_bounds.origin.y=844;f.page->_frame.origin.y=844;PLayout(f);Drain();
+ CHECK(fabs(PBottom(f.label)-761)<.1,"preview nonzero scroll and local origin");
+ // An independently laid out badge/title can be above the tab but still in the
+ // path of the caption. A separate top overlay must not follow the lower cluster.
+ f=Card27(844,83,YES);
+ ReplayPreviewStack *title=[AWEElementStackView new],*upper=[IESLiveStackView new];
+ PAdd(title,f.page,CGRectMake(8,730,300,22));UIView *badge=PAdd([UILabel new],title,title.bounds);
+ PAdd(upper,f.page,CGRectMake(8,480,160,28));PAdd([UILabel new],upper,upper.bounds);
+ ReplayPreviewCallback(upper);ReplayPreviewCallback(title);PLayout(f);Drain();
+ CHECK(fabs(PBottom(badge)-681)<.1 && PBottom(f.label)==761,"preview separate row never crossed by caption");
+ CHECK(!upper->previewWrites && !f.media->_writes,"preview unrelated upper overlay stays native");
+ gFS=NO;ReplayPreviewCallback(f.stack);Drain();
+ CHECK(PBottom(badge)==752 && PBottom(f.label)==832,"preview sibling baseline restored together");
+ // The feed can become visible without a second stack layout, even if its
+ // bounds and contentOffset did not change. This is not a second user gesture.
+ f=Card27(844,83,NO);f.page->_frame.origin.y=844;PLayout(f);Drain();
+ CHECK(!f.stack->previewWrites,"preview waits for visible page");
+ f.page->_frame.origin.y=0;[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];Drain();
+ CHECK(PBottom(f.label)==761 && f.stack->previewWrites==1,"preview list only return realigns controls");
+ gFS=NO;[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];Drain();
+ CHECK(PBottom(f.label)==832,"preview list only switch off restores controls");
+ f=Card27(844,83,NO);f.table->_frame.size.height=f.table->_bounds.size.height=761;
+ f.host->_frame.origin.y=251;[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];Drain();
+ CHECK(!f.table->_writes,"preview viewport never extends an offset page before anchor");
+ f.host->_frame.origin.y=0;[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];Drain();
+ CHECK(f.table->_writes==1 && PBottom(f.table)==844,"preview declined early resize does not consume later attempt");
+ f=Card27(844,83,NO);PLayout(f);Drain();f.stack.window=nil;
+ [DYYYFullscreenCoordinator leaveFeedPreview:f.stack];Drain();
+ CHECK(f.stack.center.y==760 && !Pending(),"preview detach restores only own center");
+ f.stack.window=f.w;PLayout(f);Drain();CHECK(PBottom(f.label)==761,"preview reattached stack registered again");
+ f=Card27(844,83,NO);f.stack->_throwWrite=YES;PLayout(f);Drain();
+ CHECK(![DYYYFullscreenCoordinator state:f.stack].applying && !Pending(),"preview throwing setter releases lock");
+ PLayout(f);Drain();CHECK(PBottom(f.label)==761,"preview next layout after rejected center");
+ f=Card27(844,83,NO);f.table.dragging=YES;PLayout(f);RunNext();RunNext();
+ CHECK(!f.stack->previewWrites,"preview deferred during drag");
+ f.table.dragging=NO;Drain();CHECK(PBottom(f.label)==761,"preview automatic settle after dragging");
+ f=Card27(844,83,NO);f.pre.transitionCoordinator=[Transition new];PLayout(f);Drain();
+ f.pre.transitionCoordinator=nil;[DYYYFullscreenCoordinator layoutFeedTable:f.table bottomBarHeight:83];Drain();
+ CHECK(PBottom(f.label)==761,"preview rechecks after cancelled transition");
+ f=Card27(844,83,NO);PLayout(f);Drain();f.bar.hidden=YES;
+ [DYYYFullscreenCoordinator checkPreviewPages:nil];Drain();CHECK(PBottom(f.label)==832,"preview bar invalidation restores the caption");
+ f.bar.hidden=NO;[DYYYFullscreenCoordinator checkPreviewPages:nil];Drain();CHECK(PBottom(f.label)==761,"preview bar reappears");
+ gPreviewCoords=NO;
 }

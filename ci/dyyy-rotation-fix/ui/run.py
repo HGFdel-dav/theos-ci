@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract and replay real 41.1.26 fullscreen coordinator methods under GNU ObjC."""
+"""Extract and replay real 41.1.27 fullscreen coordinator methods under GNU ObjC."""
 from pathlib import Path
 import argparse, hashlib, json, re, subprocess, tempfile, datetime, os, shutil, sys
 HERE=Path(__file__).resolve().parent
@@ -13,6 +13,8 @@ SIGS+=['+ (CGRect)frameForInteractionView:', '+ (BOOL)keepsMediaHostFullscreen:'
 SIGS+=['+ (CGRect)homeFeedFrame:', '+ (BOOL)barDecoration:', '+ (BOOL)protectedBarView:', '+ (void)layoutRootTabBar:']
 SIGS+=['+ (BOOL)customFeedPage:', '+ (void)queueRootBars:', '+ (void)updateInteraction:', '+ (BOOL)backgroundTreeOnly:']
 SIGS+=['+ (BOOL)keepFullFeed:', '+ (CGRect)boundsForMediaHost:', '+ (CGPoint)centerForMediaHost:', '+ (BOOL)hasCurrentNativeHostForView:']
+PREVIEW_SIGS=['+ (UIView *)previewContentRoot:', '+ (CGRect)previewContentBounds:', '+ (CGRect)previewContentViewport:', '+ (void)restorePreviewContent:', '+ (void)updatePreviewContent:', '+ (void)layoutPreviewContent:', '+ (BOOL)previewFeedFitsWindow:', '+ (void)checkPreviewPages:', '+ (void)leaveFeedPreview:', '+ (BOOL)visible:']
+SIGS+=PREVIEW_SIGS
 GEOM=['+ (CGRect)unoccludedViewport:', '+ (BOOL)isFiniteLayoutRect:', '+ (CGRect)feedFrame:', '+ (CGRect)aspectFit:']
 def digest(b): return hashlib.sha256(b).hexdigest()
 def method(text,sig):
@@ -35,7 +37,7 @@ def extract():
         m=re.fullmatch(r'@property\([^)]*\) (.+?)(\w+);',line.strip())
         if m:
             typ,name=m.groups();typ=typ.strip()
-            if '*' in typ and typ not in ('UIView *','UIWindow *','UIViewController *'): typ='id'
+            if '*' in typ and typ not in ('UIView *','UIWindow *','UIViewController *','NSHashTable *'): typ='id'
             props.append((typ,name))
     methods=[method(c,s) for s in SIGS]; geoms=[method(g,s) for s in GEOM]
     return c,g,props,methods,geoms
@@ -53,6 +55,9 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
     if mutant:
         csrc=SOURCE/'DYYYFullscreenCoordinator.m';raw=csrc.read_text()
         edits={
+          'preview-overlap':'overlap=MAX(overlap,CGRectGetMaxY(rect)-edge);',
+          'preview-viewport':'CGRect r=[p convertRect:target toView:w], limit=w.bounds;',
+          'preview-return':'if (state.previewAnchor && !state.homePending) [self checkPreviewPages:table];',
           'custom-page':'return feed && [scroll isKindOfClass:feed];',
           'bar-batch':'[self queueRootBars:view.window];',
           'feed-proposal':'frame.size.height=CGRectGetMaxY(p.bounds)-frame.origin.y;',
@@ -66,6 +71,9 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
         if mutant not in edits: raise ValueError('unknown mutation '+mutant)
         token=edits[mutant]
         if mutant=='home-resume': changed=raw.replace(token,'if (NO &&',1)
+        elif mutant=='preview-overlap': changed=raw.replace(token,'overlap=0;',1)
+        elif mutant=='preview-viewport': changed=raw.replace(token,'CGRect r=target, limit=w.bounds;',1)
+        elif mutant=='preview-return': changed=raw.replace(token,'',1)
         elif mutant=='custom-page': changed=raw.replace(token,'return NO;',1)
         elif mutant=='bar-batch': changed=raw.replace(token,'for (UIView *b in [self tabBars].allObjects) if(b.window==view.window)[self layoutRootTabBar:b];',1)
         elif mutant=='image-inset': changed=raw.replace(token,'if ([self isImageContentController:controller]) return;',1)
@@ -101,6 +109,7 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
 + (ReplayList *)interactions{if(!gInteractions)gInteractions=ReplayCollection();return (ReplayList *)gInteractions;}
 + (NSArray *)tabBars{if(!gTabBars)gTabBars=ReplayCollection();return gTabBars;}
 + (NSArray *)players{if(!gPlayers)gPlayers=ReplayCollection();return gPlayers;}
++ (NSHashTable *)previewContents{if(!gPreviewRoots)gPreviewRoots=[NSHashTable weakObjectsHashTable];return gPreviewRoots;}
 + (void)layoutBottomBar:(UIView *)bar controller:(UIViewController *)c enabled:(BOOL)active{gBarPasses++;[self state:bar].bottomBarEnabled=active;}
 """
     adapter_decls='\n'.join(m.split('{')[0]+';' for m in adapters.splitlines() if m)
@@ -108,6 +117,9 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
     coord_impl='@implementation DYYYFullscreenCoordinator\n'+wrappers+'\n'+adapters+'\n@end\n'
     text=base.replace('/* PRODUCTION_CLASSES */',ext+'\n'+decl+geom_class+coord_decl).replace('/* PRODUCTION_METHODS */',coord_impl)
     text='#include <stdint.h>\n'+text+'\n'+(HERE/'cases.m').read_text()
+    coord_hook='- (CGRect)convertRect:(CGRect)r toView:(UIView *)other {'
+    assert text.count(coord_hook)==1
+    text=text.replace(coord_hook,coord_hook+'\n if(gPreviewCoords)return PreviewConvertRect(self,r,other);',1)
     text=text.replace('+ (id)new; + (Class)class;','+ (id)new; + (Class)class; - (Class)class;').replace('+ (Class)class{return self;}','+ (Class)class{return self;} - (Class)class{return object_getClass(self);}')
     text=text.replace('@property CGRect frame;', '+ (CGFloat)inheritedAnimationDuration;\n@property CGRect frame;')
     text=text.replace('@implementation UIView\n','@implementation UIView\n+ (CGFloat)inheritedAnimationDuration{return gAnimation;}\n')
@@ -132,6 +144,7 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
         text=text.replace('/* GNU alias, weak semantics untested */','__weak')
         text=text.replace('[s cString]', '[s UTF8String]')
         text=text.replace('@throw [NSException new];','@throw [NSException exceptionWithName:@"ReplayError" reason:@"setter failed" userInfo:nil];')
+        text=text.replace('@property(assign) NSHashTable *','@property(strong) NSHashTable *')
         text=text.replace('@property(assign) id ', '@property(strong) id ')
         text=text.replace('@property(assign) UIView','@property(strong) UIView').replace('@property(assign) UIWindow','@property(strong) UIWindow').replace('@property(assign) NSString','@property(strong) NSString').replace('@property(assign) id<','@property(strong) id<')
         text=text.replace('int main(void){','static int RunCases(void){')+'\nint main(void){@autoreleasepool{return RunCases();}}\n'
@@ -163,6 +176,6 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
     (outdir/'RESULT.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2));return r.returncode
 if __name__=='__main__':
-    ap=argparse.ArgumentParser();ap.add_argument('--output',required=True);ap.add_argument('--mode',choices=('native','gnu-host'),default='native');ap.add_argument('--mutant',choices=('feed-snapshot','identity-transition','live-media-map','home-resume','feed-edge','image-inset','feed-proposal','custom-page','bar-batch'));a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('--output',required=True);ap.add_argument('--mode',choices=('native','gnu-host'),default='native');ap.add_argument('--mutant',choices=('feed-snapshot','identity-transition','live-media-map','home-resume','feed-edge','image-inset','feed-proposal','custom-page','bar-batch','preview-overlap','preview-viewport','preview-return'));a=ap.parse_args()
     try:sys.exit(run(a.output,mode=a.mode,mutant=a.mutant))
     except Exception as e: print(f'ERROR: {e}',file=sys.stderr);sys.exit(2)

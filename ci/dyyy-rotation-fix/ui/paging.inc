@@ -138,3 +138,74 @@ typedef NSArray ReplayList;
 @implementation DYYYFloatingButtonCoordinator
 + (BOOL)isControllerVisible:(UIViewController *)c{return c.viewIfLoaded.window && !c.viewIfLoaded.hidden;}
 @end
+
+// Test-only positive-axis coordinate conversion. UIKit itself is NOT linked here.
+static void ReplayPreviewCallback(UIView *v);
+static BOOL gPreviewCoords;
+@interface UIView(PreviewAlpha)
+- (CGFloat)alpha;
+@end
+@implementation UIView(PreviewAlpha)
+- (CGFloat)alpha{return 1;}
+@end
+#ifndef __APPLE__
+static BOOL CGPointEqualToPoint(CGPoint x,CGPoint y){return x.x==y.x && x.y==y.y;}
+@interface NSHashTable:NSArray
++ (id)weakObjectsHashTable;
+- (void)removeObject:(id)o;
+@end
+@implementation NSHashTable
++ (id)weakObjectsHashTable{return [self new];}
+- (void)removeObject:(id)o{for(NSUInteger i=0;i<_count;i++)if(_items[i]==o){_items[i]=_items[--_count];return;}}
+@end
+#endif
+@interface ReplayPreviewStack:UIView { @public NSUInteger previewWrites; }
+@end
+@implementation ReplayPreviewStack
+- (CGPoint)center{return _center;}
+- (void)setCenter:(CGPoint)p {
+ previewWrites++;
+ if(_throwWrite){_throwWrite=NO;@throw [NSObject new];}
+ _frame.origin.x+=p.x-_center.x;_frame.origin.y+=p.y-_center.y;_center=p;
+ if(_reenter)ReplayPreviewCallback(self);
+}
+@end
+@interface AWEElementStackView:ReplayPreviewStack @end
+@implementation AWEElementStackView @end
+@interface IESLiveStackView:ReplayPreviewStack @end
+@implementation IESLiveStackView @end
+@interface AWELivePrestreamGuideView:UIControl @end
+@implementation AWELivePrestreamGuideView @end
+@interface AWELiveFeedLabelTagView:UIView @end
+@implementation AWELiveFeedLabelTagView @end
+static CGPoint PreviewPointToWindow(UIView *view,CGPoint p){
+ for(NSUInteger n=0;view && view.superview && n<32;n++,view=view.superview){
+  CGAffineTransform t=view.transform;
+  p.x=(p.x-view.bounds.origin.x)*t.a+view.frame.origin.x;
+  p.y=(p.y-view.bounds.origin.y)*t.d+view.frame.origin.y;
+ }
+ return p;
+}
+static CGPoint PreviewPointFromWindow(UIView *view,CGPoint p){
+ UIView *parents[32];NSUInteger count=0;
+ for(;view && view.superview && count<32;view=view.superview)parents[count++]=view;
+ while(count){UIView *v=parents[--count];CGAffineTransform t=v.transform;
+  p.x=(p.x-v.frame.origin.x)/t.a+v.bounds.origin.x;
+  p.y=(p.y-v.frame.origin.y)/t.d+v.bounds.origin.y;
+ }
+ return p;
+}
+static CGRect PreviewConvertRect(UIView *from,CGRect r,UIView *to){
+ CGPoint a=PreviewPointFromWindow(to,PreviewPointToWindow(from,r.origin));
+ CGPoint b=PreviewPointFromWindow(to,PreviewPointToWindow(from,CGPointMake(CGRectGetMaxX(r),CGRectGetMaxY(r))));
+ return CGRectMake(MIN(a.x,b.x),MIN(a.y,b.y),fabs(b.x-a.x),fabs(b.y-a.y));
+}
+@interface UIView(PreviewPoints)
+- (CGPoint)convertPoint:(CGPoint)p toView:(UIView *)other;
+- (CGPoint)convertPoint:(CGPoint)p fromView:(UIView *)other;
+@end
+@implementation UIView(PreviewPoints)
+- (CGPoint)convertPoint:(CGPoint)p toView:(UIView *)other{return PreviewPointFromWindow(other,PreviewPointToWindow(self,p));}
+- (CGPoint)convertPoint:(CGPoint)p fromView:(UIView *)other{return [other convertPoint:p toView:self];}
+@end
+static id gPreviewRoots;

@@ -30,6 +30,16 @@
 @property(nonatomic, assign) CGPoint captionAppliedCenter;
 @property(nonatomic, assign) BOOL applying;
 @property(nonatomic, weak) UIView *previewAnchor;
+@property(nonatomic, weak) UIView *previewPage;
+@property(nonatomic, weak) UIView *previewList;
+@property(nonatomic, weak) UIView *previewParent;
+@property(nonatomic, weak) UIViewController *previewController;
+@property(nonatomic, strong) NSHashTable *previewRoots;
+@property(nonatomic, assign) BOOL previewShifted;
+@property(nonatomic, assign) BOOL previewQueued;
+@property(nonatomic, assign) BOOL previewBusy;
+@property(nonatomic, assign) CGPoint previewNativeCenter;
+@property(nonatomic, assign) CGPoint previewAppliedCenter;
 @property(nonatomic, weak) UIView *feedClipHost;
 @property(nonatomic, assign) BOOL checkingPage;
 @property(nonatomic, assign) CGPoint checkedOffset;
@@ -127,6 +137,18 @@ static NSUInteger gDYYYLiveLayoutDiagnosticSamples;
 static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 
 @interface DYYYFullscreenCoordinator ()
++ (NSHashTable<UIView *> *)previewContents;
++ (UIView *)previewContentRoot:(UIView *)anchor controller:(UIViewController *)controller;
++ (CGRect)previewContentBounds:(UIView *)root inWindow:(UIWindow *)window entry:(BOOL *)entry;
++ (BOOL)previewFeedFitsWindow:(UIView *)table target:(CGRect)target;
++ (CGRect)previewContentViewport:(UIView *)page table:(UIView *)table controller:(UIViewController *)controller;
++ (void)restorePreviewContent:(UIView *)root state:(DYYYFullscreenPlayerState *)s;
++ (void)layoutPreviewContent:(UIView *)page;
++ (void)updatePreviewContent:(UIView *)page;
++ (BOOL)visible:(UIView *)view;
++ (BOOL)isHomeFeed:(UIView *)table owner:(UIViewController *)owner;
++ (NSHashTable<UIView *> *)tabBars;
++ (void)checkPreviewPages:(UIView *)table;
 + (CGRect)homeFeedFrame:(UIView *)table proposed:(CGRect)frame state:(DYYYFullscreenPlayerState *)state;
 + (void)queueRootBars:(UIWindow *)window;
 + (void)layoutRootTabBar:(UIView *)bar;
@@ -138,7 +160,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 @end
 
 @implementation DYYYFullscreenCoordinator
-+ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.26"; }
++ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.27"; }
 + (BOOL)isLiveTransitionActiveForController:(UIViewController *)controller {
     for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
         UIView *root=controller.viewIfLoaded;
@@ -257,10 +279,272 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     }
     return controller != nil;
 }
+// The background can fill the screen; the caption and entry controls cannot use
+// the navigation strip. Track only actual pre-stream stacks, never a feed cell.
++ (NSHashTable<UIView *> *)previewContents {
+    static NSHashTable *tables;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ tables=[NSHashTable weakObjectsHashTable]; });
+    return tables;
+}
++ (UIView *)previewContentRoot:(UIView *)anchor controller:(UIViewController *)controller {
+    Class pre=NSClassFromString(@"AWELiveNewPreStreamViewController");
+    Class a=NSClassFromString(@"AWEElementStackView"), b=NSClassFromString(@"IESLiveStackView");
+    if (!pre || ![controller isKindOfClass:pre] || !anchor.window ||
+        !((a && [anchor isKindOfClass:a]) || (b && [anchor isKindOfClass:b]))) return nil;
+    UIView *page=controller.viewIfLoaded,*root=nil;
+    if (!page || page.window!=anchor.window) return nil;
+    UIView *v=anchor;
+    for (NSUInteger i=0;v && i<24;i++,v=v.superview) {
+        if (v.window!=anchor.window || v.hidden || v.alpha<0.01) return nil;
+        if (v==page) return root;
+        CGAffineTransform t=v.transform;
+        if (!isfinite(t.a)||!isfinite(t.d)||t.a<=0||t.d<=0||t.b!=0||t.c!=0||
+            !isfinite(t.tx)||!isfinite(t.ty)||[v isKindOfClass:[UIScrollView class]]) return nil;
+        if ((a && [v isKindOfClass:a]) || (b && [v isKindOfClass:b])) root=v;
+    }
+    return nil;
+}
+// The outer stack may have transparent padding. Only count visible foreground
+// controls; reject a mixed media host or an incomplete traversal.
++ (CGRect)previewContentBounds:(UIView *)root inWindow:(UIWindow *)window entry:(BOOL *)entry {
+    Class guide=NSClassFromString(@"AWELivePrestreamGuideView");
+    Class tag=NSClassFromString(@"AWELiveFeedLabelTagView");
+    Class player=NSClassFromString(@"TTPlayerView2"), live=NSClassFromString(@"HTSLive4LayerContainerView");
+    UIView *queue[32]={root}; NSUInteger count=1;
+    CGFloat left=INFINITY,top=INFINITY,right=-INFINITY,bottom=-INFINITY;
+    for (NSUInteger i=0;i<count;i++) {
+        UIView *v=queue[i];
+        if ((player && [v isKindOfClass:player]) || (live && [v isKindOfClass:live]) ||
+            [v isKindOfClass:[UIScrollView class]] || v.window!=window) return CGRectNull;
+        if (v.hidden || v.alpha<0.01) continue;
+        if (v!=root && ([v isKindOfClass:[UILabel class]] || [v isKindOfClass:[UIControl class]] ||
+            (guide && [v isKindOfClass:guide]) || (tag && [v isKindOfClass:tag]) || v.isAccessibilityElement)) {
+            CGRect r=[v convertRect:v.bounds toView:window];
+            if ([DYYYFullscreenGeometry isFiniteLayoutRect:r]) {
+                if (entry && guide && [v isKindOfClass:guide]) *entry=YES;
+                left=MIN(left,r.origin.x);top=MIN(top,r.origin.y);
+                right=MAX(right,CGRectGetMaxX(r));bottom=MAX(bottom,CGRectGetMaxY(r));
+            }
+        }
+        for (UIView *child in v.subviews) {
+            if (count==32 || child.superview!=v) return CGRectNull;
+            queue[count++]=child;
+        }
+    }
+    if (right<=left || bottom<=top) return CGRectNull;
+    return CGRectMake(left,top,right-left,bottom-top);
+}
++ (BOOL)previewFeedFitsWindow:(UIView *)table target:(CGRect)target {
+    // Parent bounds and window bounds can be equal while the parent is sliding
+    // into view. Check the proposed *window* rect, also before anchor discovery.
+    UIWindow *w=table.window;UIView *p=table.superview;
+    if (!w || !p || p.window!=w || ![DYYYFullscreenGeometry isFiniteLayoutRect:target]) return NO;
+    CGRect r=[p convertRect:target toView:w], limit=w.bounds;
+    return [DYYYFullscreenGeometry isFiniteLayoutRect:r] && fabs(r.origin.x-limit.origin.x)<=1 &&
+        fabs(r.size.width-limit.size.width)<=1 && fabs(r.size.height-target.size.height)<=1 &&
+        r.origin.y>=limit.origin.y-1 && fabs(CGRectGetMaxY(r)-CGRectGetMaxY(limit))<=1;
+}
++ (CGRect)previewContentViewport:(UIView *)page table:(UIView *)table controller:(UIViewController *)controller {
+    UIWindow *w=table.window;
+    if (!w || page.window!=w || page!=controller.viewIfLoaded || ![page isDescendantOfView:table] ||
+        ![self previewFeedFitsWindow:table target:table.frame] || ![self visible:page] ||
+        ![self isHomeFeed:table owner:controller] ||
+        ![self isHomeFeed:table owner:[DYYYUtils firstAvailableViewControllerFromView:table]]) return CGRectNull;
+    CGRect limit=w.bounds, r=[page convertRect:page.bounds toView:w];
+    if (![DYYYFullscreenGeometry isFiniteLayoutRect:r] || fabs(r.origin.x-limit.origin.x)>1 ||
+        fabs(r.size.width-limit.size.width)>1 || r.origin.y<limit.origin.y-1 ||
+        r.origin.y>limit.origin.y+w.safeAreaInsets.top+1 || CGRectGetMaxY(r)>CGRectGetMaxY(limit)+1 ||
+        CGRectGetMaxY(r)<CGRectGetMidY(limit)) return CGRectNull;
+    CGRect guide=limit;
+    for (UIView *bar in [self tabBars].allObjects) {
+        if (bar.window!=w || ![self visible:bar] || [bar isDescendantOfView:page]) continue;
+        CGRect panel=[bar convertRect:bar.bounds toView:w];
+        if (![DYYYFullscreenGeometry isFiniteLayoutRect:panel] || fabs(panel.origin.x-limit.origin.x)>1 ||
+            fabs(panel.size.width-limit.size.width)>1 || panel.size.height>limit.size.height*.25 ||
+            panel.origin.y<limit.origin.y+limit.size.height*.75 ||
+            CGRectGetMaxY(panel)<CGRectGetMaxY(limit)-w.safeAreaInsets.bottom-1 ||
+            CGRectGetMaxY(panel)>CGRectGetMaxY(limit)+1) continue;
+        guide=[DYYYFullscreenGeometry unoccludedViewport:guide top:limit.origin.y panel:panel gap:0];
+    }
+    return guide;
+}
++ (void)restorePreviewContent:(UIView *)root state:(DYYYFullscreenPlayerState *)s {
+    if (!s.previewShifted || s.applying) return;
+    BOOL ours=root.superview && s.previewParent==root.superview &&
+        CGPointEqualToPoint(root.center,s.previewAppliedCenter);
+    s.previewShifted=NO;
+    if (!ours) return;
+    s.applying=YES;
+    @try { root.center=s.previewNativeCenter; }
+    @catch (__unused NSException *exception) { s.previewShifted=YES; }
+    @finally { s.applying=NO; }
+}
++ (void)leaveFeedPreview:(UIView *)root {
+    if (![NSThread isMainThread] || !root) return;
+    DYYYFullscreenPlayerState *s=objc_getAssociatedObject(root,@selector(state:));
+    if (!s.previewPage || s.applying) return;
+    UIView *page=s.previewPage;
+    DYYYFullscreenPlayerState *batch=objc_getAssociatedObject(page,@selector(state:));
+    [batch.previewRoots removeObject:root];
+    s.previewPage=nil;
+    [self restorePreviewContent:root state:s];
+    if (batch.previewRoots.count==0) [[self previewContents] removeObject:page];
+    else [self layoutPreviewContent:page];
+}
++ (void)layoutPreviewContent:(UIView *)page {
+    DYYYFullscreenPlayerState *batch=objc_getAssociatedObject(page,@selector(state:));
+    if (!page || !batch.previewRoots || batch.previewQueued || batch.previewBusy) return;
+    batch.previewQueued=YES;
+    __weak UIView *weakPage=page;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIView *active=weakPage;
+        if (!active) return;
+        DYYYFullscreenPlayerState *current=objc_getAssociatedObject(active,@selector(state:));
+        current.previewQueued=NO;
+        if (current.previewBusy) return;
+        current.previewBusy=YES;
+        @try { [self updatePreviewContent:active]; }
+        @catch (__unused NSException *exception) { /* Wait for another native event. */ }
+        @finally { current.previewBusy=NO; }
+    });
+}
++ (void)updatePreviewContent:(UIView *)page {
+    DYYYFullscreenPlayerState *batch=objc_getAssociatedObject(page,@selector(state:));
+    UIViewController *owner=batch.previewController;
+    UIView *table=batch.previewList;
+    UIWindow *w=page.window;
+    NSArray *roots=batch.previewRoots.allObjects;
+    if (!roots.count) return;
+    if (!DYYYGetBool(@"DYYYEnableFullScreen") || !w || !owner || owner.viewIfLoaded!=page ||
+        table.window!=w || [DYYYUtils firstAvailableViewControllerFromView:page]!=owner) {
+        for (UIView *root in roots) [self restorePreviewContent:root state:objc_getAssociatedObject(root,@selector(state:))];
+        return;
+    }
+    if ([self shouldYieldNativeGeometryForView:table controller:owner] || [self hasCommentInWindow:w]) return;
+    CGRect guide=[self previewContentViewport:page table:table controller:owner];
+    if (CGRectIsNull(guide)) return;
+    CGFloat edge=CGRectGetMaxY(guide), bottom=CGRectGetMaxY(w.bounds);
+    CGFloat strip=bottom-edge;
+    // Reconstruct the native position mathematically. Do not move a view back and
+    // forth to measure it. An updated native center always wins over our snapshot.
+    UIView *group[8]; CGRect boxes[8]; CGPoint native[8],target[8]; BOOL guides[8];
+    NSUInteger n=0; CGFloat overlap=0;
+    for (UIView *root in roots) {
+        DYYYFullscreenPlayerState *s=objc_getAssociatedObject(root,@selector(state:));
+        UIView *parent=root.superview;
+        if (!s || s.applying || s.previewPage!=page) continue;
+        if (strip<=0 || !parent || [self previewContentRoot:root controller:owner]!=root ||
+            [DYYYUtils firstAvailableViewControllerFromView:root]!=owner) {
+            [self restorePreviewContent:root state:s];continue;
+        }
+        if (n==8) return;
+        CGPoint c=root.center;
+        if (!isfinite(c.x)||!isfinite(c.y)) return;
+        if (s.previewShifted && (s.previewParent!=parent || !CGPointEqualToPoint(c,s.previewAppliedCenter)))
+            s.previewShifted=NO;
+        CGPoint original=s.previewShifted?s.previewNativeCenter:c;
+        BOOL entry=NO;
+        CGRect rect=[self previewContentBounds:root inWindow:w entry:&entry];
+        if (![DYYYFullscreenGeometry isFiniteLayoutRect:rect]) {
+            [self restorePreviewContent:root state:s];continue;
+        }
+        CGPoint now=[parent convertPoint:c toView:w];
+        CGPoint base=[parent convertPoint:original toView:w];
+        rect.origin.y+=base.y-now.y;
+        if (![DYYYFullscreenGeometry isFiniteLayoutRect:rect] || !CGRectIntersectsRect(w.bounds,rect) ||
+            rect.origin.y<CGRectGetMidY(w.bounds) || CGRectGetMaxY(rect)>bottom+1) {
+            [self restorePreviewContent:root state:s];continue;
+        }
+        group[n]=root;boxes[n]=rect;native[n]=original;guides[n]=entry;
+        overlap=MAX(overlap,CGRectGetMaxY(rect)-edge);
+        n++;
+    }
+    if (!isfinite(overlap) || overlap>strip+1) return;
+    // Mark the entry and the rows touching the navigation. If a separate title
+    // lies in a moving row's path, carry it too. Only the small, measured
+    // foreground group participates. The order of weak-set enumeration is arbitrary.
+    for (NSUInteger i=0;i<n;i++) guides[i]=guides[i] || CGRectGetMaxY(boxes[i])>edge;
+    for (NSUInteger pass=0;pass<n && overlap>.25;pass++) {
+        BOOL added=NO;
+        for (NSUInteger i=0;i<n;i++) if (guides[i]) {
+            CGRect path=boxes[i];path.origin.y-=overlap;path.size.height+=overlap;
+            for (NSUInteger j=0;j<n;j++) if (!guides[j] && CGRectIntersectsRect(path,boxes[j])) {
+                guides[j]=YES;added=YES;
+            }
+        }
+        if (!added) break;
+    }
+    for (NSUInteger i=0;i<n;i++) {
+        UIView *parent=group[i].superview;
+        CGFloat lift=guides[i] ? overlap : 0;
+        CGPoint p=[parent convertPoint:native[i] toView:w];
+        p.y-=lift;
+        CGPoint local=[parent convertPoint:p fromView:w];
+        if (!isfinite(local.y) || !isfinite(local.x) || fabs(local.x-native[i].x)>.25) return;
+        target[i]=CGPointMake(native[i].x,local.y);
+        // A drawn control outside a small ancestor may no longer accept touches.
+        // Never solve this by disabling clipping or changing hit-testing.
+        if (lift>.25) {
+            CGRect moved=boxes[i];moved.origin.y-=lift;
+            for (UIView *v=parent;v && v!=table;v=v.superview) {
+                CGRect host=[v convertRect:v.bounds toView:w];
+                if (![DYYYFullscreenGeometry isFiniteLayoutRect:host] ||
+                    moved.origin.y<host.origin.y-1 || CGRectGetMaxY(moved)>CGRectGetMaxY(host)+1) return;
+            }
+        }
+    }
+    for (NSUInteger i=0;i<n;i++) {
+        UIView *root=group[i];
+        DYYYFullscreenPlayerState *s=objc_getAssociatedObject(root,@selector(state:));
+        if (s.previewPage!=page || root.window!=w || s.applying || !root.superview) continue;
+        if (fabs(target[i].y-native[i].y)<=.25) { [self restorePreviewContent:root state:s];continue; }
+        if (s.previewShifted && fabs(root.center.y-target[i].y)<=.25) continue;
+        s.applying=YES;
+        @try {
+            root.center=target[i];
+            if (CGPointEqualToPoint(root.center,target[i])) {
+                s.previewParent=root.superview;s.previewNativeCenter=native[i];
+                s.previewAppliedCenter=target[i];s.previewShifted=YES;
+            }
+        } @finally { s.applying=NO; }
+    }
+#if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+    static unsigned samples[2];
+    unsigned changed=overlap>.25 ? 1 : 0;
+    if (samples[changed]<8 && DYYYRotationTraceEnabled()) {
+        samples[changed]++;
+        CGFloat before=0,after=0;
+        for (NSUInteger i=0;i<n;i++) {
+            before=MAX(before,CGRectGetMaxY(boxes[i]));
+            CGRect measured=[self previewContentBounds:group[i] inWindow:w entry:NULL];
+            if (!CGRectIsNull(measured)) after=MAX(after,CGRectGetMaxY(measured));
+        }
+        unsigned long instance=(unsigned long)[self state:table].sampleNumber;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+            @try { DYYYNSLog(@"[DYYYPreview] v=%@ listID=%lu groups=%lu edge=%.1f before=%.1f overlap=%.1f after=%.1f",DYYY_VERSION,instance,(unsigned long)n,edge,before,overlap,after); }
+            @catch (__unused NSException *exception) {}
+        });
+    }
+#endif
+}
+// Shared by settled feed and bar changes. The registry holds no page alive.
++ (void)checkPreviewPages:(UIView *)table {
+    for (UIView *page in [self previewContents].allObjects) {
+        DYYYFullscreenPlayerState *batch=objc_getAssociatedObject(page,@selector(state:));
+        if (page.window && (!table || batch.previewList==table)) [self layoutPreviewContent:page];
+    }
+}
 // A preview may live under a feed controller with a different referString.
 // Use the actual pre-stream subtree, never infer it from a live video aspect ratio.
 + (void)layoutFeedPreview:(UIView *)anchor bottomBarHeight:(CGFloat)height {
-    if (![NSThread isMainThread] || !anchor.window || anchor.hidden || !DYYYGetBool(@"DYYYEnableFullScreen")) return;
+    if (![NSThread isMainThread] || !anchor) return;
+    DYYYFullscreenPlayerState *last=objc_getAssociatedObject(anchor,@selector(state:));
+    if (last.applying) return;
+    if (!anchor.window || anchor.hidden || !DYYYGetBool(@"DYYYEnableFullScreen")) {
+        if (last.previewPage) [self layoutPreviewContent:last.previewPage];
+        return;
+    }
     UIViewController *owner=[DYYYUtils firstAvailableViewControllerFromView:anchor];
     Class preview=NSClassFromString(@"AWELiveNewPreStreamViewController");
     if (!preview || ![owner isKindOfClass:preview]) return;
@@ -270,10 +554,23 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         if (v.hidden || v.window!=anchor.window) return;
         if (!feed || ![v isKindOfClass:feed] || ![v isKindOfClass:[UIScrollView class]]) continue;
         DYYYFullscreenPlayerState *s=[self state:v];
-        if (s.applying) return;
         s.previewAnchor=anchor;
-        if (s.homePending) return;
-        [self layoutFeedTable:v bottomBarHeight:height];
+        if (!s.applying && !s.homePending) [self layoutFeedTable:v bottomBarHeight:height];
+        UIView *root=[self previewContentRoot:anchor controller:owner];
+        if (!root) return;
+        UIView *page=owner.viewIfLoaded;
+        DYYYFullscreenPlayerState *batch=[self state:page];
+        DYYYFullscreenPlayerState *r=[self state:root];
+        if (batch.previewBusy || r.applying) return;
+        if (r.previewPage && r.previewPage!=page) [self leaveFeedPreview:root];
+        if (!batch.previewRoots) batch.previewRoots=[NSHashTable weakObjectsHashTable];
+        batch.previewController=owner;batch.previewList=v;
+        if (r.previewPage!=page) {
+            r.previewPage=page;
+            [batch.previewRoots addObject:root];
+            [[self previewContents] addObject:page];
+        }
+        [self layoutPreviewContent:page];
         return;
     }
 }
@@ -326,7 +623,9 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 }
 + (CGRect)homeTarget:(UIView *)table bar:(CGFloat)bar {
     CGRect viewport=[self feedViewport:table bar:bar];
-    return [DYYYFullscreenGeometry feedFrame:table.frame inParentBounds:viewport bottomInset:0];
+    CGRect target=[DYYYFullscreenGeometry feedFrame:table.frame inParentBounds:viewport bottomInset:0];
+    if ([self hasPreviewInFeed:table] && ![self previewFeedFitsWindow:table target:target]) return CGRectNull;
+    return target;
 }
 + (BOOL)isHomeFeed:(UIView *)table owner:(UIViewController *)owner {
     if (!owner || ![table isKindOfClass:[UIScrollView class]]) return NO;
@@ -475,6 +774,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         s.checkedOffset=t.contentOffset;s.checkedHeight=target.size.height;s.checkingPage=YES;
         @try { [self resizeHomeFeed:t state:s]; }
         @catch (__unused NSException *exception) { return; }
+        if (s.previewAnchor) [self checkPreviewPages:t];
         // One independent verification covers a native rollback even without a second callback.
 #if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
         static unsigned verified[2];
@@ -578,8 +878,12 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     if (home) {
         state.hasFeedAttempt=NO;
         [self requestHomeFeed:(UIScrollView *)table owner:owner state:state];
+        // A page may have returned from offscreen even when the table has no
+        // resize or offset work. Do not wait for another stack layout.
+        if (state.previewAnchor && !state.homePending) [self checkPreviewPages:table];
         return;
     }
+    if (!fullscreen && state.previewAnchor) [self checkPreviewPages:table];
     if (state.feedClipHost) [self restoreFeedClip:state];
     if (state.homeWindow || state.homePending) {
         state.correctedPage=NO;state.checkingPage=NO;state.homeEpoch++;state.homePending=NO;state.homeWindow=nil;
@@ -658,6 +962,15 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         [self homeTarget:table bar:bottomBarHeight] :
         [DYYYFullscreenGeometry feedFrame:current inParentBounds:table.superview.bounds bottomInset:inset];
     if (CGRectIsNull(target) || fabs(target.size.height - current.size.height) <= 0.5) return;
+    if (fullscreen && table.window && target.size.height>current.size.height &&
+        [table isKindOfClass:NSClassFromString(@"AWEFeedTableView")] &&
+        CGRectEqualToRect(table.superview.bounds,table.window.bounds) &&
+        ![self previewFeedFitsWindow:table target:target]) {
+        // The parent can land without its local bounds changing. A skipped
+        // enlargement is not a write, so keep the next native callback eligible.
+        state.hasFeedAttempt=NO;
+        return;
+    }
     state = [self state:table];
     state.applying = YES;
     @try {
@@ -1182,6 +1495,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         for (UIViewController *controller in [self interactions].allObjects) [controller.viewIfLoaded setNeedsLayout];
         for (UIView *player in [self players].allObjects) if (player.window) [player setNeedsLayout];
         for (UIView *image in [self images].allObjects) if (image.window) [image setNeedsLayout];
+        [self checkPreviewPages:nil];
     });
 }
 + (void)queueRootBars:(UIWindow *)window {

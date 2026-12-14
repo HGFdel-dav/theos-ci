@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Exact 41.1.26 inputs, with separate 25, 24, 23, 22 and 21 history fixtures."""
+"""Exact 41.1.27 inputs, with separate 26, 25, 24, 23, 22 and 21 history fixtures."""
 import hashlib,json,pathlib,subprocess,sys,os,re
 sys.dont_write_bytecode=True
 ROOT=pathlib.Path(__file__).resolve().parents[2]
-PARENT='624d871ff2d84ced493319fd41f7db7814fcaf88'
+PARENT='c8d5e1f961bdf4d0b911b13599cdafd48df9565c'
+PRIOR25='624d871ff2d84ced493319fd41f7db7814fcaf88'
 PRIOR24='272bfe8193db4ae20fdb2e3d9ea79ec78f524962'
 PRIOR23='4e871448711786835dd6b450b2ebcaf793df9cee'
 PRIOR22='9679751c857722c8e02df45dd01b0dfa5d60a8e7'
 HISTORY='cdd945c63155579b61a3db440713748c44b1c4ec'
-VERSION='41.1.26';META='ci/dyyy-four-work/INPUTS.json'
-CI_EDITS={'ci/dyyy-rotation-fix/'+n for n in ('inputs.py','run_ci.py','ui/support.inc','ui/paging.inc','ui/cases.m','ui/run.py')}
-PRODUCT_EDITS={'debs/DYYY/'+n for n in ('DYYYFullscreenCoordinator.m','DYYYConstants.h','control')}
+VERSION='41.1.27';META='ci/dyyy-four-work/INPUTS.json'
+CI_EDITS={'ci/dyyy-rotation-fix/'+n for n in ('inputs.py','run_ci.py','ui/paging.inc','ui/cases.m','ui/run.py')}
+PRODUCT_EDITS={'debs/DYYY/'+n for n in ('DYYYFullscreenCoordinator.m','DYYYFullscreenCoordinator.h','DYYY.xm','DYYYConstants.h','control')}
 EDITABLE=CI_EDITS|PRODUCT_EDITS
 class Refused(ValueError):pass
 def require(ok,msg):
@@ -28,9 +29,11 @@ def safe_path(root,name):
 def row(root,n):
     p=safe_path(root,n);b=p.read_bytes();return {'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest(),'mode':p.stat().st_mode&511,'git_blob':hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()}
 def original(root,commit=PARENT):
-    require(commit in (PARENT,PRIOR24,PRIOR23,PRIOR22,HISTORY),'unapproved baseline')
+    require(commit in (PARENT,PRIOR25,PRIOR24,PRIOR23,PRIOR22,HISTORY),'unapproved baseline')
     m=json.loads(git(root,['cat-file','blob',commit+':'+META]))
     if commit==PARENT:
+        require(m['version']=='41.1.26' and m['parent']==PRIOR25 and len(m['files'])==188,'wrong 41.1.26 inputs')
+    elif commit==PRIOR25:
         require(m['version']=='41.1.25' and m['parent']==PRIOR24 and len(m['files'])==188,'wrong 41.1.25 inputs')
     elif commit==PRIOR24:
         require(m['version']=='41.1.24' and m['parent']==PRIOR23 and len(m['files'])==188,'wrong 41.1.24 inputs')
@@ -43,7 +46,24 @@ def original(root,commit=PARENT):
     return m
 
 def check_xm(current,parent):
-    require(current==parent,'DYYY.xm must match exact parent bytes')
+    # Only the two pre-stream stack callbacks, after the original scale is applied.
+    expected=parent
+    layout='        [DYYYFullscreenCoordinator layoutFeedPreview:self bottomBarHeight:gCurrentTabBarHeight];\n'
+    detach='        [DYYYFullscreenCoordinator leaveFeedPreview:self];\n'
+    observer='        [[NSNotificationCenter defaultCenter] removeObserver:self name:kDYYYGlobalTransparencyDidChangeNotification object:nil];'
+    for name in ('AWEElementStackView','IESLiveStackView'):
+        tag='%hook '+name+'\n'
+        require(expected.count(tag)==1,'wrong parent stack count')
+        i=expected.index(tag);j=expected.index('\n%end',i)
+        block=expected[i:j]
+        require(block.count(observer)==block.count(layout)==1,'missing stack anchors')
+        block=block.replace(observer,detach+observer)
+        if name=='AWEElementStackView':
+            scale='            self.transform = targetTransform;\n        }\n'
+            require(block.count(scale)==1,'unexpected scale path')
+            block=block.replace(layout,'').replace(scale,scale+layout)
+        expected=expected[:i]+block+expected[j:]
+    require(current==expected,'unexpected change outside the exact preview edits')
     count=len(re.findall(r'(?m)^%hook [^\n]+',parent))
     require(count==321,'unexpected parent hook count')
     return count
@@ -55,10 +75,16 @@ def scope(root=ROOT):
 def inventory(root):
     old=original(root)['files']
     scope(root)
-    # The only permitted header change is the runtime version bump.
+    decl='debs/DYYY/DYYYFullscreenCoordinator.h'
+    line=b'+ (void)layoutFeedPreview:(UIView *)anchor bottomBarHeight:(CGFloat)height;\n'
+    parent=git(root,['cat-file','blob',PARENT+':'+decl])
+    require(parent.count(line)==1 and safe_path(root,decl).read_bytes()==parent.replace(line,line+b'+ (void)leaveFeedPreview:(UIView *)root;\n'),'unexpected coordinator header')
+    package='debs/DYYY/control'
+    control=git(root,['cat-file','blob',PARENT+':'+package])
+    require(safe_path(root,package).read_bytes()==control.replace(b'Version: 41.1.26\n',('Version: '+VERSION+'\n').encode()),'unexpected control changes')
     header='debs/DYYY/DYYYConstants.h'
     before=git(root,['cat-file','blob',PARENT+':'+header])
-    marker=b'#define DYYY_VERSION @"41.1.25"'
+    marker=b'#define DYYY_VERSION @"41.1.26"'
     require(before.count(marker)==1 and safe_path(root,header).read_bytes()==before.replace(marker,('#define DYYY_VERSION @"'+VERSION+'"').encode()),'unexpected version header changes')
     ci=set()
     for p in (root/'ci').rglob('*'):

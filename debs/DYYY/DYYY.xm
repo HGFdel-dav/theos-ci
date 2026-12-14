@@ -12017,6 +12017,7 @@ static Class TagViewClass = nil;
         [self dyyy_applyGlobalTransparency];
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(dyyy_applyGlobalTransparency) name:kDYYYGlobalTransparencyDidChangeNotification object:nil];
     } else {
+        [DYYYFullscreenCoordinator leaveFeedPreview:self];
         [[NSNotificationCenter defaultCenter] removeObserver:self name:kDYYYGlobalTransparencyDidChangeNotification object:nil];
     }
 }
@@ -12032,7 +12033,6 @@ static Class TagViewClass = nil;
     UIViewController *viewController = [DYYYUtils firstAvailableViewControllerFromView:self];
 
     if ([viewController isKindOfClass:%c(AWELiveNewPreStreamViewController)]) {
-        [DYYYFullscreenCoordinator layoutFeedPreview:self bottomBarHeight:gCurrentTabBarHeight];
         const CGFloat labelScaleValue = DYYYGetFloat(@"DYYYNicknameScale");
         const CGFloat targetLabelScale = (labelScaleValue != 0.0) ? MAX(0.01, labelScaleValue) : 1.0;
         const CGFloat elementScaleValue = DYYYGetFloat(@"DYYYElementScale");
@@ -12065,6 +12065,7 @@ static Class TagViewClass = nil;
         if (!CGAffineTransformEqualToTransform(self.transform, targetTransform)) {
             self.transform = targetTransform;
         }
+        [DYYYFullscreenCoordinator layoutFeedPreview:self bottomBarHeight:gCurrentTabBarHeight];
     }
 
     if ([viewController isKindOfClass:%c(AWEPlayInteractionViewController)]) {
@@ -12211,6 +12212,7 @@ static Class TagViewClass = nil;
         [self dyyy_applyGlobalTransparency];
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(dyyy_applyGlobalTransparency) name:kDYYYGlobalTransparencyDidChangeNotification object:nil];
     } else {
+        [DYYYFullscreenCoordinator leaveFeedPreview:self];
         [[NSNotificationCenter defaultCenter] removeObserver:self name:kDYYYGlobalTransparencyDidChangeNotification object:nil];
     }
 }
