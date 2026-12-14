@@ -887,6 +887,9 @@ func (s *Server) record(c Call) {
 		archive(c)
 		c.wire = nil
 	}
+	// The deferred export may still need the full body and request
+	// context. Drop that reference only on the copy entering the ring.
+	c.maskIn = nil
 	// Show request content off: the ring keeps no call's bodies, and lets
 	// go of those kept before (request_text.go)
 	hide := HidesRequestText()
@@ -3359,7 +3362,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// the log has the body as it went: masked, or as written where it
 	// went so
 	logBody := func(b []byte) {
-		call.RequestBody, call.RequestTruncated = captureRequestBody(b)
+		call.RequestBody, call.RequestTruncated = s.keptRequestBody(b)
 		if wholeBodies {
 			call.wholeIn = b
 		}
@@ -5797,12 +5800,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		}
 		outgrew := false // a failure that didn't say so was the request's length
 		if !hw.passing && !hw.refused && hw.code() >= 400 {
-			if req, err := parse(from, attemptBody); err == nil {
-				if msg, ok := tooLongUnsaid(c.p, c.model, estimate(req), s.heldOf(c.p.ID, c.model), hw.code(), hw.errBody()); ok {
-					// told as an overflow: not asked again, of this one or
-					// another, and nobody rests
-					hw.failure, hw.failMsg, outgrew = http.StatusBadRequest, msg, true
+			size := func() int {
+				req, err := parse(from, attemptBody)
+				if err != nil {
+					return -1
 				}
+				return estimate(req)
+			}
+			if msg, ok := tooLongUnsaidOf(c.p, c.model, size, s.heldOf(c.p.ID, c.model), hw.code(), hw.errBody()); ok {
+				// told as an overflow: not asked again, of this one or
+				// another, and nobody rests
+				hw.failure, hw.failMsg, outgrew = http.StatusBadRequest, msg, true
 			}
 		}
 		reviewedAs := ""

@@ -813,6 +813,8 @@ type trace struct {
 	// bodies are the last requests' masked bodies, for their prompts'
 	// text (PromptText): in memory only, never in the history
 	bodies []keptBody
+	// A clear invalidates prefix comparisons still in progress.
+	bodyEpoch uint64
 	// turns follows agents' turns, to say when one is done (TurnDone)
 	turns turns
 	// toolRuns are the turns running a tool, for Keep awake (busy.go)

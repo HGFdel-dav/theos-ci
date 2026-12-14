@@ -157,6 +157,8 @@ func (b *bodyRoomT) letIn() {
 		if b.held > 0 && b.held+w.n > b.room {
 			return
 		}
+		// The backing array may outlive a waiter and its request context.
+		b.queue[0] = nil
 		b.queue = b.queue[1:]
 		if b.by == nil {
 			b.by = map[context.Context]int64{}

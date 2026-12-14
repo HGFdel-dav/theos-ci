@@ -28,6 +28,7 @@ func (t *trace) dropBodies() {
 	for _, b := range t.bodies {
 		letGoImages(b.images)
 	}
+	t.bodyEpoch++
 	clear(t.bodies)
 	t.bodies = nil
 }

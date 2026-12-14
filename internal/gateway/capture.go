@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"unsafe"
 
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/usage"
@@ -44,6 +45,42 @@ func (c *capturedBody) text() string { return c.buf.String() }
 // its string, 512 KiB for every request of 256 KiB or more.
 func captureRequestBody(p []byte) (string, bool) {
 	return string(p[:min(len(p), callBodyLimit)]), len(p) > callBodyLimit
+}
+
+// keptRequestBody shares only identical truncated diagnostics. Truncated
+// exports see the same bytes. The full request, archive and whole-body
+// export keep their own paths. Uncut bodies and misses are copied as in #42.
+func (s *Server) keptRequestBody(p []byte) (string, bool) {
+	if len(p) <= callBodyLimit {
+		return captureRequestBody(p)
+	}
+	// Compare outside the lock. Repeated calls may already refer to the
+	// same immutable string: check each distinct allocation only once.
+	var kept [recentMost]string
+	n := 0
+	s.mu.Lock()
+scan:
+	for i := len(s.recent) - 1; i >= 0 && n < len(kept); i-- {
+		b := s.recent[i].RequestBody
+		if !s.recent[i].RequestTruncated || len(b) != callBodyLimit {
+			continue
+		}
+		for _, k := range kept[:n] {
+			if unsafe.StringData(k) == unsafe.StringData(b) {
+				continue scan
+			}
+		}
+		kept[n] = b
+		n++
+	}
+	s.mu.Unlock()
+	const end = callBodyLimit - (1 << 10)
+	for _, b := range kept[:n] {
+		if b[end:] == string(p[end:callBodyLimit]) && b[:end] == string(p[:end]) {
+			return b, true
+		}
+	}
+	return captureRequestBody(p)
 }
 
 type captureResponseWriter struct {
