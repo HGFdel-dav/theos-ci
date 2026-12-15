@@ -545,6 +545,14 @@ func buildCodeAssist(r *Request, model, agent string) []byte {
 // the request goes out under is the one everything below is shaped from.
 // agent "vertex" is Vertex AI's request (buildVertex).
 func buildCodeAssistSent(r *Request, sent, agent string) []byte {
+	req := codeAssistRequestFields(r, sent, agent)
+	b, _ := json.Marshal(map[string]any{"model": sent, "request": req})
+	return b
+}
+
+// codeAssistRequestFields builds a fresh request for each attempt. The
+// caller can arrange its fields without changing r or another attempt.
+func codeAssistRequestFields(r *Request, sent, agent string) map[string]any {
 	r = responseInstructions(r)
 	ag := agent == "antigravity"
 	vx := agent == "vertex"
@@ -845,8 +853,7 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 	if len(gen) > 0 {
 		req["generationConfig"] = gen
 	}
-	b, _ := json.Marshal(map[string]any{"model": sent, "request": req})
-	return b
+	return req
 }
 
 // googleToolsFor are the client's Google tools (GoogleTools) the model

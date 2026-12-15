@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // ---- Google Gemini API (client side) ----------------------------------------
@@ -143,7 +144,32 @@ func buildGemini(r *Request, model string) ([]byte, error) {
 		return nil, err
 	}
 	req["model"] = model
-	return marshalBody(req, "")
+	return marshalSized(req)
+}
+
+// A freshly built turn of strings already has its final wire values.
+// Keep raw JSON (notably function arguments), numbers and invalid UTF-8
+// on the envelope round trip so their normalization stays unchanged.
+func geminiPlainValue(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return utf8.ValidString(x)
+	case map[string]any:
+		for k, elem := range x {
+			if !plainJSONKey(k) || !geminiPlainValue(elem) {
+				return false
+			}
+		}
+		return true
+	case []map[string]any:
+		for _, elem := range x {
+			if !geminiPlainValue(elem) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // geminiRequest is the request inside the Code Assist envelope that
@@ -153,8 +179,36 @@ func geminiRequest(r *Request, model, agent string) (map[string]any, error) {
 	var wrap struct {
 		Request map[string]any `json:"request"`
 	}
-	if err := json.Unmarshal(buildCodeAssistSent(r, model, agent), &wrap); err != nil {
+	fields := codeAssistRequestFields(r, model, agent)
+	// Leave placeholders for ordinary history. Restore it in place after
+	// decoding only the turns that need normalization and the options.
+	// Vertex continues to receive the original generic JSON shape.
+	var plain []map[string]any
+	if agent == "gemini" {
+		rows, _ := fields["contents"].([]map[string]any)
+		for i, row := range rows {
+			if row != nil && geminiPlainValue(row) {
+				if plain == nil {
+					plain = make([]map[string]any, len(rows))
+				}
+				plain[i], rows[i] = row, nil
+			}
+		}
+	}
+	b, _ := json.Marshal(map[string]any{"model": model, "request": fields})
+	if err := json.Unmarshal(b, &wrap); err != nil {
 		return nil, err
+	}
+	if plain != nil {
+		rows, _ := wrap.Request["contents"].([]any)
+		if len(rows) != len(plain) {
+			return nil, fmt.Errorf("invalid Gemini contents length")
+		}
+		for i, row := range plain {
+			if row != nil {
+				rows[i] = row
+			}
+		}
 	}
 	if wrap.Request == nil {
 		return nil, fmt.Errorf("empty Gemini request")

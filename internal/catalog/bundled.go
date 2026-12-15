@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	_ "embed"
+	"encoding/binary"
 	"encoding/json"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -45,15 +45,26 @@ var bundledOn = !testing.Testing()
 // kept for the life of the process it was 5.7 MB of an idle heap of ~40.
 func bundled() []byte {
 	bundledUnpacks.Add(1)
-	r, err := gzip.NewReader(bytes.NewReader(bundledGz))
+	return unpackBundledCatalog(bundledGz)
+}
+
+// The embedded single-member gzip records its expanded size in its last
+// four bytes. Use that only as a bounded allocation hint. Always read to
+// EOF for checksum verification, including any additional gzip members.
+func unpackBundledCatalog(data []byte) []byte {
+	r, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return nil
 	}
-	b, err := io.ReadAll(r)
-	if err != nil {
+	defer r.Close()
+	var buf bytes.Buffer
+	if n := binary.LittleEndian.Uint32(data[len(data)-4:]); n <= 16<<20 {
+		buf.Grow(int(n) + bytes.MinRead)
+	}
+	if _, err := buf.ReadFrom(r); err != nil {
 		return nil
 	}
-	return b
+	return buf.Bytes()
 }
 
 // bundledUnpacks counts bundled's unpacks, for a test.
