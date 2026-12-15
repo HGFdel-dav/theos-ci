@@ -1,0 +1,193 @@
+name: Magpie 1.0-44 candidate only
+'on':
+  push:
+    branches: ['magpie/ci-1.0-44-20261215']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  SOURCE: bd337e5bc93d00c218dc802add0b3a930bfe3651
+  VERSION: '1.0-44'
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+jobs:
+  gateway:
+    if: github.repository == 'HGFdel-dav/theos-ci' && github.event.created && github.run_attempt == 1
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: bd337e5bc93d00c218dc802add0b3a930bfe3651
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.26.8'
+          cache: false
+      - name: Check pinned source and toolchain
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse 'HEAD^{tree}')" = 5f1e9b892e4ed9ee5567a1999de91ca518461bf6
+          test "$(go env GOVERSION)" = go1.26.8
+          go version
+          go mod download
+          go mod verify
+          git diff --exit-code --name-only HEAD
+      - name: Require 7 new tests, 26 regressions and 4 race checks
+        env:
+          GOPROXY: 'off'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/proof"
+          python3 -I - <<'PY'
+          import json, subprocess, pathlib, os
+          added = ['TestGemini44WarmHistory', 'TestGemini44ToolsAndResult', 'TestGemini44TextAndEscapes', 'TestGemini44RejectBadInputs', 'TestGemini44Isolation']
+          catalog = ['TestCatalog44Embedded', 'TestCatalog44CheckEnd']
+          prior = '''TestRecentCallsShareACutStart TestGatewayMemoryRepeatedCuts
+          TestGatewayMemoryPlainReadAndMaskedNeighbor TestGatewayMemoryDropDuringComparison
+          TestGatewayMemoryExportCopy TestGatewayMemoryDequeuedReference TestGatewayMemoryConcurrentViews
+          TestKeptBodiesShareAConversation TestKeptBodiesShareOnlyMostOfOne
+          TestKeptBodyMaskedBesideSharers TestTooLongUnsaidSizesOnlyWhenAsked'''.split()
+          near = '''TestCaptureRequestBodyLimit TestRecentRingKeepsNoDroppedBodies
+          TestHiddenRequestTextIsNotKept TestHiddenRequestTextStillArchived
+          TestPromptTextKeepsOnlyTheLastBodies TestKeptImagesGoWithTheirBodies
+          TestBodyRoomGoneWaiterLeaves TestBodyRoomWaitsForARequestToEnd
+          TestBodyRoomRefusesAfterTheWait TestRestingGatewayHandsMemoryBack
+          TestBuildCodeAssistForGemini TestBuildCodeAssistForAntigravity TestCodeAssistToolImagesAfterEveryResponse
+          TestVertexToolCallsRoundTrip TestVertexGeminiClients'''.split()
+          race = ['TestGatewayMemoryConcurrentViews', 'TestBodyRoomGoneWaiterLeaves', 'TestGemini44Isolation', 'TestGemini44WarmHistory']
+          def gate(name, tests, flags, pkg='gateway'):
+              cmd = ['go','test','-json','-count=1','-timeout=12m',*flags,'-run','^('+'|'.join(tests)+')$','./internal/'+pkg]
+              p = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
+              states = {}
+              for line in p.stdout.splitlines():
+                  e = json.loads(line)
+                  if e.get('Output'): print(e['Output'],end='')
+                  if e['Action'] in ('pass','fail','skip') and e.get('Test') in tests:
+                      states.setdefault(e['Test'],[]).append(e['Action'])
+              if p.returncode or states != {k:['pass'] for k in tests}:
+                  raise SystemExit(f'{name}: incomplete or failed: {states}')
+              pathlib.Path(os.environ['RUNNER_TEMP'],'proof',name+'.json').write_text(json.dumps(states,indent=2))
+          gate('catalog',catalog,[],'catalog')
+          gate('added',added,[])
+          gate('prior',prior,[])
+          gate('adjacent',near,[])
+          gate('race',race,['-race'])
+          PY
+      - name: Build only the pinned Go gateway; preserve host and Bun from 42
+        env:
+          GOPROXY: 'off'
+        run: |
+          set -euo pipefail
+          git diff --exit-code --name-only HEAD
+          go run ./build/assetpack internal/gui/assets internal/gui/assets.zip
+          git diff --exit-code --name-only HEAD
+          test -z "$(git status --porcelain --untracked-files=normal)"
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags 'nogui packedassets grpcnotrace' -trimpath -ldflags="-s -w -X main.version=$VERSION" -o "$RUNNER_TEMP/gateway" .
+          mv "$RUNNER_TEMP/proof" proof
+          xcrun vtool -set-build-version ios 15.0 15.5 -replace -output magpie "$RUNNER_TEMP/gateway"
+          otool -L magpie | awk 'NR > 1 {print $1}' > "$RUNNER_TEMP/libs"
+          while IFS= read -r lib; do
+            case "$lib" in
+              */Versions/*/*) xcrun install_name_tool -change "$lib" "$(printf '%s' "$lib" | sed -E 's#/Versions/[^/]+/#/#')" magpie ;;
+            esac
+          done < "$RUNNER_TEMP/libs"
+          codesign --force --sign - --timestamp=none --identifier ai.usemagpie.gateway magpie
+          codesign --verify --strict --verbose=2 magpie
+          test "$(lipo -archs magpie)" = arm64
+          xcrun vtool -show-build magpie | tee proof/platform.txt
+          grep -Eiq 'platform +IOS$' proof/platform.txt
+          grep -Eq 'minos +15\.0$' proof/platform.txt
+          otool -L magpie | tee proof/links.txt
+          if grep -q '/Versions/' proof/links.txt; then exit 1; fi
+          go version -m magpie > proof/buildinfo.txt
+          grep -F "vcs.revision=$SOURCE" proof/buildinfo.txt
+          grep -F 'vcs.modified=false' proof/buildinfo.txt
+          grep -Eq 'sdk +15\.5$' proof/platform.txt
+          printf '%s\n' "$SOURCE" "$VERSION" "$GITHUB_SHA" > proof/source.txt
+          shasum -a 256 magpie > proof/gateway.sha256
+          git diff --exit-code --name-only HEAD
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gateway-44-input
+          path: |
+            magpie
+            proof/
+          retention-days: 1
+          if-no-files-found: error
+  package:
+    needs: gateway
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: gateway-44-input
+          path: input
+      - name: Check inputs, replace only the gateway and package version, verify extracted candidate
+        run: |
+          set -euo pipefail
+          (cd input && sha256sum -c proof/gateway.sha256)
+          printf '%s\n' "$SOURCE" "$VERSION" "$GITHUB_SHA" | cmp - input/proof/source.txt
+          curl -q -fsS --proto '=https' --max-time 180 -o original.deb 'https://raw.githubusercontent.com/Niubiprass/Niubiprass.github.io/fdf9928bd71ce372e9bc26e16db78afbc00753d0/debs/magpie-ios.deb'
+          echo 'cd1df2920e142276db81cf7f6de056a0ba27543e03fb6b3604a9cb777efd914a  original.deb' | sha256sum -c -
+          test "$(dpkg-deb -f original.deb Version)" = 1.0-42
+          dpkg-deb -R original.deb original
+          cp -a original stage
+          install -m 0755 input/magpie stage/usr/bin/magpie
+          sed -i 's/^Version: 1\.0-42$/Version: 1.0-44/' stage/DEBIAN/control
+          mkdir dist
+          pkg=dist/Magpie-1.0-44-iphoneos-arm64e.deb
+          dpkg-deb -Zxz --root-owner-group -b stage "$pkg"
+          dpkg-deb -I "$pkg"
+          dpkg-deb -c "$pkg"
+          test "$(dpkg-deb -f "$pkg" Package)" = ai.usemagpie.app
+          test "$(dpkg-deb -f "$pkg" Version)" = "$VERSION"
+          test "$(dpkg-deb -f "$pkg" Architecture)" = iphoneos-arm64e
+          dpkg-deb -x "$pkg" checked
+          dpkg-deb -e "$pkg" checked/DEBIAN
+          sh -n checked/DEBIAN/postinst
+          sh -n checked/DEBIAN/prerm
+          python3 -I - "$pkg" <<'PY'
+          import pathlib,stat,hashlib,sys,tarfile,subprocess
+          P=pathlib.Path
+          def check(ok,detail):
+              if not ok: raise SystemExit('Rejected: '+str(detail))
+          def manifest(root):
+              out={}
+              for p in P(root).rglob('*'):
+                  n=p.relative_to(root).as_posix()
+                  check(not p.is_symlink() and (p.is_file() or p.is_dir()), n)
+                  if p.is_file():
+                      with p.open('rb') as fd: out[n]=(stat.S_IMODE(p.stat().st_mode),hashlib.file_digest(fd,'sha256').hexdigest())
+              return out
+          a,b=manifest('original'),manifest('checked')
+          want={'DEBIAN/control','DEBIAN/postinst','DEBIAN/prerm','usr/bin/magpie','usr/bin/magpie-bun','usr/bin/bunshim.dylib'}
+          want.update('Applications/magpie.app/'+v for v in ('Info.plist','MagpieHost','AppIcon60x60@2x.png','AppIcon60x60@3x.png','AppIcon1024.png'))
+          check(set(a)==set(b)==want,'file list')
+          check({n for n in a if a[n]!=b[n]}=={'usr/bin/magpie','DEBIAN/control'},'unexpected changes')
+          check(P('checked/DEBIAN/control').read_bytes()==P('original/DEBIAN/control').read_bytes().replace(b'Version: 1.0-42\n',b'Version: 1.0-44\n'),'control')
+          for n in want:
+              mode=0o644 if n.endswith(('.plist','.png','/control')) else 0o755
+              check(b[n][0]==mode,n)
+          for flag in ['--ctrl-tarfile','--fsys-tarfile']:
+              with subprocess.Popen(['dpkg-deb',flag,sys.argv[1]],stdout=subprocess.PIPE) as proc:
+                  with tarfile.open(fileobj=proc.stdout,mode='r|') as t:
+                      for item in t: check(item.uid==item.gid==0 and (item.isfile() or item.isdir()),item.name)
+                  proc.stdout.read()
+                  check(proc.wait()==0,flag)
+          for n in sorted(b): print(b[n][1],n)
+          PY
+          cmp input/magpie checked/usr/bin/magpie
+          cp -R input/proof dist/
+          (cd dist && sha256sum *.deb proof/* > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: magpie-1.0-44-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
