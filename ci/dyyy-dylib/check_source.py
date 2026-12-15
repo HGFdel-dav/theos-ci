@@ -2,7 +2,7 @@
 """Reuse the approved committed-input gate on the separately pinned source checkout."""
 from pathlib import Path
 import argparse,hashlib,json,subprocess,sys
-COMMIT='1ef2180b13ab4e57c0a5b2e4fd59eb1181f494a3'
+COMMIT='e72818da0eb0647841e07e2eaaeb31bb887aa8a9'
 VERSION='41.1.28'
 def check(root):
  root=Path(root).resolve()

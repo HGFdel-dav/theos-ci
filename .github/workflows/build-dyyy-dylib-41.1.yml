@@ -2,7 +2,7 @@ name: DYYY arm64e dylib
 
 on:
   push:
-    branches: [dyyy-dylib-41.1.28-preview-diagnostic-20261215]
+    branches: [dyyy-dylib-41.1.28-preview-order-20261215]
     paths:
       - '.github/workflows/build-dyyy-dylib-41.1.yml'
       - 'ci/dyyy-dylib/**'
@@ -13,7 +13,7 @@ permissions:
 
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  SOURCE_COMMIT: 1ef2180b13ab4e57c0a5b2e4fd59eb1181f494a3
+  SOURCE_COMMIT: e72818da0eb0647841e07e2eaaeb31bb887aa8a9
   PRODUCT_VERSION: 41.1.28
 
 jobs:
@@ -31,7 +31,7 @@ jobs:
       - name: Checkout exact approved DYYY source
         uses: actions/checkout@v4
         with:
-          ref: 1ef2180b13ab4e57c0a5b2e4fd59eb1181f494a3
+          ref: e72818da0eb0647841e07e2eaaeb31bb887aa8a9
           path: source
           fetch-depth: 0
           persist-credentials: false
