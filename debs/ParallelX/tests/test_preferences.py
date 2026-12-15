@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Specification mirror for the clone-account visibility store.
 
-On device the store is a preferences domain written through CFPreferences, so
-cfprefsd places the file in the active root's Library/Preferences and the store
-never assembles or canonicalises a path. The 0.6 build did assemble one and had
-every write refused ("prefs escaped active root"), which also left the dock menu
-with nothing to inject.
+The model checks snapshot/notification behavior. The account document is
+now accessed in a pinned directory, not through the native ARC preferences
+service. See test_account_storage for executable file IO and Foundation tests.
 
 The model below mirrors the C contract: read the domain once, default to
 visible, fail closed before the first load, keep the last good snapshot when a
@@ -40,11 +38,11 @@ def read(rel):
 
 
 class Store(object):
-    """Mirror of PXClonePrefs: one preferences domain, no paths of our own."""
+    """Mirror of PXClonePrefs: one account snapshot and optional older copies."""
 
     def __init__(self, domain=None, files=None, mtimes=None, fail_write=False,
                  fail_readback=False, before_readback=None):
-        self.domain = domain            # what cfprefsd holds (None = never written)
+        self.domain = domain            # account payload (None = never written)
         self.files = dict(files or {})  # older file-based copies, by path
         self.mtimes = dict(mtimes or {})
         self.current = CURRENT
@@ -327,17 +325,21 @@ class MigrationTests(unittest.TestCase):
 def legacy_key_small():
     return "m.qidian.QDReaderAppStore#clone-a"
 class SourceGuards(unittest.TestCase):
-    """Pins the mechanism, so a future edit cannot bring the path back."""
+    """Pin the shared file backend separately from native menu selection."""
 
-    def test_store_uses_the_preferences_domain(self):
-        source = read("Common/PXClonePrefs.m")
-        self.assertIn("PXClonePrefsStoreDomain", source)
-        self.assertIn("CFPreferencesCopyAppValue", source)
-        self.assertIn("CFPreferencesSetAppValue", source)
-        self.assertIn("CFPreferencesAppSynchronize", source)
-        for banned in ("PXCloneEnsureStorage", "flock(", "O_NOFOLLOW",
-                       "escaped active root", "writeToFile"):
-            self.assertNotIn(banned, source, banned)
+    def test_both_roles_use_one_file_and_only_native_menu_uses_preferences(self):
+        source = read('Common/PXClonePrefs.m')
+        io = read('Common/PXAccountStorageIO.h')
+        self.assertIn('PXAccountAccess(nil,nil,error)', source)
+        self.assertIn('PXAccountAccess(store,expected,error)', source)
+        self.assertNotIn('CFPreferencesSet', source)
+        self.assertNotIn('realpath(relative',source)
+        self.assertEqual(source.count('CFPreferencesCopyAppValue('),1)
+        self.assertIn('CFSTR("applications"), CFSTR("com.moxuan.parallelx")',source)
+        self.assertIn('PX_ACCOUNT_FILE "com.niubiprass.clonex.plist"',io)
+        self.assertIn('PXCloneReadTraceAt(directory,PX_ACCOUNT_FILE',source)
+        self.assertIn('PXCloneWriteTraceAt(f->directory,PX_ACCOUNT_FILE',io)
+        self.assertNotIn('writeToFile:',source)
 
     def test_store_domain_matches_the_prefs_file_name(self):
         source = read("Common/PXClonePrefs.m")

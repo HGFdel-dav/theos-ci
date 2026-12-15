@@ -88,11 +88,17 @@ class PickerWiring(unittest.TestCase):
         self.assertNotIn('CFPreferences',refresh)
 
     def test_scope_and_first_read_fail_closed(self):
-        writer = PREFS.split('static BOOL PXWriteDomainStore(')[1].split('\n}')[0]
-        self.assertLess(writer.index('PXVerifiedDomainPath(error)'),writer.index('CFPreferencesSetAppValue'))
-        self.assertIn('PXSameDictionary(disk[PXStoreKey], store)',writer)
-        self.assertIn('chosen.st_ino != mapped.st_ino',PREFS)
-        self.assertIn('!PXClonePathIsUnderAppGroup(physical)',PREFS)
+        io = (ROOT/'Common/PXAccountStorageIO.h').read_text()
+        writer = PREFS.split('static NSDictionary *PXAccountAccess(')[1].split('\n}')[0]
+        self.assertLess(writer.index('PXAccountOpen('),writer.index('PXAccountCommit('))
+        self.assertLess(writer.index('PXSameDictionary(expected,old)'),writer.index('PXAccountCommit('))
+        self.assertLess(writer.index('PXAccountCommit('),writer.index('isEqualToDictionary:verified'))
+        self.assertIn('PXWM_STORE_RUNTIME_ONLY',writer)
+        self.assertIn('a.st_dev == b.st_dev && a.st_ino == b.st_ino',io)
+        self.assertIn('!PXCloneRootIsAppGroup(root)',io)
+        self.assertIn('!PXClonePathIsContained(root,parent)',io)
+        self.assertIn('PXAccountCheck(f,root,parent)',io)
+        self.assertIn('O_NOFOLLOW',io)
         self.assertNotIn('/var/mobile/Library/Preferences',PREFS)
         self.assertIn('if (!PXClonePrefs.shared.isLoaded)',UI)
         self.assertIn('if (!desired[identifier] && (known[identifier] || !row[@"app"]))',MENU)

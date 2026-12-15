@@ -1,6 +1,7 @@
 #import "PXClonePrefs.h"
 #import "PXClonePaths.h"
-#import "PXCloneRootPolicy.h"
+#import "PXAccountStorageIO.h"
+#import "PXWindowMemoryStore.h"
 #import "PXCloneIdentifier.h"
 #include <limits.h>
 #include <stdlib.h>
@@ -78,31 +79,130 @@ static NSDictionary * _Nullable PXReadDictionary(NSString *path, NSError **error
 }
 
 static BOOL PXSameDictionary(NSDictionary *a, NSDictionary *b) {
-    return a == b || [a isEqualToDictionary:b];
+    return a == b || (a && b && [a isEqualToDictionary:b]);
 }
 
-// The store lives in a preferences domain, so cfprefsd writes the file into the
-// active root's Library/Preferences - the same directory the tweak reads. No path
-// is assembled or canonicalised here, which is what the old file store got wrong.
+// The original file name and CXStore wrapper stay compatible with 0.128.
+// Account IO has exactly one authority; CFPreferences still owns the distinct
+// native ARC menu. Never mix cached domain values with direct file writes.
 NSString *const PXClonePrefsStoreDomain = @"com.niubiprass.clonex";
-
 static NSString *const PXStoreKey = @"CXStore";
 
-static NSDictionary * _Nullable PXReadDomainStore(NSError **error) {
-    if (!CFPreferencesAppSynchronize((__bridge CFStringRef)PXClonePrefsStoreDomain)) {
-        if (error) *error = PXPrefsError(PXClonePrefsErrorReadFailed, @"preferences domain synchronization failed");
+static void PXAccountDiagnostic(NSString *event, NSDictionary *details) {
+    // Existing bounded, user-switchable diagnostics. Never pass a key, name,
+    // bundle, container ID, full path or serialized settings here.
+    [PXWindowMemoryStore.shared diagnostic:event details:details];
+}
+
+static NSError *PXAccountFailure(PXClonePrefsError code, NSInteger step, NSString *message, int status) {
+    NSString *text = [NSString stringWithFormat:@"%@（A%02ld，%d）", message,(long)step,status];
+    return [NSError errorWithDomain:PXClonePrefsErrorDomain code:code userInfo:@{
+        NSLocalizedDescriptionKey:text, @"step":@(step), @"status":@(status)}];
+}
+
+static NSDictionary *PXAccountDocument(int directory, NSError **error) {
+    void *bytes = NULL; size_t length = 0; int status = 0;
+    PXCloneTraceReadResult state = PXCloneReadTraceAt(directory,PX_ACCOUNT_FILE,&bytes,&length,&status);
+    if (state == PXCloneTraceReadMissing) return nil;
+    if (state != PXCloneTraceReadOK) {
+        if (error) *error = PXAccountFailure(PXClonePrefsErrorReadFailed,3,@"账号设置文件无法读取",status);
         return nil;
     }
-    CFPropertyListRef raw = CFPreferencesCopyAppValue((__bridge CFStringRef)PXStoreKey,
-                                                      (__bridge CFStringRef)PXClonePrefsStoreDomain);
-    if (!raw) return nil;
-    id value = CFBridgingRelease(raw);
-    if (![value isKindOfClass:NSDictionary.class]) {
-        if (error) *error = PXPrefsError(PXClonePrefsErrorCorruptStore,
-                                         @"preferences domain holds a non-dictionary store");
+    NSData *data = [NSData dataWithBytesNoCopy:bytes length:length freeWhenDone:YES];
+    id doc = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
+    if (![doc isKindOfClass:NSDictionary.class] ||
+        (doc[PXStoreKey] && ![doc[PXStoreKey] isKindOfClass:NSDictionary.class])) {
+        if (error) *error = PXAccountFailure(PXClonePrefsErrorCorruptStore,4,@"账号设置格式异常，未覆盖",EINVAL);
         return nil;
     }
-    return (NSDictionary *)value;
+    return doc;
+}
+
+// Readers never create directories, files or locks. Only the Settings worker
+// can commit; it rechecks the previous value while holding the on-disk lock.
+static NSDictionary *PXAccountAccess(NSDictionary *replacement, NSDictionary *expected, NSError **error) {
+    BOOL writer = replacement != nil;
+#if defined(PXWM_STORE_RUNTIME_ONLY)
+    if (writer) {
+        if (error) *error = PXAccountFailure(PXClonePrefsErrorWriteFailed,1,@"账号设置仅允许由设置页保存",EPERM);
+        return nil;
+    }
+#endif
+    NSString *root = PXCloneActiveRoot(NULL);
+    NSString *file = PXCloneCurrentPrefsPath(NULL);
+    NSString *parent = file.stringByDeletingLastPathComponent;
+    if (!root.length || !parent.length || ![file.lastPathComponent isEqualToString:@PX_ACCOUNT_FILE] ||
+        !PXCloneValidateRoot(root,NULL)) {
+        if (error) *error = PXAccountFailure(PXClonePrefsErrorReadFailed,1,@"无法确认账号保存位置",EINVAL);
+        return nil;
+    }
+    const char *base = root.fileSystemRepresentation, *folder = parent.fileSystemRepresentation;
+    if (!base || !folder) {
+        if (error) *error = PXAccountFailure(PXClonePrefsErrorReadFailed,1,@"账号设置位置无法解析",EINVAL);
+        return nil;
+    }
+    PXAccountFiles files;
+    int rc = PXAccountOpen(&files,base,folder,writer);
+    if (rc) {
+        if (error) *error = PXAccountFailure(writer ? PXClonePrefsErrorWriteFailed : PXClonePrefsErrorReadFailed,
+            writer ? 2 : 10,writer ? @"无法锁定账号设置目录" : @"无法打开账号设置目录",rc);
+        return nil;
+    }
+    @try {
+        NSError *failure = nil;
+        NSDictionary *document = PXAccountDocument(files.directory,&failure);
+        if (failure) { if (error) *error = failure; return nil; }
+        NSDictionary *old = document[PXStoreKey] ?: document;
+        rc = PXAccountCheck(&files,base,folder);
+        if (rc) {
+            if (error) *error = PXAccountFailure(PXClonePrefsErrorReadFailed,5,@"账号目录已变化，请重新进入",rc);
+            return nil;
+        }
+        if (!writer) return old;
+        if (!PXSameDictionary(expected,old)) {
+            if (error) *error = PXAccountFailure(PXClonePrefsErrorWriteFailed,6,@"账号设置已变化，未覆盖，请重新进入",EAGAIN);
+            return nil;
+        }
+        NSMutableDictionary *next = [document mutableCopy] ?: [NSMutableDictionary dictionary];
+        next[PXStoreKey] = replacement;
+        if (!document[PXStoreKey]) {
+            // A flat legacy file is promoted once. Keep unknown sibling keys.
+            [next removeObjectForKey:PXHiddenKey];
+            [next removeObjectForKey:@"CXSelectionResets"];
+        }
+        NSData *data = [NSPropertyListSerialization dataWithPropertyList:next
+                         format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+        if (!data.length || data.length > PXCloneTraceReadLimit) {
+            if (error) *error = PXAccountFailure(PXClonePrefsErrorWriteFailed,7,@"账号设置不能编码或超出大小限制",data.length ? EFBIG : EINVAL);
+            return nil;
+        }
+        bool afterWrite = false;
+        rc = PXAccountCommit(&files,base,folder,data.bytes,data.length,&afterWrite);
+        if (rc) {
+            if (error) *error = afterWrite ?
+                PXAccountFailure(PXClonePrefsErrorReadbackMismatch,9,@"写入后未确认，请重新进入核对",rc) :
+                PXAccountFailure(PXClonePrefsErrorWriteFailed,8,@"账号设置未写入",rc);
+            return nil;
+        }
+        NSDictionary *verified = PXAccountDocument(files.directory,&failure);
+        rc = PXAccountCheck(&files,base,folder);
+        if (rc || failure || !verified || ![next isEqualToDictionary:verified]) {
+            if (error) *error = PXAccountFailure(PXClonePrefsErrorReadbackMismatch,9,@"读回不一致，请重新进入核对",rc ?: EIO);
+            return nil;
+        }
+        return verified[PXStoreKey];
+    } @finally {
+        PXAccountClose(&files);
+    }
+}
+
+static NSDictionary *PXReadDomainStore(NSError **error) {
+    return PXAccountAccess(nil,nil,error);
+}
+static BOOL PXWriteDomainStore(NSDictionary *store, NSDictionary *expected, NSError **error) {
+    if (!store) return NO;
+    NSDictionary *verified = PXAccountAccess(store,expected,error);
+    return verified && [store isEqualToDictionary:verified];
 }
 
 static NSNumber *PXCloneNativeMenuContains(NSString *identifier) {
@@ -114,59 +214,6 @@ static NSNumber *PXCloneNativeMenuContains(NSString *identifier) {
     if (![value isKindOfClass:NSArray.class]) return nil;
     for (id item in (NSArray *)value) if (![item isKindOfClass:NSString.class]) return nil;
     return @([(NSArray *)value containsObject:identifier]);
-}
-
-static NSString *PXVerifiedDomainPath(NSError **error) {
-    NSString *path = PXCloneCurrentPrefsPath(error);
-    NSString *root = PXCloneActiveRoot(error);
-    if (!path.length || !root.length) return nil;
-    NSString *directory = path.stringByDeletingLastPathComponent;
-    if (!PXCloneRootIsAppGroup(root.fileSystemRepresentation) ||
-        !PXClonePathIsContained(root.fileSystemRepresentation, directory.fileSystemRepresentation)) {
-        if (error) *error = PXPrefsError(PXClonePrefsErrorWriteFailed, @"当前偏好目录不属于已选隐根，未写入。");
-        return nil;
-    }
-    // Only compare the process's logical view with our shared, resolved root.
-    // Neither directory is ever passed to the preferences writer as a path.
-    NSString *relative = [directory substringFromIndex:root.length];
-    char physical[PATH_MAX], logical[PATH_MAX];
-    struct stat chosen, mapped;
-    if (!realpath(directory.fileSystemRepresentation, physical) ||
-        !realpath(relative.fileSystemRepresentation, logical) ||
-        stat(physical, &chosen) != 0 || stat(logical, &mapped) != 0 ||
-        chosen.st_dev != mapped.st_dev || chosen.st_ino != mapped.st_ino ||
-        !PXClonePathIsUnderAppGroup(physical)) {
-        if (error) *error = PXPrefsError(PXClonePrefsErrorWriteFailed, @"偏好目录未确认位于当前隐根，未写入");
-        return nil;
-    }
-    struct stat leaf;
-    int status = lstat(path.fileSystemRepresentation, &leaf);
-    if ((status < 0 && errno != ENOENT) || (status == 0 && !S_ISREG(leaf.st_mode))) {
-        if (error) *error = PXPrefsError(PXClonePrefsErrorWriteFailed, @"偏好目标不是普通文件，未写入");
-        return nil;
-    }
-    return path;
-}
-
-static BOOL PXWriteDomainStore(NSDictionary *store, NSError **error) {
-    NSString *verifiedPath = PXVerifiedDomainPath(error);
-    if (!verifiedPath) return NO;
-    CFPreferencesSetAppValue((__bridge CFStringRef)PXStoreKey,
-                             (__bridge CFPropertyListRef)store,
-                             (__bridge CFStringRef)PXClonePrefsStoreDomain);
-    for (int attempt = 0; attempt < 2; attempt++) {
-        if (CFPreferencesAppSynchronize((__bridge CFStringRef)PXClonePrefsStoreDomain) &&
-            PXSameDictionary(PXReadDomainStore(NULL), store)) {
-            NSString *readPath = PXVerifiedDomainPath(NULL);
-            NSDictionary *disk = readPath ? PXReadDictionary(readPath, NULL) : nil;
-            if ([readPath isEqual:verifiedPath] && [disk[PXStoreKey] isKindOfClass:NSDictionary.class] &&
-                PXSameDictionary(disk[PXStoreKey], store)) return YES;
-        }
-        usleep(20000);
-    }
-    if (error) *error = PXPrefsError(PXClonePrefsErrorReadbackMismatch,
-                                     @"写入后未能确认保存结果，请重新进入此页核对。");
-    return NO;
 }
 
 // Unknown keys are kept (forward compatibility); the hidden list is normalised.
@@ -229,6 +276,8 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
     NSDictionary *_snapshot;
     NSError *_storageError;
     NSString *_loadedRoot;
+    NSUInteger _tapSerial;
+    BOOL _legacyPreview; // worker only: waiting for the Settings importer
     BOOL _loaded;
     BOOL _reloadQueued;
     int _notifyToken;
@@ -334,14 +383,20 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
         NSString *key = PXVisibleKey(bundle, container);
         NSString *identifier = PXCloneVirtualIdentifierForBundle(bundle, container);
         NSError *error = nil;
+        NSUInteger serial = ++self->_tapSerial;
+        PXAccountDiagnostic(@"account_switch_request",@{@"serial":@(serial),@"on":@(visible)});
         BOOL ok = [self _mutateVisibility:visible key:key selectionID:identifier error:&error];
+        int posted = -1;
         if (ok) {
-            int token = 0;
-            notify_post(PXClonePrefsNotification.UTF8String);
-            (void)token;
+            posted = notify_post(PXClonePrefsNotification.UTF8String);
         } else {
             [self _setError:error];
         }
+        NSNumber *revision = self.snapshot[@"CXAccountRevision"];
+        PXAccountDiagnostic(ok ? @"account_switch_verified" : @"account_switch_failed",
+            @{@"serial":@(serial),@"on":@(visible),@"code":@(error.code),@"post":@(posted),
+              @"revision":ok && [revision isKindOfClass:NSNumber.class] ? revision : @0,
+              @"step":error.userInfo[@"step"] ?: @0,@"status":error.userInfo[@"status"] ?: @0});
         [self _finishOnMain:done ok:ok error:error];
     });
 }
@@ -368,7 +423,14 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
         _reloadQueued = NO;
         [_lock unlock];
         NSError *error = nil;
-        if (![self _loadLockedWithError:&error]) [self _setError:error];
+        BOOL ok = [self _loadLockedWithError:&error];
+        if (!ok) [self _setError:error];
+#if defined(PXWM_STORE_RUNTIME_ONLY)
+        NSNumber *revision = self.snapshot[@"CXAccountRevision"];
+        PXAccountDiagnostic(@"account_runtime_reload",@{@"loaded":@(ok),@"code":@(error.code),
+            @"revision":ok && [revision isKindOfClass:NSNumber.class] ? revision : @0,
+            @"step":error.userInfo[@"step"] ?: @0,@"status":error.userInfo[@"status"] ?: @0});
+#endif
     });
 }
 
@@ -379,8 +441,12 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
 
 - (void)_setError:(NSError *)error {
     [_lock lock];
+    BOOL changed = !_storageError || _storageError.code != error.code ||
+        ![_storageError.localizedDescription isEqual:error.localizedDescription];
     _storageError = error;
     [_lock unlock];
+    if (changed && error) PXAccountDiagnostic(@"account_storage_error",@{
+        @"code":@(error.code),@"step":error.userInfo[@"step"] ?: @0,@"status":error.userInfo[@"status"] ?: @0});
 }
 
 - (void)_publish:(NSDictionary *)snapshot root:(NSString *)root {
@@ -393,7 +459,7 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
     [_lock unlock];
 }
 
-// Must run on the worker. Returns NO with an error; never publishes defaults.
+// Only a confirmed absent store may yield fresh-install defaults.
 - (BOOL)_loadLockedWithError:(NSError **)error {
     NSError *readError = nil;
     NSDictionary *stored = PXReadDomainStore(&readError);
@@ -402,9 +468,16 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
         return NO;
     }
     if (stored) {
+        _legacyPreview = NO;
         NSDictionary *normalized = PXCloneNormalizedStore(stored, error);
         if (!normalized) return NO;
         [self _publish:normalized root:PXClonePrefsStoreDomain];
+        return YES;
+    }
+    // A read-only runtime can see a legacy snapshot before Settings opens.
+    // Repeated refreshes must keep that preview until a real file appears.
+    if (_legacyPreview && self.isLoaded) {
+        [self _publish:self.snapshot root:PXClonePrefsStoreDomain];
         return YES;
     }
     // Do not replace a previously populated store on a transient missing read.
@@ -412,12 +485,15 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
         if (error) *error = PXPrefsError(PXClonePrefsErrorReadFailed, @"原设置暂时读不到，请稍后再试。");
         return NO;
     }
+    // A still-empty active file does not justify scanning legacy roots on
+    // each menu refresh. A later real file will still be noticed above.
+    if (self.isLoaded) { [self _publish:@{} root:PXClonePrefsStoreDomain]; return YES; }
     return [self _importLegacyStoreWithError:error];
 }
 
-// The domain is empty, so this is a fresh install or an upgrade from the old
-// file-based store. Import the newest readable copy once, then keep using the
-// domain. A copy that changed while we were writing is left alone; verified
+// The active file is absent. Only Settings may import legacy copies.
+// A late arrival in the active location wins over any migration candidate.
+// Read back before any cleanup. A copy that changed while we were writing is left alone; verified
 // copies are removed so a later re-jailbreak cannot resurrect stale data, and any
 // failure leaves every source file untouched.
 - (BOOL)_importLegacyStoreWithError:(NSError **)error {
@@ -470,8 +546,24 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
         return YES;
     }
 
+    // A new active file may have appeared after the initial ENOENT.
+    if (probe == 0) {
+        NSDictionary *active = PXReadDomainStore(error);
+        NSDictionary *checked = active ? PXCloneNormalizedStore(active,error) : nil;
+        if (!checked) {
+            if (!active && error && !*error) *error = PXPrefsError(PXClonePrefsErrorReadFailed,@"账号设置已变化，请重新进入。");
+            return NO;
+        }
+        [self _publish:checked root:PXClonePrefsStoreDomain];
+        return YES;
+    }
+#if defined(PXWM_STORE_RUNTIME_ONLY)
+    _legacyPreview = YES;
+    [self _publish:chosen root:PXClonePrefsStoreDomain];
+    return YES;
+#else
     NSError *writeError = nil;
-    if (!PXWriteDomainStore(chosen, &writeError)) {
+    if (!PXWriteDomainStore(chosen, nil, &writeError)) {
         if (error) *error = writeError;
         return NO;
     }
@@ -494,11 +586,13 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
     }
 
     [self _publish:readback root:PXClonePrefsStoreDomain];
+    notify_post(PXClonePrefsNotification.UTF8String);
     return YES;
+#endif
 }
 
-// Must run on the worker. Read-modify-write against the domain; the published
-// snapshot only moves once the domain read back what was written.
+// Worker-only. Commit against the previously read value and publish only
+// after a fresh read of the account document agrees with the requested change.
 - (BOOL)_mutateVisibility:(BOOL)visible key:(NSString *)key
              selectionID:(NSString *)identifier error:(NSError **)error {
     // A failed first read/migration is not permission to replace an unknown
@@ -543,9 +637,11 @@ static BOOL PXCloneFingerprintIsNewer(NSDictionary *a, NSDictionary *b) {
         else [dictionary removeObjectForKey:@"CXSelectionResets"];
     }
     dictionary[PXHiddenKey] = [hidden sortedArrayUsingSelector:@selector(compare:)];
+    // Short-lived correlation number only. Not derived from account data.
+    dictionary[@"CXAccountRevision"] = @(1ULL + arc4random());
 
     NSError *writeError = nil;
-    if (!PXWriteDomainStore(dictionary, &writeError)) {
+    if (!PXWriteDomainStore(dictionary, current, &writeError)) {
         if (error) *error = writeError;
         return NO;
     }

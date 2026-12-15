@@ -138,7 +138,11 @@ static NSDictionary *PXReadDomainStore(NSError **error) {
     Event(@"STORE_READ");
     @synchronized (DomainLock) { return [Domain copy]; }
 }
-static BOOL PXWriteDomainStore(NSDictionary *store, NSError **error) {
+static void PXAccountDiagnostic(NSString *event, NSDictionary *details) {
+    (void)event; (void)details;
+}
+static BOOL PXWriteDomainStore(NSDictionary *store, NSDictionary *expected, NSError **error) {
+    (void)expected;
     BOOL pause; NSString *plan;
     @synchronized (DomainLock) {
         ++WriteCount; pause = GateNextWrite; GateNextWrite = NO;
