@@ -78,7 +78,7 @@ jobs:
           brew install ldid xz dpkg
           git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
-          git clone --depth 1 --filter=blob:none --sparse https://github.com/xybp888/iOS-SDKs.git "$HOME/iossdks"
+          git clone --depth 1 --filter=blob:none --sparse --branch iOS27.2-SDKs https://github.com/xybp888/iOS-SDKs.git "$HOME/iossdks"
           test "$(git -C "$HOME/iossdks" rev-parse HEAD)" = 4a48e5409f8ea6ac422c44d91b86fa0f8ae010ff
           git -C "$HOME/iossdks" sparse-checkout set iPhoneOS15.5.sdk
           mkdir -p "$HOME/theos/sdks"
