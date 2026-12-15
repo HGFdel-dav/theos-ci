@@ -42,7 +42,7 @@ def extract():
     methods=[method(c,s) for s in SIGS]; geoms=[method(g,s) for s in GEOM]
     return c,g,props,methods,geoms
 
-def run(outdir, source=SOURCE, mode='native', mutant=None):
+def run(outdir, source=SOURCE, mode='native', mutant=None, render_transform=None):
     global SOURCE
     SOURCE=Path(source)
     outdir=Path(outdir)
@@ -89,7 +89,8 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
             raw=raw.replace('[(id<DYYYLiveMediaAccess>)container mediaContainer]!=media) return;','NO) return;',1)
         with tempfile.TemporaryDirectory(prefix='dyyy-ui-mutant-') as td:
             cand=Path(td);shutil.copy2(SOURCE/'DYYYFullscreenGeometry.m',cand/'DYYYFullscreenGeometry.m');(cand/'DYYYFullscreenCoordinator.m').write_text(raw)
-            return run(outdir,cand,mode,None)
+            for header in SOURCE.glob('*.h'):shutil.copy2(header,cand/header.name)
+            return run(outdir,cand,mode,None,render_transform)
     outdir.mkdir(parents=True,exist_ok=False)
     c,g,props,methods,geoms=extract()
     files={p.name:digest(p.read_bytes()) for p in [SOURCE/'DYYYFullscreenCoordinator.m',SOURCE/'DYYYFullscreenGeometry.m']}
@@ -148,6 +149,14 @@ def run(outdir, source=SOURCE, mode='native', mutant=None):
         text=text.replace('@property(assign) id ', '@property(strong) id ')
         text=text.replace('@property(assign) UIView','@property(strong) UIView').replace('@property(assign) UIWindow','@property(strong) UIWindow').replace('@property(assign) NSString','@property(strong) NSString').replace('@property(assign) id<','@property(strong) id<')
         text=text.replace('int main(void){','static int RunCases(void){')+'\nint main(void){@autoreleasepool{return RunCases();}}\n'
+    if render_transform is None and (ROOT/'ci/dyyy-preview-diagnostic/render.py').is_file():
+        import importlib.util
+        spec=importlib.util.spec_from_file_location('preview_render',ROOT/'ci/dyyy-preview-diagnostic/render.py')
+        bridge=importlib.util.module_from_spec(spec);spec.loader.exec_module(bridge)
+        render_transform=bridge.transform_for('off')
+    if render_transform is not None:
+        text=render_transform(text,SOURCE)
+        for header in SOURCE.glob('DYYYPreview*.h'):files[header.name]=digest(header.read_bytes())
     (outdir/'replay.m').write_text(text)
     manifest={'source_sha256':files,'extracted_methods':[{'signature':s,'sha256':digest(method(c,s).encode())} for s in SIGS], 'extracted_geometry':[{'signature':s,'sha256':digest(method(g,s).encode())} for s in GEOM], 'state_properties':[n for _,n in props], 'boundary':'GNU libobjc + fake UIKit/layout/dispatch; fake block ABI; weak references are strong aliases and are not validated; no Apple Foundation/ARC, true weak, UIKit or device proof.'}
     if mode=='native':manifest['boundary']='Apple Foundation/ARC and CoreGraphics; deterministic fake UIKit and queue, not an iOS build, real display or app scheduling.'

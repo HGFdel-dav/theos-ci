@@ -1,0 +1,21 @@
+{
+  "version": "41.1.28",
+  "parent": "a9f7fce36d56922dd85ae15aeecc7587307aeb23",
+  "paths": [
+    "ci/dyyy-preview-diagnostic-gate/ADDITIONS.json",
+    "ci/dyyy-preview-diagnostic-gate/PRODUCT-EDITS.json",
+    "ci/dyyy-preview-diagnostic-gate/inputs28.py",
+    "ci/dyyy-preview-diagnostic-gate/projection.py",
+    "ci/dyyy-preview-diagnostic-gate/run_ci28.py",
+    "ci/dyyy-preview-diagnostic-gate/test_scope.py",
+    "ci/dyyy-preview-diagnostic/capture.inc",
+    "ci/dyyy-preview-diagnostic/cases.inc",
+    "ci/dyyy-preview-diagnostic/evidence.py",
+    "ci/dyyy-preview-diagnostic/layout_trace.py",
+    "ci/dyyy-preview-diagnostic/render.py",
+    "ci/dyyy-preview-diagnostic/run.py",
+    "ci/dyyy-preview-diagnostic/test_evidence.py",
+    "debs/DYYY/DYYYPreviewDiagnostic.h",
+    "debs/DYYY/DYYYPreviewDiagnosticCore.h"
+  ]
+}

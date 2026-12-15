@@ -4,6 +4,7 @@
 #import "DYYYConstants.h"
 #import "DYYYUtils.h"
 #import "DYYYFloatingButtonCoordinator.h"
+#import "DYYYPreviewDiagnostic.h"
 #import "AwemeHeaders.h"
 #import <objc/runtime.h>
 #import <math.h>
@@ -160,7 +161,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 @end
 
 @implementation DYYYFullscreenCoordinator
-+ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.27"; }
++ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.28"; }
 + (BOOL)isLiveTransitionActiveForController:(UIViewController *)controller {
     for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
         UIView *root=controller.viewIfLoaded;
@@ -290,19 +291,29 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 + (UIView *)previewContentRoot:(UIView *)anchor controller:(UIViewController *)controller {
     Class pre=NSClassFromString(@"AWELiveNewPreStreamViewController");
     Class a=NSClassFromString(@"AWEElementStackView"), b=NSClassFromString(@"IESLiveStackView");
-    if (!pre || ![controller isKindOfClass:pre] || !anchor.window ||
-        !((a && [anchor isKindOfClass:a]) || (b && [anchor isKindOfClass:b]))) return nil;
+    if (DYYYPreviewDiagReject(!pre,DYYYPreviewReasonPreClass) ||
+        DYYYPreviewDiagReject(![controller isKindOfClass:pre],DYYYPreviewReasonController) ||
+        DYYYPreviewDiagReject(!anchor.window,DYYYPreviewReasonAnchorWindow) ||
+        DYYYPreviewDiagReject(!((a && [anchor isKindOfClass:a]) || (b && [anchor isKindOfClass:b])),DYYYPreviewReasonAnchorClass)) return nil;
     UIView *page=controller.viewIfLoaded,*root=nil;
-    if (!page || page.window!=anchor.window) return nil;
+    if (DYYYPreviewDiagReject(!page,DYYYPreviewReasonPageMissing) ||
+        DYYYPreviewDiagReject(page.window!=anchor.window,DYYYPreviewReasonPageWindow)) return nil;
     UIView *v=anchor;
     for (NSUInteger i=0;v && i<24;i++,v=v.superview) {
-        if (v.window!=anchor.window || v.hidden || v.alpha<0.01) return nil;
-        if (v==page) return root;
+        DYYYPreviewDiagAncestor();
+        if (DYYYPreviewDiagReject(v.window!=anchor.window,DYYYPreviewReasonAncestorWindow) ||
+            DYYYPreviewDiagReject(v.hidden,DYYYPreviewReasonHidden) ||
+            DYYYPreviewDiagReject(v.alpha<0.01,DYYYPreviewReasonAlpha)) return nil;
+        if (v==page) { if (!root) DYYYPreviewDiagMark(DYYYPreviewReasonNoStack);return root; }
         CGAffineTransform t=v.transform;
-        if (!isfinite(t.a)||!isfinite(t.d)||t.a<=0||t.d<=0||t.b!=0||t.c!=0||
-            !isfinite(t.tx)||!isfinite(t.ty)||[v isKindOfClass:[UIScrollView class]]) return nil;
+        if (DYYYPreviewDiagReject(!isfinite(t.a),DYYYPreviewReasonTransformA)||DYYYPreviewDiagReject(!isfinite(t.d),DYYYPreviewReasonTransformD)||
+            DYYYPreviewDiagReject(t.a<=0,DYYYPreviewReasonScaleA)||DYYYPreviewDiagReject(t.d<=0,DYYYPreviewReasonScaleD)||
+            DYYYPreviewDiagReject(t.b!=0,DYYYPreviewReasonTransformB)||DYYYPreviewDiagReject(t.c!=0,DYYYPreviewReasonTransformC)||
+            DYYYPreviewDiagReject(!isfinite(t.tx),DYYYPreviewReasonTranslateX)||DYYYPreviewDiagReject(!isfinite(t.ty),DYYYPreviewReasonTranslateY)||
+            DYYYPreviewDiagReject([v isKindOfClass:[UIScrollView class]],DYYYPreviewReasonAncestorScroll)) return nil;
         if ((a && [v isKindOfClass:a]) || (b && [v isKindOfClass:b])) root=v;
     }
+    DYYYPreviewDiagMark(DYYYPreviewReasonDepthOrDetached);
     return nil;
 }
 // The outer stack may have transparent padding. Only count visible foreground
@@ -312,27 +323,36 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     Class tag=NSClassFromString(@"AWELiveFeedLabelTagView");
     Class player=NSClassFromString(@"TTPlayerView2"), live=NSClassFromString(@"HTSLive4LayerContainerView");
     UIView *queue[32]={root}; NSUInteger count=1;
+    DYYYPreviewDiagNodesBegin();
     CGFloat left=INFINITY,top=INFINITY,right=-INFINITY,bottom=-INFINITY;
     for (NSUInteger i=0;i<count;i++) {
         UIView *v=queue[i];
-        if ((player && [v isKindOfClass:player]) || (live && [v isKindOfClass:live]) ||
-            [v isKindOfClass:[UIScrollView class]] || v.window!=window) return CGRectNull;
+        DYYYPreviewDiagNode();
+        if (DYYYPreviewDiagReject((player && [v isKindOfClass:player]),DYYYPreviewReasonPlayer) ||
+            DYYYPreviewDiagReject((live && [v isKindOfClass:live]),DYYYPreviewReasonLive) ||
+            DYYYPreviewDiagReject([v isKindOfClass:[UIScrollView class]],DYYYPreviewReasonScroll) ||
+            DYYYPreviewDiagReject(v.window!=window,DYYYPreviewReasonNodeWindow)) return CGRectNull;
         if (v.hidden || v.alpha<0.01) continue;
         if (v!=root && ([v isKindOfClass:[UILabel class]] || [v isKindOfClass:[UIControl class]] ||
             (guide && [v isKindOfClass:guide]) || (tag && [v isKindOfClass:tag]) || v.isAccessibilityElement)) {
+            DYYYPreviewDiagForeground(0);
             CGRect r=[v convertRect:v.bounds toView:window];
             if ([DYYYFullscreenGeometry isFiniteLayoutRect:r]) {
+                DYYYPreviewDiagForeground(1);
                 if (entry && guide && [v isKindOfClass:guide]) *entry=YES;
                 left=MIN(left,r.origin.x);top=MIN(top,r.origin.y);
                 right=MAX(right,CGRectGetMaxX(r));bottom=MAX(bottom,CGRectGetMaxY(r));
             }
         }
         for (UIView *child in v.subviews) {
-            if (count==32 || child.superview!=v) return CGRectNull;
+            if (DYYYPreviewDiagReject(count==32,DYYYPreviewReasonNodeLimit) ||
+                DYYYPreviewDiagReject(child.superview!=v,DYYYPreviewReasonChildParent)) return CGRectNull;
             queue[count++]=child;
+            DYYYPreviewDiagQueued();
         }
     }
-    if (right<=left || bottom<=top) return CGRectNull;
+    if (DYYYPreviewDiagReject(right<=left,DYYYPreviewReasonNoForegroundWidth) ||
+        DYYYPreviewDiagReject(bottom<=top,DYYYPreviewReasonNoForegroundHeight)) return CGRectNull;
     return CGRectMake(left,top,right-left,bottom-top);
 }
 + (BOOL)previewFeedFitsWindow:(UIView *)table target:(CGRect)target {
@@ -410,6 +430,9 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     });
 }
 + (void)updatePreviewContent:(UIView *)page {
+    DYYYPreviewDiagScope diagnostic;
+    DYYYPreviewDiagEnter(&diagnostic);
+    @try {
     DYYYFullscreenPlayerState *batch=objc_getAssociatedObject(page,@selector(state:));
     UIViewController *owner=batch.previewController;
     UIView *table=batch.previewList;
@@ -433,33 +456,43 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     for (UIView *root in roots) {
         DYYYFullscreenPlayerState *s=objc_getAssociatedObject(root,@selector(state:));
         UIView *parent=root.superview;
-        if (!s || s.applying || s.previewPage!=page) continue;
-        if (strip<=0 || !parent || [self previewContentRoot:root controller:owner]!=root ||
-            [DYYYUtils firstAvailableViewControllerFromView:root]!=owner) {
+        DYYYPreviewDiagRoot(root,parent);
+        if (DYYYPreviewDiagReject(!s,DYYYPreviewReasonStateMissing) ||
+            DYYYPreviewDiagReject(s.applying,DYYYPreviewReasonApplying) ||
+            DYYYPreviewDiagReject(s.previewPage!=page,DYYYPreviewReasonPageMismatch)) continue;
+        if (DYYYPreviewDiagReject(strip<=0,DYYYPreviewReasonStrip) ||
+            DYYYPreviewDiagReject(!parent,DYYYPreviewReasonParentMissing) ||
+            DYYYPreviewDiagReject([self previewContentRoot:root controller:owner]!=root,DYYYPreviewReasonRootMismatch) ||
+            DYYYPreviewDiagReject([DYYYUtils firstAvailableViewControllerFromView:root]!=owner,DYYYPreviewReasonOwnerMismatch)) {
             [self restorePreviewContent:root state:s];continue;
         }
-        if (n==8) return;
+        if (DYYYPreviewDiagReject(n==8,DYYYPreviewReasonGroupLimit)) return;
         CGPoint c=root.center;
-        if (!isfinite(c.x)||!isfinite(c.y)) return;
+        if (DYYYPreviewDiagReject(!isfinite(c.x),DYYYPreviewReasonCenterX)||DYYYPreviewDiagReject(!isfinite(c.y),DYYYPreviewReasonCenterY)) return;
         if (s.previewShifted && (s.previewParent!=parent || !CGPointEqualToPoint(c,s.previewAppliedCenter)))
             s.previewShifted=NO;
         CGPoint original=s.previewShifted?s.previewNativeCenter:c;
         BOOL entry=NO;
-        CGRect rect=[self previewContentBounds:root inWindow:w entry:&entry];
-        if (![DYYYFullscreenGeometry isFiniteLayoutRect:rect]) {
+        CGRect rect=DYYYPreviewDiagRect([self previewContentBounds:root inWindow:w entry:&entry],DYYYPreviewGeoForeground);
+        if (DYYYPreviewDiagReject(![DYYYFullscreenGeometry isFiniteLayoutRect:rect],DYYYPreviewReasonBoundsInvalid)) {
             [self restorePreviewContent:root state:s];continue;
         }
         CGPoint now=[parent convertPoint:c toView:w];
         CGPoint base=[parent convertPoint:original toView:w];
         rect.origin.y+=base.y-now.y;
-        if (![DYYYFullscreenGeometry isFiniteLayoutRect:rect] || !CGRectIntersectsRect(w.bounds,rect) ||
-            rect.origin.y<CGRectGetMidY(w.bounds) || CGRectGetMaxY(rect)>bottom+1) {
+        DYYYPreviewDiagRect(rect,DYYYPreviewGeoAdjusted);
+        if (DYYYPreviewDiagReject(![DYYYFullscreenGeometry isFiniteLayoutRect:rect],DYYYPreviewReasonAdjustedInvalid) ||
+            DYYYPreviewDiagReject(!CGRectIntersectsRect(w.bounds,rect),DYYYPreviewReasonOutsideWindow) ||
+            DYYYPreviewDiagReject(rect.origin.y<CGRectGetMidY(w.bounds),DYYYPreviewReasonMidline) ||
+            DYYYPreviewDiagReject(CGRectGetMaxY(rect)>bottom+1,DYYYPreviewReasonScreenBottom)) {
             [self restorePreviewContent:root state:s];continue;
         }
+        DYYYPreviewDiagMark(DYYYPreviewReasonAccepted);
         group[n]=root;boxes[n]=rect;native[n]=original;guides[n]=entry;
         overlap=MAX(overlap,CGRectGetMaxY(rect)-edge);
         n++;
     }
+    DYYYPreviewDiagEndRoots();
     if (!isfinite(overlap) || overlap>strip+1) return;
     // Mark the entry and the rows touching the navigation. If a separate title
     // lies in a moving row's path, carry it too. Only the small, measured
@@ -527,6 +560,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         });
     }
 #endif
+    } @finally { DYYYPreviewDiagLeave(&diagnostic); }
 }
 // Shared by settled feed and bar changes. The registry holds no page alive.
 + (void)checkPreviewPages:(UIView *)table {

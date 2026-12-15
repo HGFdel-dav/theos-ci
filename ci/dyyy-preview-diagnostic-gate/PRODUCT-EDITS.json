@@ -1,0 +1,94 @@
+{
+  "path": "debs/DYYY/DYYYFullscreenCoordinator.m",
+  "replacements": [
+    {
+      "old": "#import \"AwemeHeaders.h\"\n",
+      "new": "#import \"DYYYPreviewDiagnostic.h\"\n#import \"AwemeHeaders.h\"\n"
+    },
+    {
+      "old": "    if (!pre || ![controller isKindOfClass:pre] || !anchor.window ||\n        !((a && [anchor isKindOfClass:a]) || (b && [anchor isKindOfClass:b]))) return nil;\n",
+      "new": "    if (DYYYPreviewDiagReject(!pre,DYYYPreviewReasonPreClass) ||\n        DYYYPreviewDiagReject(![controller isKindOfClass:pre],DYYYPreviewReasonController) ||\n        DYYYPreviewDiagReject(!anchor.window,DYYYPreviewReasonAnchorWindow) ||\n        DYYYPreviewDiagReject(!((a && [anchor isKindOfClass:a]) || (b && [anchor isKindOfClass:b])),DYYYPreviewReasonAnchorClass)) return nil;\n"
+    },
+    {
+      "old": "    if (!page || page.window!=anchor.window) return nil;\n",
+      "new": "    if (DYYYPreviewDiagReject(!page,DYYYPreviewReasonPageMissing) ||\n        DYYYPreviewDiagReject(page.window!=anchor.window,DYYYPreviewReasonPageWindow)) return nil;\n"
+    },
+    {
+      "old": "        if (v.window!=anchor.window || v.hidden || v.alpha<0.01) return nil;\n        if (v==page) return root;\n",
+      "new": "        DYYYPreviewDiagAncestor();\n        if (DYYYPreviewDiagReject(v.window!=anchor.window,DYYYPreviewReasonAncestorWindow) ||\n            DYYYPreviewDiagReject(v.hidden,DYYYPreviewReasonHidden) ||\n            DYYYPreviewDiagReject(v.alpha<0.01,DYYYPreviewReasonAlpha)) return nil;\n        if (v==page) { if (!root) DYYYPreviewDiagMark(DYYYPreviewReasonNoStack);return root; }\n"
+    },
+    {
+      "old": "        if (!isfinite(t.a)||!isfinite(t.d)||t.a<=0||t.d<=0||t.b!=0||t.c!=0||\n            !isfinite(t.tx)||!isfinite(t.ty)||[v isKindOfClass:[UIScrollView class]]) return nil;\n",
+      "new": "        if (DYYYPreviewDiagReject(!isfinite(t.a),DYYYPreviewReasonTransformA)||DYYYPreviewDiagReject(!isfinite(t.d),DYYYPreviewReasonTransformD)||\n            DYYYPreviewDiagReject(t.a<=0,DYYYPreviewReasonScaleA)||DYYYPreviewDiagReject(t.d<=0,DYYYPreviewReasonScaleD)||\n            DYYYPreviewDiagReject(t.b!=0,DYYYPreviewReasonTransformB)||DYYYPreviewDiagReject(t.c!=0,DYYYPreviewReasonTransformC)||\n            DYYYPreviewDiagReject(!isfinite(t.tx),DYYYPreviewReasonTranslateX)||DYYYPreviewDiagReject(!isfinite(t.ty),DYYYPreviewReasonTranslateY)||\n            DYYYPreviewDiagReject([v isKindOfClass:[UIScrollView class]],DYYYPreviewReasonAncestorScroll)) return nil;\n"
+    },
+    {
+      "old": "        if ((a && [v isKindOfClass:a]) || (b && [v isKindOfClass:b])) root=v;\n    }\n",
+      "new": "        if ((a && [v isKindOfClass:a]) || (b && [v isKindOfClass:b])) root=v;\n    }\n    DYYYPreviewDiagMark(DYYYPreviewReasonDepthOrDetached);\n"
+    },
+    {
+      "old": "    CGFloat left=INFINITY,top=INFINITY,right=-INFINITY,bottom=-INFINITY;\n",
+      "new": "    DYYYPreviewDiagNodesBegin();\n    CGFloat left=INFINITY,top=INFINITY,right=-INFINITY,bottom=-INFINITY;\n"
+    },
+    {
+      "old": "        if ((player && [v isKindOfClass:player]) || (live && [v isKindOfClass:live]) ||\n            [v isKindOfClass:[UIScrollView class]] || v.window!=window) return CGRectNull;\n",
+      "new": "        DYYYPreviewDiagNode();\n        if (DYYYPreviewDiagReject((player && [v isKindOfClass:player]),DYYYPreviewReasonPlayer) ||\n            DYYYPreviewDiagReject((live && [v isKindOfClass:live]),DYYYPreviewReasonLive) ||\n            DYYYPreviewDiagReject([v isKindOfClass:[UIScrollView class]],DYYYPreviewReasonScroll) ||\n            DYYYPreviewDiagReject(v.window!=window,DYYYPreviewReasonNodeWindow)) return CGRectNull;\n"
+    },
+    {
+      "old": "            CGRect r=[v convertRect:v.bounds toView:window];\n",
+      "new": "            DYYYPreviewDiagForeground(0);\n            CGRect r=[v convertRect:v.bounds toView:window];\n"
+    },
+    {
+      "old": "                if (entry && guide && [v isKindOfClass:guide]) *entry=YES;\n",
+      "new": "                DYYYPreviewDiagForeground(1);\n                if (entry && guide && [v isKindOfClass:guide]) *entry=YES;\n"
+    },
+    {
+      "old": "            if (count==32 || child.superview!=v) return CGRectNull;\n",
+      "new": "            if (DYYYPreviewDiagReject(count==32,DYYYPreviewReasonNodeLimit) ||\n                DYYYPreviewDiagReject(child.superview!=v,DYYYPreviewReasonChildParent)) return CGRectNull;\n"
+    },
+    {
+      "old": "            queue[count++]=child;\n",
+      "new": "            queue[count++]=child;\n            DYYYPreviewDiagQueued();\n"
+    },
+    {
+      "old": "    if (right<=left || bottom<=top) return CGRectNull;\n",
+      "new": "    if (DYYYPreviewDiagReject(right<=left,DYYYPreviewReasonNoForegroundWidth) ||\n        DYYYPreviewDiagReject(bottom<=top,DYYYPreviewReasonNoForegroundHeight)) return CGRectNull;\n"
+    },
+    {
+      "old": "+ (void)updatePreviewContent:(UIView *)page {\n",
+      "new": "+ (void)updatePreviewContent:(UIView *)page {\n    DYYYPreviewDiagScope diagnostic;\n    DYYYPreviewDiagEnter(&diagnostic);\n    @try {\n"
+    },
+    {
+      "old": "        if (!s || s.applying || s.previewPage!=page) continue;\n        if (strip<=0 || !parent || [self previewContentRoot:root controller:owner]!=root ||\n            [DYYYUtils firstAvailableViewControllerFromView:root]!=owner) {\n",
+      "new": "        DYYYPreviewDiagRoot(root,parent);\n        if (DYYYPreviewDiagReject(!s,DYYYPreviewReasonStateMissing) ||\n            DYYYPreviewDiagReject(s.applying,DYYYPreviewReasonApplying) ||\n            DYYYPreviewDiagReject(s.previewPage!=page,DYYYPreviewReasonPageMismatch)) continue;\n        if (DYYYPreviewDiagReject(strip<=0,DYYYPreviewReasonStrip) ||\n            DYYYPreviewDiagReject(!parent,DYYYPreviewReasonParentMissing) ||\n            DYYYPreviewDiagReject([self previewContentRoot:root controller:owner]!=root,DYYYPreviewReasonRootMismatch) ||\n            DYYYPreviewDiagReject([DYYYUtils firstAvailableViewControllerFromView:root]!=owner,DYYYPreviewReasonOwnerMismatch)) {\n"
+    },
+    {
+      "old": "        if (n==8) return;\n",
+      "new": "        if (DYYYPreviewDiagReject(n==8,DYYYPreviewReasonGroupLimit)) return;\n"
+    },
+    {
+      "old": "        if (!isfinite(c.x)||!isfinite(c.y)) return;\n",
+      "new": "        if (DYYYPreviewDiagReject(!isfinite(c.x),DYYYPreviewReasonCenterX)||DYYYPreviewDiagReject(!isfinite(c.y),DYYYPreviewReasonCenterY)) return;\n"
+    },
+    {
+      "old": "        CGRect rect=[self previewContentBounds:root inWindow:w entry:&entry];\n        if (![DYYYFullscreenGeometry isFiniteLayoutRect:rect]) {\n",
+      "new": "        CGRect rect=DYYYPreviewDiagRect([self previewContentBounds:root inWindow:w entry:&entry],DYYYPreviewGeoForeground);\n        if (DYYYPreviewDiagReject(![DYYYFullscreenGeometry isFiniteLayoutRect:rect],DYYYPreviewReasonBoundsInvalid)) {\n"
+    },
+    {
+      "old": "        if (![DYYYFullscreenGeometry isFiniteLayoutRect:rect] || !CGRectIntersectsRect(w.bounds,rect) ||\n            rect.origin.y<CGRectGetMidY(w.bounds) || CGRectGetMaxY(rect)>bottom+1) {\n",
+      "new": "        DYYYPreviewDiagRect(rect,DYYYPreviewGeoAdjusted);\n        if (DYYYPreviewDiagReject(![DYYYFullscreenGeometry isFiniteLayoutRect:rect],DYYYPreviewReasonAdjustedInvalid) ||\n            DYYYPreviewDiagReject(!CGRectIntersectsRect(w.bounds,rect),DYYYPreviewReasonOutsideWindow) ||\n            DYYYPreviewDiagReject(rect.origin.y<CGRectGetMidY(w.bounds),DYYYPreviewReasonMidline) ||\n            DYYYPreviewDiagReject(CGRectGetMaxY(rect)>bottom+1,DYYYPreviewReasonScreenBottom)) {\n"
+    },
+    {
+      "old": "        group[n]=root;boxes[n]=rect;native[n]=original;guides[n]=entry;\n",
+      "new": "        DYYYPreviewDiagMark(DYYYPreviewReasonAccepted);\n        group[n]=root;boxes[n]=rect;native[n]=original;guides[n]=entry;\n"
+    },
+    {
+      "old": "    if (!isfinite(overlap) || overlap>strip+1) return;\n",
+      "new": "    DYYYPreviewDiagEndRoots();\n    if (!isfinite(overlap) || overlap>strip+1) return;\n"
+    },
+    {
+      "old": "}\n// Shared by settled feed and bar changes. The registry holds no page alive.\n",
+      "new": "    } @finally { DYYYPreviewDiagLeave(&diagnostic); }\n}\n// Shared by settled feed and bar changes. The registry holds no page alive.\n"
+    }
+  ],
+  "parent": "a9f7fce36d56922dd85ae15aeecc7587307aeb23"
+}

@@ -103,10 +103,10 @@
       "sha256": "0b6b8f583aa0afba42158ced4207c2bdb6d7af27d1980f2ed725f5fa36cba0b3"
     },
     "ci/dyyy-four-work/check_inputs.py": {
-      "bytes": 423,
-      "git_blob": "572d87cba17eaeace5bbb792508f32599c63596d",
+      "bytes": 436,
+      "git_blob": "b2bea170f6e0c0de1506ed70ea814ba49bb524dd",
       "mode": 420,
-      "sha256": "93e4992a612eafaa2a540d5c7102038b5c8681c322d89d572de1e71113d9881e"
+      "sha256": "00ffc7df2a038b81fba8a7b5af899fabd1aa65cc0ee342bddf707ec753d206fc"
     },
     "ci/dyyy-four-work/hardening-baseline.json": {
       "bytes": 20057,
@@ -121,10 +121,10 @@
       "sha256": "805d081a8157231deeaeee56a89d9fcd4394dc4c26da328e6374cf09c3c0a9af"
     },
     "ci/dyyy-four-work/run_ci.py": {
-      "bytes": 509,
-      "git_blob": "ca004b33602880e895192954cadeed1c70c7c59a",
+      "bytes": 522,
+      "git_blob": "05b5a0cfc7940bc0bb738313cb073d9ca74c16a0",
       "mode": 420,
-      "sha256": "96a1ba5bde762c80bfafa93186b081cf2006a77bb2039e130bb347f5d4b777d9"
+      "sha256": "646791b7cbfc38e3f2e2044d3aa924534a148b99de00084f72d75f6d165a080c"
     },
     "ci/dyyy-four-work/run_hotpath_mutations.py": {
       "bytes": 2952,
@@ -372,6 +372,84 @@
       "mode": 420,
       "sha256": "0704c317d16073499a684d5381afccea3c9f3ee0aa6df46ac46005563264937f"
     },
+    "ci/dyyy-preview-diagnostic-gate/ADDITIONS.json": {
+      "bytes": 828,
+      "git_blob": "ed9e2d3bcacddf7c20b318b935e2c9cd16e2fb27",
+      "mode": 420,
+      "sha256": "7e3107a09bcbff6274cacd793cb2bbe9719928c5c672e7d795883c9c18c21da0"
+    },
+    "ci/dyyy-preview-diagnostic-gate/PRODUCT-EDITS.json": {
+      "bytes": 8405,
+      "git_blob": "2aed684f64457152796cf489644ffac53e864d84",
+      "mode": 420,
+      "sha256": "534c5f724e0aeae56ede286a0dc33d4c161ab1d4c1d64e3b807e2db7c9d59e68"
+    },
+    "ci/dyyy-preview-diagnostic-gate/inputs28.py": {
+      "bytes": 10399,
+      "git_blob": "4c36e52fca4844f2f143fec2b99b6d5c8aeae0e0",
+      "mode": 420,
+      "sha256": "3947c45f08a5592b9c09184ed2f74ec630c7b93888398e1def1e99b05b6d6060"
+    },
+    "ci/dyyy-preview-diagnostic-gate/projection.py": {
+      "bytes": 2889,
+      "git_blob": "b183be37e0e0108a1fa88f30872637a046f1af7d",
+      "mode": 420,
+      "sha256": "3280804c635c3b3ba6f11eb2b3a42600b3025894da354b05ac358286a9c94c2e"
+    },
+    "ci/dyyy-preview-diagnostic-gate/run_ci28.py": {
+      "bytes": 5875,
+      "git_blob": "8a6cbff95da17d50f6015c2a4452840751bc5ec0",
+      "mode": 420,
+      "sha256": "ec8af8c79a054b75ab6ecdc4ec196053bdf5b5730a5f0c9e230209d17a2c1ee9"
+    },
+    "ci/dyyy-preview-diagnostic-gate/test_scope.py": {
+      "bytes": 7163,
+      "git_blob": "c797017c140862a89a4dd006deec43f353c5a703",
+      "mode": 420,
+      "sha256": "72da7ea81a6312f9b8ddd650fca25c071e7173dd00ced68b94b264f057c84d68"
+    },
+    "ci/dyyy-preview-diagnostic/capture.inc": {
+      "bytes": 2240,
+      "git_blob": "f6c3d41557dd44bfb4cae6ca63d830cc7464542d",
+      "mode": 420,
+      "sha256": "20becfdf56f81f317c62760628fcb3072cf6cca34c70065a5c6f42fc00d8098f"
+    },
+    "ci/dyyy-preview-diagnostic/cases.inc": {
+      "bytes": 15693,
+      "git_blob": "b1e12c2a8ddb79e340d0a2635c2e3916af307b50",
+      "mode": 420,
+      "sha256": "0b09bec9f32312724291f5885cd9af342e4e72fede338e7a78628c912cbbd82d"
+    },
+    "ci/dyyy-preview-diagnostic/evidence.py": {
+      "bytes": 6680,
+      "git_blob": "4faf79e53168df678bf343574499e7b197368171",
+      "mode": 420,
+      "sha256": "e720bbec16616e8cc709561286312ec76b7361ff25aaf0768b20a0267eb7c80a"
+    },
+    "ci/dyyy-preview-diagnostic/layout_trace.py": {
+      "bytes": 11150,
+      "git_blob": "34af94d727cd67d912442acf83c41608737b31e7",
+      "mode": 420,
+      "sha256": "bb2cf7bb38e7e27bf7fc8fb462a898aa53155b1ede01fe9138978157e4141282"
+    },
+    "ci/dyyy-preview-diagnostic/render.py": {
+      "bytes": 2139,
+      "git_blob": "a5d62d241be23974d319cb6a39ece88db4cd2188",
+      "mode": 420,
+      "sha256": "d54bd2c1c8144c71f7cb617e0d2c63b5c87b98f9b4c7475deba546759afb9a1d"
+    },
+    "ci/dyyy-preview-diagnostic/run.py": {
+      "bytes": 5788,
+      "git_blob": "346601ca46066c51f7657f917d3b3af6ddde6ece",
+      "mode": 420,
+      "sha256": "f9fbea33cbcb6bf17fe0c855602b8907eda1626ca178b6cfab0697762b8f089b"
+    },
+    "ci/dyyy-preview-diagnostic/test_evidence.py": {
+      "bytes": 6417,
+      "git_blob": "477b3feddbc69d5fa73c81a0b1d17e0ffac792ed",
+      "mode": 420,
+      "sha256": "44c627e5494b64d4dfb8a39f9cfe6946e07f9e7eae3d0b08fb8895228ac8f363"
+    },
     "ci/dyyy-regex-cache/INPUTS.json": {
       "bytes": 17123,
       "git_blob": "c81fdf7f640e859f650da2661bdff0303628fcf7",
@@ -571,10 +649,10 @@
       "sha256": "05a52449f7dd4ad748d78930f6efea41842fa83349cc5e7f6c108804a7ac977a"
     },
     "ci/dyyy-rotation-fix/ui/run.py": {
-      "bytes": 16498,
-      "git_blob": "5e8ce2ce0fc7ba985ed66d09a23ab18af0d0966d",
+      "bytes": 17175,
+      "git_blob": "2d7503037de5bfaa8ca6bf31556ce2be488335aa",
       "mode": 420,
-      "sha256": "80e399f34ad570dc920439fda8612b8bc21ecce8d62e0a153963384665df8c98"
+      "sha256": "4982daaf4f058ef0fac9e30f294ef09e2ab06a9302e68471f2eb1a13413375cc"
     },
     "ci/dyyy-rotation-fix/ui/support.inc": {
       "bytes": 2915,
@@ -752,9 +830,9 @@
     },
     "debs/DYYY/DYYYConstants.h": {
       "bytes": 1292,
-      "git_blob": "810534015da874836fa2ca96757d7998934572f8",
+      "git_blob": "f33fd9b6be3efa6bd6f5207a5122027a8b20c1a1",
       "mode": 420,
-      "sha256": "ef2e1c297d18cca96eac3b575d2d8f61305f8ee25e68afca047d76ed4b09a703"
+      "sha256": "5b20af4382a752e754d99195f0bb03281bf46e7aa56c4b5477b4bdbfecde1756"
     },
     "debs/DYYY/DYYYCustomInputView.h": {
       "bytes": 1026,
@@ -865,10 +943,10 @@
       "sha256": "673e3da393af7f902ee8160bee08da096c144c58b146b59b6a9c9a6d5f1be0d1"
     },
     "debs/DYYY/DYYYFullscreenCoordinator.m": {
-      "bytes": 151741,
-      "git_blob": "be4a720f217f5a6999e47758665a3ea7be8b835d",
+      "bytes": 154794,
+      "git_blob": "0aa3ecc097844c47d08c07a689cd191ccd406066",
       "mode": 420,
-      "sha256": "ef04eadae633a093374316d7ae068b54c856c2436e846c7834d9a6ca89d111be"
+      "sha256": "ac839b24ae2ca3e8b1edf45ef7d37c071d94a7a5b3ac3632e7488bf94d83e7af"
     },
     "debs/DYYY/DYYYFullscreenGeometry.h": {
       "bytes": 728,
@@ -989,6 +1067,18 @@
       "git_blob": "fea65e790b381421ec4570a397a0862357cdaad7",
       "mode": 420,
       "sha256": "90ff6e1a7e2b58b669ac7ca589c6c7b180f761a7bfec0dc3516ade6cb04f53a3"
+    },
+    "debs/DYYY/DYYYPreviewDiagnostic.h": {
+      "bytes": 9566,
+      "git_blob": "4fe0c679a1be2e825d8d61862b44ece5599929ad",
+      "mode": 420,
+      "sha256": "2b529face9146925b03f63cad467177d422aa04985d18158beac3391b7d966ea"
+    },
+    "debs/DYYY/DYYYPreviewDiagnosticCore.h": {
+      "bytes": 8563,
+      "git_blob": "c54a04786ca2e71e597d3f7b11e6da131cd0538a",
+      "mode": 420,
+      "sha256": "2e9d163fe75d6d73ca534a15614b21b0b967caa322fa250cf95153d365d29c45"
     },
     "debs/DYYY/DYYYPrivacyHooks.xm": {
       "bytes": 9904,
@@ -1124,11 +1214,11 @@
     },
     "debs/DYYY/control": {
       "bytes": 355,
-      "git_blob": "952da270da144b4c927fd670bdf8b2a1be62d3a5",
+      "git_blob": "d0497ff2a10aa31ae11aab82fd1d295edfe85705",
       "mode": 420,
-      "sha256": "14b9c27869c4a53ad2a22f434e77b4595b7f44350c75a8aa8faa032e798eedb5"
+      "sha256": "d46fdcc137799c8b2d2c53c3d0bd196e0869ae28444b6429aabc18c08ac54b6e"
     }
   },
-  "parent": "c8d5e1f961bdf4d0b911b13599cdafd48df9565c",
-  "version": "41.1.27"
+  "parent": "a9f7fce36d56922dd85ae15aeecc7587307aeb23",
+  "version": "41.1.28"
 }
