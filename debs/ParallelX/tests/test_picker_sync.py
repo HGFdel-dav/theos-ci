@@ -71,12 +71,19 @@ class PickerWiring(unittest.TestCase):
         self.assertIn('isVisibleBundle:bundle container:containerID', MENU.split('static void PXRebuildMap(void)')[1].split('#pragma mark - Preferences')[0])
 
     def test_edit_without_repair_and_short_deferral(self):
-        request = PICK.split('static void PXPickerRequest(BOOL edited) {')[1].split('\n}')[0]
+        request = PICK.split('static void PXPickerObserve(')[1].split('\n}')[0]
         self.assertIn('CFSTR("applications")',PICK)
+        self.assertIn('CFSTR("customActions")',PICK)
         self.assertIn('![PXPickerLastSelection isEqualToArray:selection]',request)
+        self.assertIn('![PXPickerDefinitions isEqualToSet:definitions]',request)
         self.assertLess(request.index('CFPreferencesAppSynchronize'),request.index('PXPickerSelection()'))
-        self.assertLess(request.index('if (changed)'),request.index('PXPickerChanged();'))
+        self.assertLess(request.index('if (action.repaint)'),request.index('PXPickerChanged();'))
+        self.assertIn('if (action.dock) notify_post("com.moxuan.parallelx.dock-updated")',request)
         self.assertLess(request.index('PXPickerChanged();'),request.index('notify_post(PXClonePickerEdited)'))
+        self.assertIn('if (ticket != PXPickerTicket) return;',request)
+        self.assertIn('if (valid && !receipt)',request)
+        self.assertIn('PXPickerObserve(PXPickerTicket, 0, NO, YES)',PICK)
+        self.assertIn('PXPickerObserve(ticket, pass + 1, YES, NO)',request)
         refresh = PICK.split('static void PXPickerQueueRefresh(void) {')[1].split('static void PXPickerInstall')[0]
         for condition in ('!controller.view.window', 'controller.presentedViewController',
                           'controller.transitionCoordinator','table.hasUncommittedUpdates', 'table.isDragging'):
