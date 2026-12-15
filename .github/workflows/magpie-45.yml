@@ -14,7 +14,7 @@ env:
   GOFLAGS: -mod=readonly
 jobs:
   gateway:
-    if: github.repository == 'HGFdel-dav/theos-ci' && github.event.created && github.run_attempt == 1
+    if: github.repository == 'HGFdel-dav/theos-ci' && github.ref == 'refs/heads/magpie/ci-1.0-45-20261216' && github.run_attempt == 1
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
