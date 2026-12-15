@@ -58,7 +58,8 @@ jobs:
           TestBodyRoomRefusesAfterTheWait TestRestingGatewayHandsMemoryBack
           TestBuildCodeAssistForGemini TestBuildCodeAssistForAntigravity TestCodeAssistToolImagesAfterEveryResponse
           TestVertexToolCallsRoundTrip TestVertexGeminiClients'''.split()
-          race = ['TestGatewayMemoryConcurrentViews', 'TestBodyRoomGoneWaiterLeaves', 'TestGemini44Isolation', 'TestGemini44WarmHistory', 'TestCatalog45IdleDropsAllFacts']
+          race = ['TestGatewayMemoryConcurrentViews', 'TestBodyRoomGoneWaiterLeaves', 'TestGemini44Isolation', 'TestGemini44WarmHistory']
+          catalog_race = ['TestCatalog45IdleDropsAllFacts']
           def gate(name, tests, flags, pkg='gateway'):
               cmd = ['go','test','-json','-count=1','-timeout=12m',*flags,'-run','^('+'|'.join(tests)+')$','./internal/'+pkg]
               p = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
@@ -76,6 +77,7 @@ jobs:
           gate('prior',prior,[])
           gate('adjacent',near,[])
           gate('race',race,['-race'])
+          gate('catalog-race',catalog_race,['-race'],'catalog')
           PY
       - name: Build only the pinned Go gateway; preserve host and Bun from 42
         env:
