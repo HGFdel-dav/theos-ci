@@ -12529,7 +12529,8 @@ static Class TagViewClass = nil;
 %hook AWEMixVideoPanelMoreView
 
 - (void)setFrame:(CGRect)frame {
-    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
+    // The collection drawer owns its bottom spacing; do not shift it by a tab bar again.
+    if (DYYYGetBool(@"DYYYEnableFullScreen") && ![DYYYFullscreenCoordinator isMixVideoCollectionView:self]) {
         CGFloat bottomHeight = [DYYYFullscreenCoordinator bottomOccupiedHeightForView:self];
         CGFloat targetY = frame.origin.y - bottomHeight;
         CGFloat screenHeightMinusGDiff = CGRectGetMaxY(self.superview.bounds) - bottomHeight;

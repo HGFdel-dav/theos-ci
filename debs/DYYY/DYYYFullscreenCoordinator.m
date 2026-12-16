@@ -146,6 +146,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 + (void)layoutPreviewContent:(UIView *)page;
 + (void)updatePreviewContent:(UIView *)page;
 + (BOOL)visible:(UIView *)view;
++ (BOOL)isMixVideoCollectionView:(UIView *)view;
 + (BOOL)isHomeFeed:(UIView *)table owner:(UIViewController *)owner;
 + (NSHashTable<UIView *> *)tabBars;
 + (void)checkPreviewPages:(UIView *)table;
@@ -160,7 +161,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 @end
 
 @implementation DYYYFullscreenCoordinator
-+ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.27"; }
++ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.29"; }
 + (BOOL)isLiveTransitionActiveForController:(UIViewController *)controller {
     for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
         UIView *root=controller.viewIfLoaded;
@@ -626,6 +627,16 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     CGRect target=[DYYYFullscreenGeometry feedFrame:table.frame inParentBounds:viewport bottomInset:0];
     if ([self hasPreviewInFeed:table] && ![self previewFeedFitsWindow:table target:target]) return CGRectNull;
     return target;
+}
++ (BOOL)isMixVideoCollectionView:(UIView *)view {
+    if (!view) return NO;
+    Class mixPanel=NSClassFromString(@"AWEMixVideoPanelDetailTableViewController");
+    if (!mixPanel) return NO;
+    UIViewController *owner=[DYYYUtils firstAvailableViewControllerFromView:view];
+    for (NSUInteger depth=0;owner&&depth<32;depth++,owner=owner.parentViewController)
+        if ([owner isKindOfClass:mixPanel]) return YES;
+    // Only a confirmed collection owner matches; unknown chains keep old behavior.
+    return NO;
 }
 + (BOOL)isHomeFeed:(UIView *)table owner:(UIViewController *)owner {
     if (!owner || ![table isKindOfClass:[UIScrollView class]]) return NO;

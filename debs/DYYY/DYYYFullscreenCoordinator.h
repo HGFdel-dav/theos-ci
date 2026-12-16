@@ -13,6 +13,7 @@
 + (void)captureLiveControllerCapability:(UIViewController *)controller;
 // DYYYPlayerGeomProbe-END
 + (NSString *)buildIdentifier;
++ (BOOL)isMixVideoCollectionView:(UIView *)view;
 // 横屏和旋转转场由原生布局负责，避免竖屏全屏规则反复改写尺寸。
 + (BOOL)shouldYieldNativeGeometryForView:(UIView *)view controller:(UIViewController *)controller;
 + (void)layoutFeedPreview:(UIView *)anchor bottomBarHeight:(CGFloat)height;
