@@ -1,5 +1,6 @@
 #import "DYYYFullscreenCoordinator.h"
 #import "DYYYRotationTrace.h"
+#import "DYYYPlaybackLayoutDiagnostic.h"
 #import "DYYYFullscreenGeometry.h"
 #import "DYYYConstants.h"
 #import "DYYYUtils.h"
@@ -1154,7 +1155,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     return nil;
 }
 + (BOOL)usesRecommendedLayoutForController:(UIViewController *)controller {
-    return [[self contentSourceForController:controller] isEqualToString:@"homepage_hot"];
+    return [DYYYPlaybackDiagSourceValue([self contentSourceForController:controller]) isEqualToString:@"homepage_hot"];
 }
 + (BOOL)usesDetailLayoutForController:(UIViewController *)controller {
     Class detailClass = NSClassFromString(@"AWEAwemeDetailTableViewController");
@@ -1384,10 +1385,10 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     for (UIViewController *owner = controller; owner; owner = owner.parentViewController) {
         if (![owner respondsToSelector:@selector(activeBottomBar)]) continue;
         UIView *bar = [(AWEAwemeDetailTableViewController *)owner activeBottomBar];
-        if (bar.window == window && bar.bounds.size.height > 0) return bar.bounds.size.height;
+        if (bar.window == window && bar.bounds.size.height > 0) return DYYYPlaybackDiagHeight(bar,D30ActiveHeight,bar.bounds.size.height);
     }
     // 评论会隐藏底栏，尺寸仍以同一窗口中的真实栏为准。
-    for (UIView *bar in [self tabBars].allObjects) if (bar.window == window && bar.bounds.size.height > 0) return bar.bounds.size.height;
+    for (UIView *bar in [self tabBars].allObjects) if (bar.window == window && bar.bounds.size.height > 0) return DYYYPlaybackDiagHeight(bar,D30TabHeight,bar.bounds.size.height);
     return 0;
 }
 + (CGRect)rect:(CGRect)rect followingView:(UIView *)view controller:(UIViewController *)controller anchor:(UIView *)anchor {
@@ -1409,19 +1410,21 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 }
 + (BOOL)layoutNativeInteraction:(UIViewController *)controller {
     if (![NSThread isMainThread]) return NO;
+    DYYYPlaybackDiagNative(D30NativeEntered,nil);
     UIView *view = controller.viewIfLoaded;
     DYYYFullscreenPlayerState *guard=objc_getAssociatedObject(view,@selector(state:));
-    if (guard.applying || guard.interactionBusy) return YES;
-    if ([self shouldYieldNativeGeometryForView:view controller:controller]) return NO;
+    if (guard.applying || guard.interactionBusy) { DYYYPlaybackDiagNative(D30NativeBusy,nil); return YES; }
+    if ([self shouldYieldNativeGeometryForView:view controller:controller]) { DYYYPlaybackDiagNative(D30NativeYield,nil); return NO; }
     UIView *parent = view.superview;
     if (view.window) [[self interactions] addObject:controller];
-    if (!view.window || ![self view:view spansWidthOf:parent]) return NO;
+    if (!view.window || ![self view:view spansWidthOf:parent]) { DYYYPlaybackDiagNative(D30NativeInvalid,nil); return NO; }
     BOOL enabled = DYYYGetBool(@"DYYYEnableFullScreen");
-    BOOL legacy = [[self contentSourceForController:controller] isEqualToString:@"co_play_watch"];
+    BOOL legacy = [DYYYPlaybackDiagSourceValue([self contentSourceForController:controller]) isEqualToString:@"co_play_watch"];
     for (UIViewController *owner = controller; owner; owner = owner.parentViewController) {
         if (![owner respondsToSelector:@selector(activeBottomBar)]) continue;
         UIView *bar = [(AWEAwemeDetailTableViewController *)owner activeBottomBar];
         if (![bar isKindOfClass:[UIView class]]) continue;
+        DYYYPlaybackDiagBar(bar,D30ActiveRect);
         if (!enabled) { [self layoutBottomBar:bar controller:controller enabled:NO]; continue; }
         if (bar.window != view.window || ![self visible:bar]) continue;
         CGRect barRect = [bar convertRect:bar.bounds toView:view.window];
@@ -1430,14 +1433,14 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         if (!root || barRect.size.height <= 0 || barRect.size.height >= rootRect.size.height ||
             fabs(barRect.size.width - rootRect.size.width) > 1 || fabs(CGRectGetMaxY(barRect) - CGRectGetMaxY(rootRect)) > 1) continue;
         [self layoutBottomBar:bar controller:controller enabled:YES];
-        if (legacy) return NO;
+        if (legacy) { DYYYPlaybackDiagNative(D30NativeLegacy,nil); return NO; }
         CGRect frame = view.frame;
         barRect = [self bottomBarRect:bar followingView:view controller:controller];
         CGFloat bottom = CGRectGetMinY([parent convertRect:barRect fromView:view.window]);
         CGFloat height = MIN(CGRectGetMaxY(parent.bounds), bottom) - frame.origin.y;
-        if (height <= 0 || !isfinite(height)) return NO;
+        if (height <= 0 || !isfinite(height)) { DYYYPlaybackDiagNative(D30NativeInvalid,nil); return NO; }
         DYYYFullscreenPlayerState *state = [self state:view];
-        if (state.applying) return YES;
+        if (state.applying) { DYYYPlaybackDiagNative(D30NativeBusy,nil); return YES; }
         state.owner = controller;
         BOOL activeComment = [self hasCommentInWindow:view.window];
         if (activeComment && [self usesRecommendedLayoutForController:controller] &&
@@ -1448,6 +1451,8 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             state.closedInteractionParentBounds = parent.bounds;
             state.normalWindow = view.window;
         }
+        DYYYPlaybackDiagNative(D30NativeSelected,nil);
+        DYYYPlaybackDiagCurrentProposal((CGRect){frame.origin,{frame.size.width,height}});
         if (fabs(frame.size.height - height) > 0.25) {
             frame.size.height = height;
             state.applying = YES;
@@ -1456,6 +1461,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         }
         return YES;
     }
+    DYYYPlaybackDiagNative(D30NativeNoBar,nil);
     // 没有普通底栏时，保留原有 referString 规则；合集、一起看等例外继续有效。
     return NO;
 }
@@ -1574,14 +1580,14 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     } @finally { state.interactionBusy=NO; }
 }
 + (void)updateInteraction:(UIViewController *)controller view:(UIView *)view state:(DYYYFullscreenPlayerState *)state {
-    if ([self shouldYieldNativeGeometryForView:view controller:controller]) return;
+    if ([self shouldYieldNativeGeometryForView:view controller:controller]) { DYYYPlaybackDiagCurrentRoute(D30RecommendedYield); return; }
     UIView *parent = view.superview;
-    if (!view.window || ![self view:view spansWidthOf:parent]) return;
+    if (!view.window || ![self view:view spansWidthOf:parent]) { DYYYPlaybackDiagCurrentRoute(D30RecommendedInvalid); return; }
     [[self interactions] addObject:controller];
     [self queueRootBars:view.window];
     // Image captions and video controls share the same per-cell bar edge.
     // Preserve the original image layout while comments own the viewport.
-    if ([self isImageContentController:controller] && [self hasCommentInWindow:view.window]) return;
+    if ([self isImageContentController:controller] && [self hasCommentInWindow:view.window]) { DYYYPlaybackDiagCurrentRoute(D30RecommendedImageComment); return; }
     BOOL fullscreen=DYYYGetBool(@"DYYYEnableFullScreen");
     state.owner = controller;
     CGRect current = view.frame;
@@ -1599,6 +1605,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             CGRect tabRect = [self bottomBarRect:tabBar followingView:view controller:controller];
             if (CGRectIsNull(tabRect)) continue;
             if (CGRectGetMinY(tabRect) < CGRectGetMidY(guide)) continue;
+            DYYYPlaybackDiagBar(tabBar,D30RecommendedRect);
             CGRect available = [DYYYFullscreenGeometry unoccludedViewport:guide top:CGRectGetMinY(guide) panel:tabRect gap:0];
             if (!CGRectIsNull(available)) guide = available;
         }
@@ -1618,6 +1625,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     } else {
         state.closedInteractionSize = CGSizeZero;
     }
+    DYYYPlaybackDiagCurrentProposal(target);
     state.lastAppliedFrame = target;
     if (fabs(current.size.height - target.size.height) > 0.25 || fabs(current.origin.y - target.origin.y) > 0.25) {
         state.applying = YES;

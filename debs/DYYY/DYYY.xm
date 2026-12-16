@@ -33,6 +33,7 @@
 #import "DYYYUtils.h"
 #import "DYYYFullscreenCoordinator.h"
 #import "DYYYRotationTrace.h"
+#import "DYYYPlaybackLayoutDiagnostic.h"
 #import "DYYYCommentBlurCoordinator.h"
 #import "DYYYFloatingButtonCoordinator.h"
 
@@ -3352,29 +3353,34 @@ static void DYYYDisableAVPlayerItemHDRMetadata(AVPlayerItem *item) {
 
 %hook AWEPlayInteractionProgressContainerView
 - (void)layoutSubviews {
-    %orig;
-    DYYYApplyFloatClearProgressStateToView(self);
+    DYYYPlaybackDiagScope diag = {0};
+    DYYYPlaybackDiagBegin(&diag,self,nil,D30Progress);
+    @try {
+        %orig;
+        DYYYApplyFloatClearProgressStateToView(self);
 
-    if (![[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFullScreen"]) {
-        return;
-    }
-
-    static char kDYProgressBgKey;
-    NSArray *bgViews = objc_getAssociatedObject(self, &kDYProgressBgKey);
-    if (!bgViews) {
-        NSMutableArray *tmp = [NSMutableArray array];
-        for (UIView *subview in self.subviews) {
-            if ([subview class] == [UIView class]) {
-                [tmp addObject:subview];
-            }
+        if (![[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFullScreen"]) {
+            return;
         }
-        bgViews = [tmp copy];
-        objc_setAssociatedObject(self, &kDYProgressBgKey, bgViews, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
 
-    for (UIView *v in bgViews) {
-        v.backgroundColor = [UIColor clearColor];
-    }
+        static char kDYProgressBgKey;
+        NSArray *bgViews = objc_getAssociatedObject(self, &kDYProgressBgKey);
+        if (!bgViews) {
+            NSMutableArray *tmp = [NSMutableArray array];
+            for (UIView *subview in self.subviews) {
+                if ([subview class] == [UIView class]) {
+                    [tmp addObject:subview];
+                }
+            }
+            bgViews = [tmp copy];
+            objc_setAssociatedObject(self, &kDYProgressBgKey, bgViews, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+
+        for (UIView *v in bgViews) {
+            v.backgroundColor = [UIColor clearColor];
+        }
+
+    } @finally { DYYYPlaybackDiagFinish(&diag); }
 }
 
 %end
@@ -3382,8 +3388,13 @@ static void DYYYDisableAVPlayerItemHDRMetadata(AVPlayerItem *item) {
 %hook AWEFeedProgressSlider
 
 - (void)layoutSubviews {
-    %orig;
-    DYYYApplyFloatClearProgressStateToView(self);
+    DYYYPlaybackDiagScope diag = {0};
+    DYYYPlaybackDiagBegin(&diag,self,nil,D30Slider);
+    @try {
+        %orig;
+        DYYYApplyFloatClearProgressStateToView(self);
+
+    } @finally { DYYYPlaybackDiagFinish(&diag); }
 }
 
 - (void)setAlpha:(CGFloat)alpha {
@@ -3807,6 +3818,10 @@ static void DYYYDisableAVPlayerItemHDRMetadata(AVPlayerItem *item) {
 
 - (void)updateProgressSliderWithTime:(CGFloat)arg1 totalDuration:(CGFloat)arg2 {
     %orig;
+    if (DYYYPlaybackDiagCanProbeSlider()) {
+        @try { DYYYPlaybackDiagSliderValue(self.progressSlider,self); }
+        @catch (__unused NSException *e) { DYYYPlaybackDiagSliderValue(nil,self); }
+    }
     [self dyyy_syncScheduleLabelsWithCurrentTime:arg1 totalDuration:arg2];
 }
 
@@ -11520,87 +11535,102 @@ static Class tabBarButtonClass = nil;
 }
 
 - (void)viewDidLayoutSubviews {
-    %orig;
+    DYYYPlaybackDiagScope diag = {0};
+    DYYYPlaybackDiagBeginController(&diag,self);
+    @try {
+        %orig;
 
-    // 离屏和复用中的互动层保留原生尺寸，避免回退布局与原生回收布局反复改高。
-    if (!self.viewIfLoaded.window) return;
+        // 离屏和复用中的互动层保留原生尺寸，避免回退布局与原生回收布局反复改高。
+        if (!self.viewIfLoaded.window) { DYYYPlaybackDiagRoute(&diag,D30NoWindow); return; }
 
-    // Reused feed pages must synchronize the speed index and title as well as visibility.
-    DYYYEnsureFloatSpeedButton(self);
+        // Reused feed pages must synchronize the speed index and title as well as visibility.
+        DYYYEnsureFloatSpeedButton(self);
 
-    if ([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:self.viewIfLoaded controller:self]) return;
-    UIViewController *directParentVC = self.parentViewController;
-    for (UIViewController *parent = directParentVC; parent; parent = parent.parentViewController) {
-        if ([parent isKindOfClass:%c(AFDPlayRemoteFeedTableViewController)]) return;
-    }
-    if ([DYYYFullscreenCoordinator layoutNativeInteraction:self]) return;
-
-    if ([DYYYFullscreenCoordinator usesRecommendedLayoutForController:self]) {
-        [DYYYFullscreenCoordinator layoutInteraction:self];
-        // The measured guide already excludes only the overlapping part of the tab bar.
-        return;
-    }
-
-    if (!DYYYGetBool(@"DYYYEnableFullScreen")) {
-        return;
-    }
-
-    if (!self.view.superview) {
-        return;
-    }
-
-    CGRect frame = self.view.frame;
-    UIView *container = self.view.superview;
-    CGFloat superviewHeight = MAX(0, CGRectGetMaxY(container.bounds) - frame.origin.y);
-
-    if (fabs(frame.size.width - container.bounds.size.width) > 1 || superviewHeight <= 0) {
-        return;
-    }
-
-    NSString *currentReferString = self.referString;
-
-    BOOL useFullHeight = [currentReferString isEqualToString:@"general_search"] || [currentReferString isEqualToString:@"search_result"] || [currentReferString isEqualToString:@"search_ecommerce"] ||
-                         [currentReferString isEqualToString:@"close_friends_moment"] || [currentReferString isEqualToString:@"offline_mode"] || [currentReferString isEqualToString:@"challenge"] ||
-                         [currentReferString isEqualToString:@"general_search_scan"] || currentReferString == nil;
-
-    if (!useFullHeight && [currentReferString isEqualToString:@"co_play_watch"]) {
-        Class richContentVCClass = NSClassFromString(@"AWEFriendsImpl.RichContentNewListViewController");
+        if ([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:self.viewIfLoaded controller:self]) { DYYYPlaybackDiagRoute(&diag,D30Yield); return; }
+        UIViewController *directParentVC = self.parentViewController;
         for (UIViewController *parent = directParentVC; parent; parent = parent.parentViewController) {
-            if (richContentVCClass && [parent isKindOfClass:richContentVCClass]) {
-                useFullHeight = YES;
-                break;
-            }
+            if ([parent isKindOfClass:%c(AFDPlayRemoteFeedTableViewController)]) { DYYYPlaybackDiagRoute(&diag,D30Remote); return; }
         }
-    }
+        if ([DYYYFullscreenCoordinator layoutNativeInteraction:self]) { DYYYPlaybackDiagRoute(&diag,D30NativeHandled); return; }
 
-    if (!useFullHeight && [currentReferString isEqualToString:@"chat"]) {
-        NSString *currentVersion = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-        if (currentVersion.length == 0) {
-            Class managerClass = %c(AWEVersionUpdateManager);
-            if (managerClass && [managerClass respondsToSelector:@selector(sharedInstance)]) {
-                AWEVersionUpdateManager *manager = [managerClass sharedInstance];
-                if ([manager respondsToSelector:@selector(currentVersion)]) {
-                    currentVersion = manager.currentVersion;
+        if ([DYYYFullscreenCoordinator usesRecommendedLayoutForController:self]) {
+            DYYYPlaybackDiagRoute(&diag,D30Recommended);
+            [DYYYFullscreenCoordinator layoutInteraction:self];
+            // The measured guide already excludes only the overlapping part of the tab bar.
+            return;
+        }
+
+        if (!DYYYGetBool(@"DYYYEnableFullScreen")) {
+            DYYYPlaybackDiagRoute(&diag,D30Disabled);
+            return;
+        }
+
+        if (!self.view.superview) {
+            DYYYPlaybackDiagRoute(&diag,D30NoParent);
+            return;
+        }
+
+        CGRect frame = self.view.frame;
+        UIView *container = self.view.superview;
+        CGFloat superviewHeight = MAX(0, CGRectGetMaxY(container.bounds) - frame.origin.y);
+
+        if (fabs(frame.size.width - container.bounds.size.width) > 1 || superviewHeight <= 0) {
+            DYYYPlaybackDiagRoute(&diag,D30InvalidParent);
+            return;
+        }
+
+        NSString *currentReferString = self.referString;
+        DYYYPlaybackDiagSource(currentReferString);
+
+        BOOL useFullHeight = [currentReferString isEqualToString:@"general_search"] || [currentReferString isEqualToString:@"search_result"] || [currentReferString isEqualToString:@"search_ecommerce"] ||
+                             [currentReferString isEqualToString:@"close_friends_moment"] || [currentReferString isEqualToString:@"offline_mode"] || [currentReferString isEqualToString:@"challenge"] ||
+                             [currentReferString isEqualToString:@"general_search_scan"] || currentReferString == nil;
+
+        if (!useFullHeight && [currentReferString isEqualToString:@"co_play_watch"]) {
+            Class richContentVCClass = NSClassFromString(@"AWEFriendsImpl.RichContentNewListViewController");
+            for (UIViewController *parent = directParentVC; parent; parent = parent.parentViewController) {
+                if (richContentVCClass && [parent isKindOfClass:richContentVCClass]) {
+                    useFullHeight = YES;
+                    DYYYPlaybackDiagFlag(D30RichContentMatched);
+                    break;
                 }
             }
         }
 
-        // 39.2.0 及更早版本的私信播放页以完整高度布局信息区，否则底部约束会整体上移。 （靠版本号判断不靠谱，这个是 abtest 的）
-        if (currentVersion.length > 0 && [DYYYUtils compareVersion:currentVersion toVersion:@"39.2.0"] != NSOrderedDescending) {
-            useFullHeight = YES;
+        if (!useFullHeight && [currentReferString isEqualToString:@"chat"]) {
+            NSString *currentVersion = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+            if (currentVersion.length == 0) {
+                Class managerClass = %c(AWEVersionUpdateManager);
+                if (managerClass && [managerClass respondsToSelector:@selector(sharedInstance)]) {
+                    AWEVersionUpdateManager *manager = [managerClass sharedInstance];
+                    if ([manager respondsToSelector:@selector(currentVersion)]) {
+                        currentVersion = manager.currentVersion;
+                    }
+                }
+            }
+
+            // 39.2.0 及更早版本的私信播放页以完整高度布局信息区，否则底部约束会整体上移。 （靠版本号判断不靠谱，这个是 abtest 的）
+            if (currentVersion.length > 0 && [DYYYUtils compareVersion:currentVersion toVersion:@"39.2.0"] != NSOrderedDescending) {
+                useFullHeight = YES;
+                DYYYPlaybackDiagFlag(D30ChatVersionLegacy);
+            }
         }
-    }
 
-    if (useFullHeight) {
-        frame.size.height = superviewHeight;
-    } else {
-        frame.size.height = MAX(0, superviewHeight - [DYYYFullscreenCoordinator bottomOccupiedHeightForView:self.view]);
-    }
+        if (useFullHeight) {
+            frame.size.height = superviewHeight;
+        } else {
+            frame.size.height = MAX(0, superviewHeight - [DYYYFullscreenCoordinator bottomOccupiedHeightForView:self.view]);
+        }
 
-    if (fabs(frame.size.height - self.view.frame.size.height) > 0.5) {
-        self.view.frame = frame;
-    }
-    [DYYYFullscreenCoordinator rememberInteractionGuide:self];
+        DYYYPlaybackDiagRoute(&diag,useFullHeight?D30FallbackFull:D30FallbackInset);
+        DYYYPlaybackDiagProposal(&diag,frame);
+        if (fabs(frame.size.height - self.view.frame.size.height) > 0.5) {
+            self.view.frame = frame;
+        }
+        [DYYYFullscreenCoordinator rememberInteractionGuide:self];
+        DYYYPlaybackDiagGuideReached(&diag);
+
+    } @finally { DYYYPlaybackDiagFinish(&diag); }
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
@@ -12529,27 +12559,42 @@ static Class TagViewClass = nil;
 %hook AWEMixVideoPanelMoreView
 
 - (void)setFrame:(CGRect)frame {
-    // The collection drawer owns its bottom spacing; do not shift it by a tab bar again.
-    if (DYYYGetBool(@"DYYYEnableFullScreen") && ![DYYYFullscreenCoordinator isMixVideoCollectionView:self]) {
-        CGFloat bottomHeight = [DYYYFullscreenCoordinator bottomOccupiedHeightForView:self];
-        CGFloat targetY = frame.origin.y - bottomHeight;
-        CGFloat screenHeightMinusGDiff = CGRectGetMaxY(self.superview.bounds) - bottomHeight;
+    DYYYPlaybackDiagScope diag;
+    DYYYPlaybackDiagBegin(&diag,self,nil,D30MoreFrame);
+    DYYYPlaybackDiagProposal(&diag,frame);
+    DYYYPlaybackDiagRoute(&diag,D30MoreUnchanged);
+    @try {
+        // The collection drawer owns its bottom spacing; do not shift it by a tab bar again.
+        if (DYYYGetBool(@"DYYYEnableFullScreen") && ![DYYYFullscreenCoordinator isMixVideoCollectionView:self]) {
+            DYYYPlaybackDiagRoute(&diag,D30MoreUnchanged);
+            CGFloat bottomHeight = [DYYYFullscreenCoordinator bottomOccupiedHeightForView:self];
+            CGFloat targetY = frame.origin.y - bottomHeight;
+            CGFloat screenHeightMinusGDiff = CGRectGetMaxY(self.superview.bounds) - bottomHeight;
 
-        CGFloat tolerance = 10.0;
+            CGFloat tolerance = 10.0;
 
-        if (self.superview && bottomHeight > 0 && fabs(targetY - screenHeightMinusGDiff) <= tolerance) {
-            frame.origin.y = targetY;
+            if (self.superview && bottomHeight > 0 && fabs(targetY - screenHeightMinusGDiff) <= tolerance) {
+                frame.origin.y = targetY;
+                DYYYPlaybackDiagRoute(&diag,D30MoreShifted);
+            }
         }
-    }
-    %orig(frame);
+        DYYYPlaybackDiagForward(&diag,frame);
+        %orig(frame);
+
+    } @finally { DYYYPlaybackDiagFinish(&diag); }
 }
 
 - (void)layoutSubviews {
-    %orig;
+    DYYYPlaybackDiagScope diag = {0};
+    DYYYPlaybackDiagBegin(&diag,self,nil,D30MoreLayout);
+    @try {
+        %orig;
 
-    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
-        self.backgroundColor = [UIColor clearColor];
-    }
+        if (DYYYGetBool(@"DYYYEnableFullScreen")) {
+            self.backgroundColor = [UIColor clearColor];
+        }
+
+    } @finally { DYYYPlaybackDiagFinish(&diag); }
 }
 
 %end
@@ -12855,26 +12900,31 @@ static NSString *const kHideRecentUsersKey = @"DYYYHideSidebarRecentUsers";
 %hook AWEDPlayerProgressContainerView
 
 - (void)layoutSubviews {
-    %orig;
-    DYYYApplyFloatClearProgressStateToView(self);
+    DYYYPlaybackDiagScope diag = {0};
+    DYYYPlaybackDiagBegin(&diag,self,nil,D30PlayerProgress);
+    @try {
+        %orig;
+        DYYYApplyFloatClearProgressStateToView(self);
 
-    if (![[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFullScreen"]) {
-        return;
-    }
+        if (![[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFullScreen"]) {
+            return;
+        }
 
-    for (UIView *subview in self.subviews) {
-        if ([subview isMemberOfClass:[UIView class]]) {
-            UIColor *bgColor = subview.backgroundColor;
-            if (bgColor) {
-                CGFloat h, s, v, a;
-                if ([bgColor getHue:&h saturation:&s brightness:&v alpha:&a]) {
-                    if (v < 0.2) {
-                        subview.backgroundColor = [UIColor clearColor];
+        for (UIView *subview in self.subviews) {
+            if ([subview isMemberOfClass:[UIView class]]) {
+                UIColor *bgColor = subview.backgroundColor;
+                if (bgColor) {
+                    CGFloat h, s, v, a;
+                    if ([bgColor getHue:&h saturation:&s brightness:&v alpha:&a]) {
+                        if (v < 0.2) {
+                            subview.backgroundColor = [UIColor clearColor];
+                        }
                     }
                 }
             }
         }
-    }
+
+    } @finally { DYYYPlaybackDiagFinish(&diag); }
 }
 
 %end
