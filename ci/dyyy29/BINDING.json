@@ -1,6 +1,6 @@
 {
-  "branch": "dyyy-deb-41.1.29-collection-20261216",
-  "config_parent": "e2c0c97d3643594248c71373f11bf50f088c67f3",
+  "branch": "dyyy-deb-41.1.29-checker-stable-20261216",
+  "config_parent": "6dfee13706ec27f9ebd7bea7b4e1a09424c89ab6",
   "package": "com.huami.dyyy",
   "repository": "HGFdel-dav/theos-ci",
   "source_commit": "9445a1a9826a795604b76e59169085e9cabc7e04",

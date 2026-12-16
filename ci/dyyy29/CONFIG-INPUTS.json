@@ -1,10 +1,10 @@
 {
-  "config_parent": "e2c0c97d3643594248c71373f11bf50f088c67f3",
+  "config_parent": "6dfee13706ec27f9ebd7bea7b4e1a09424c89ab6",
   "files": {
     ".github/workflows/build-dyyy-collection29.yml": {
-      "bytes": 4270,
+      "bytes": 4473,
       "mode": 420,
-      "sha256": "2e56a341836d0edb0e2fd912e7ec9f201576282a1506a0312f4b5e89cc64c30a"
+      "sha256": "ef3d13a9762fdfc2aa58b8ea545283d6a9fc5360fe607593882236f3d12c5008"
     },
     "ci/dyyy29/API-NOTE.md": {
       "bytes": 7466,
@@ -12,29 +12,34 @@
       "sha256": "1aa3a99ba6d6972a1d2f7942423fe97beabd221cbc05d0d71b21c0999a0f1c50"
     },
     "ci/dyyy29/BINDING.json": {
-      "bytes": 492,
+      "bytes": 496,
       "mode": 420,
-      "sha256": "92956baf4f56a8bffa0241804b3569e483203371fda10b5545f5c19f800ba4b9"
+      "sha256": "bfb5fcff5a156725ac37007cf3641c93a9e88562bece5530a480a1332f635925"
     },
     "ci/dyyy29/SOURCE-INPUTS.json": {
       "bytes": 270497,
       "mode": 420,
       "sha256": "4030d2c8c4abe0d69a21782720e754963180cd3fe208eb88920c1de082bb9401"
     },
-    "ci/dyyy29/build.sh": {
-      "bytes": 3434,
+    "ci/dyyy29/SOURCE-REPAIR.patch": {
+      "bytes": 4309,
       "mode": 420,
-      "sha256": "5046c75acee3f531d16c97ad9039db5b105bb070da9c673f2b26d45196794655"
+      "sha256": "d73fc848673e206a2bc96f6fc6fd94899713783dd0aa895530e43679cc329f50"
+    },
+    "ci/dyyy29/build.sh": {
+      "bytes": 3438,
+      "mode": 420,
+      "sha256": "485839b9ff982807e2992bc90edf674c23b7ee2d71c879a0a7cdced6b480c33c"
     },
     "ci/dyyy29/check_config.py": {
-      "bytes": 2957,
+      "bytes": 3178,
       "mode": 420,
-      "sha256": "dcd08f212998580f712a9cb5e3438bbf28039e53a18e4650d3806554959ea3a2"
+      "sha256": "e250b64889d73eeaf79d58494a60aab110805aed67d3587c4c22f3eb96649582"
     },
     "ci/dyyy29/identity.py": {
-      "bytes": 5969,
+      "bytes": 9283,
       "mode": 420,
-      "sha256": "5f48aafeda994479b5f7085dedb81e11137494edb60244ad9ff3dbcfdef68522"
+      "sha256": "69faa1352a380c11073fb050359914953d83ce53daa8b9938834e55ee748efc6"
     },
     "ci/dyyy29/moreview-cases.inc": {
       "bytes": 5311,
@@ -75,6 +80,11 @@
       "bytes": 2190,
       "mode": 420,
       "sha256": "b6577b241bd65ec3c2ca8e72189d93c5e10b6b7afaca6c5afb40cc2f844e4c47"
+    },
+    "ci/dyyy29/test_identity.py": {
+      "bytes": 12851,
+      "mode": 420,
+      "sha256": "dbd5febd44bad3da8d371332c4e6eb3a6b9e92c86fa32b96f0aba6999ef4ac78"
     },
     "ci/dyyy29/test_pipeline.py": {
       "bytes": 6283,

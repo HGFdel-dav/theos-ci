@@ -1,0 +1,89 @@
+diff --git a/debs/DYYY/DYYY.xm b/debs/DYYY/DYYY.xm
+index 95ad8ad..84fb1bf 100644
+--- a/debs/DYYY/DYYY.xm
++++ b/debs/DYYY/DYYY.xm
+@@ -12529,7 +12529,8 @@ static Class TagViewClass = nil;
+ %hook AWEMixVideoPanelMoreView
+ 
+ - (void)setFrame:(CGRect)frame {
+-    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
++    // The collection drawer owns its bottom spacing; do not shift it by a tab bar again.
++    if (DYYYGetBool(@"DYYYEnableFullScreen") && ![DYYYFullscreenCoordinator isMixVideoCollectionView:self]) {
+         CGFloat bottomHeight = [DYYYFullscreenCoordinator bottomOccupiedHeightForView:self];
+         CGFloat targetY = frame.origin.y - bottomHeight;
+         CGFloat screenHeightMinusGDiff = CGRectGetMaxY(self.superview.bounds) - bottomHeight;
+diff --git a/debs/DYYY/DYYYConstants.h b/debs/DYYY/DYYYConstants.h
+index 8105340..8ea2773 100644
+--- a/debs/DYYY/DYYYConstants.h
++++ b/debs/DYYY/DYYYConstants.h
+@@ -4,7 +4,7 @@
+ #define DYYY_NAME @"DYYY"
+ #define DYYY_SETTINGS_NAME @"DYYY设置"
+ 
+-#define DYYY_VERSION @"41.1.27"
++#define DYYY_VERSION @"41.1.29"
+ 
+ // 默认的远程 ABTest 配置地址
+ #define DYYY_DEFAULT_ABTEST_URL @"https://github.com/Nathalie-Annis/AWEABTestDataPatch/releases/latest/download/ABTestDataPatch_A.json"
+diff --git a/debs/DYYY/DYYYFullscreenCoordinator.h b/debs/DYYY/DYYYFullscreenCoordinator.h
+index 7febf9a..a20abb8 100644
+--- a/debs/DYYY/DYYYFullscreenCoordinator.h
++++ b/debs/DYYY/DYYYFullscreenCoordinator.h
+@@ -13,6 +13,7 @@
+ + (void)captureLiveControllerCapability:(UIViewController *)controller;
+ // DYYYPlayerGeomProbe-END
+ + (NSString *)buildIdentifier;
+++ (BOOL)isMixVideoCollectionView:(UIView *)view;
+ // 横屏和旋转转场由原生布局负责，避免竖屏全屏规则反复改写尺寸。
+ + (BOOL)shouldYieldNativeGeometryForView:(UIView *)view controller:(UIViewController *)controller;
+ + (void)layoutFeedPreview:(UIView *)anchor bottomBarHeight:(CGFloat)height;
+diff --git a/debs/DYYY/DYYYFullscreenCoordinator.m b/debs/DYYY/DYYYFullscreenCoordinator.m
+index be4a720..271f3b1 100644
+--- a/debs/DYYY/DYYYFullscreenCoordinator.m
++++ b/debs/DYYY/DYYYFullscreenCoordinator.m
+@@ -146,6 +146,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
+ + (void)layoutPreviewContent:(UIView *)page;
+ + (void)updatePreviewContent:(UIView *)page;
+ + (BOOL)visible:(UIView *)view;
+++ (BOOL)isMixVideoCollectionView:(UIView *)view;
+ + (BOOL)isHomeFeed:(UIView *)table owner:(UIViewController *)owner;
+ + (NSHashTable<UIView *> *)tabBars;
+ + (void)checkPreviewPages:(UIView *)table;
+@@ -160,7 +161,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
+ @end
+ 
+ @implementation DYYYFullscreenCoordinator
+-+ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.27"; }
+++ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.29"; }
+ + (BOOL)isLiveTransitionActiveForController:(UIViewController *)controller {
+     for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
+         UIView *root=controller.viewIfLoaded;
+@@ -627,6 +628,16 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
+     if ([self hasPreviewInFeed:table] && ![self previewFeedFitsWindow:table target:target]) return CGRectNull;
+     return target;
+ }
+++ (BOOL)isMixVideoCollectionView:(UIView *)view {
++    if (!view) return NO;
++    Class mixPanel=NSClassFromString(@"AWEMixVideoPanelDetailTableViewController");
++    if (!mixPanel) return NO;
++    UIViewController *owner=[DYYYUtils firstAvailableViewControllerFromView:view];
++    for (NSUInteger depth=0;owner&&depth<32;depth++,owner=owner.parentViewController)
++        if ([owner isKindOfClass:mixPanel]) return YES;
++    // Only a confirmed collection owner matches; unknown chains keep old behavior.
++    return NO;
++}
+ + (BOOL)isHomeFeed:(UIView *)table owner:(UIViewController *)owner {
+     if (!owner || ![table isKindOfClass:[UIScrollView class]]) return NO;
+     BOOL home=NO,preview=NO;
+diff --git a/debs/DYYY/control b/debs/DYYY/control
+index 952da27..1608a44 100644
+--- a/debs/DYYY/control
++++ b/debs/DYYY/control
+@@ -1,6 +1,6 @@
+ Package: com.huami.dyyy
+ Name: DYYY
+-Version: 41.1.27
++Version: 41.1.29
+ Description: 仅供学习交流，请在 24 小时内自觉删除。
+ Homepage: https://github.com/huami1314/DYYY
+ Section: Tweaks

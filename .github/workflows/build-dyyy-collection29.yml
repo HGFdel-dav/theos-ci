@@ -1,7 +1,7 @@
 name: DYYY 41.1.29 collection DEB once
 on:
   push:
-    branches: [dyyy-deb-41.1.29-collection-20261216]
+    branches: [dyyy-deb-41.1.29-checker-stable-20261216]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = HGFdel-dav/theos-ci
           test "$GITHUB_EVENT_NAME" = push
-          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.29-collection-20261216
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.29-checker-stable-20261216
           test "$GITHUB_RUN_ATTEMPT" = 1
           mkdir test-evidence
           python3 -B -S ci/dyyy29/check_config.py > test-evidence/CONFIG.json
@@ -39,8 +39,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          brew install dpkg
           python3 -B -S ci/dyyy29/identity.py "$GITHUB_WORKSPACE/source" > test-evidence/SOURCE.json
+          python3 -B -S ci/dyyy29/test_identity.py --source "$GITHUB_WORKSPACE/source" --output "$GITHUB_WORKSPACE/test-evidence/identity-regression" > test-evidence/identity-regression.log 2>&1
+          brew install dpkg
           python3 -B -S ci/dyyy29/test_verify_deb.py > test-evidence/deb-unit.log 2>&1
           python3 -B -S ci/dyyy29/test_pipeline.py > test-evidence/pipeline-unit.log 2>&1
       - name: Complete Apple target and unchanged full history

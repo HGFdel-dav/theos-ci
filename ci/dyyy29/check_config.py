@@ -5,8 +5,11 @@ HERE=pathlib.Path(__file__).resolve().parent
 ROOT=HERE.parents[1]
 META=HERE/'CONFIG-INPUTS.json'
 WF='.github/workflows/build-dyyy-collection29.yml'
-BASE='e2c0c97d3643594248c71373f11bf50f088c67f3'
+BASE='6dfee13706ec27f9ebd7bea7b4e1a09424c89ab6'
 SOURCE='9445a1a9826a795604b76e59169085e9cabc7e04'
+CHANGES={WF,'ci/dyyy29/BINDING.json','ci/dyyy29/CONFIG-INPUTS.json',
+         'ci/dyyy29/build.sh','ci/dyyy29/check_config.py','ci/dyyy29/identity.py',
+         'ci/dyyy29/SOURCE-REPAIR.patch','ci/dyyy29/test_identity.py'}
 def need(c,m):
  if not c:raise ValueError(m)
 def git(*args):return subprocess.check_output(['git','--no-replace-objects','-c','protocol.allow=never',*args],cwd=ROOT,stderr=subprocess.PIPE,timeout=120)
@@ -29,13 +32,13 @@ def verify(local=False):
   need(git('rev-parse','HEAD').decode().strip()==BASE,'wrong local config parent')
   changed=set(git('diff','--name-only','HEAD').decode().splitlines())
   untracked={p.decode() for p in git('ls-files','--others','--exclude-standard','-z').split(b'\0') if p}
-  need(changed|untracked==expected,'local config paths differ')
+  need(changed|untracked==CHANGES,'local config paths differ')
  else:
   parents=git('rev-list','--parents','-n','1','HEAD').decode().split()
   need(len(parents)==2 and parents[1]==BASE,'config parent changed')
   need(not git('diff','--name-only','HEAD'),'tracked config dirty')
   changed=set(git('diff-tree','--no-commit-id','--name-only','-r',BASE,'HEAD').decode().splitlines())
-  need(changed==expected,'committed config paths differ')
+  need(changed==CHANGES,'committed config paths differ')
   if os.environ.get('GITHUB_SHA'):need(parents[0]==os.environ['GITHUB_SHA'],'checkout not event commit')
  return dict(status='EXACT_CONFIG29_LOCAL_PASS' if local else 'EXACT_CONFIG29_COMMITTED_PASS',files=len(expected),source_commit=SOURCE,config_parent=BASE,manifest_sha256=hashlib.sha256(META.read_bytes()).hexdigest())
 if __name__=='__main__':
