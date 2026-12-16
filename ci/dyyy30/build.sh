@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && $(uname -s) == Darwin && $(uname -m) == x86_64 ]]
 [[ ${GITHUB_REPOSITORY:-} == HGFdel-dav/theos-ci && ${GITHUB_EVENT_NAME:-} == push && ${GITHUB_RUN_ATTEMPT:-} == 1 ]]
-[[ ${GITHUB_REF:-} == refs/heads/dyyy-deb-41.1.30-playback-diag-20261217 ]]
+[[ ${GITHUB_REF:-} == refs/heads/dyyy-deb-41.1.30-host-runtime-20261217 ]]
 : "${GITHUB_WORKSPACE:?}" "${RUNNER_TEMP:?}" "${THEOS:?}" "${LDID:?}"
 ROOT="$GITHUB_WORKSPACE"
 CI="$ROOT/ci/dyyy30"

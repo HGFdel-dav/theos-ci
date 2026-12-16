@@ -139,7 +139,17 @@ def main():
             raise CheckFailure(f'SHA mismatch; no compiler invoked. current bundle SHA={bundle}; evidence={out}')
         audit=static_audit();(out/'static-audit.json').write_text(json.dumps(audit,indent=2)+'\n')
         fake=HERE/'fake'; hdir=SOURCE
-        common=['-fsyntax-only','-fobjc-runtime=gnustep-2.0','-fobjc-arc','-fblocks','-Werror=return-type','-Werror=implicit-function-declaration','-Wno-objc-root-class','-DDYYY_PLAYBACK_DIAG_TEST=1','-include',str(fake/'UIKit'/'UIKit.h'),'-I'+str(fake),'-I'+str(hdir)]
+        # GNUstep 2 is incompatible with Mach-O. Let the Darwin driver pick
+        # its native runtime; Linux still needs the original ARC-capable one.
+        if sys.platform == 'darwin':
+            runtime = []
+        elif sys.platform == 'linux':
+            runtime = ['-fobjc-runtime=gnustep-2.0']
+        else:
+            reason = 'unsupported syntax host: ' + sys.platform
+            (out/'RESULT.json').write_text(json.dumps({'status':'NOT_RUN','reason':reason,'output':str(out)},indent=2)+'\n')
+            raise CheckFailure(reason)
+        common=['-fsyntax-only',*runtime,'-fobjc-arc','-fblocks','-Werror=return-type','-Werror=implicit-function-declaration','-Wno-objc-root-class','-DDYYY_PLAYBACK_DIAG_TEST=1','-include',str(fake/'UIKit'/'UIKit.h'),'-I'+str(fake),'-I'+str(hdir)]
         impl=[a.clang,'-x','objective-c',*common,str(SOURCE/FILES[1])]
         api_objc=[a.clang,'-x','objective-c',*common,str(HERE/'api_smoke.m')]
         api_cpp=[a.clangxx,'-x','objective-c++',*common,str(HERE/'api_smoke.mm')]

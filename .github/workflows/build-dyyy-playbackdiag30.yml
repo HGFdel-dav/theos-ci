@@ -1,7 +1,7 @@
 name: DYYY 41.1.30 playback diagnostics DEB once
 on:
   push:
-    branches: [dyyy-deb-41.1.30-playback-diag-20261217]
+    branches: [dyyy-deb-41.1.30-host-runtime-20261217]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = HGFdel-dav/theos-ci
           test "$GITHUB_EVENT_NAME" = push
-          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.30-playback-diag-20261217
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.30-host-runtime-20261217
           test "$GITHUB_RUN_ATTEMPT" = 1
           python3 -B -S ci/dyyy30/check_config.py > "$RUNNER_TEMP/dyyy30-config.json"
           mkdir test-evidence
@@ -114,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = push
-          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.30-playback-diag-20261217
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.30-host-runtime-20261217
           test "$GITHUB_RUN_ATTEMPT" = 1
           python3 -B -S ci/dyyy30/check_config.py > "$RUNNER_TEMP/dyyy30-config-linux.json"
       - name: Checkout exact diagnostic source
