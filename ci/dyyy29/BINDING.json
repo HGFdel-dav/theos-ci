@@ -1,0 +1,11 @@
+{
+  "branch": "dyyy-deb-41.1.29-collection-20261216",
+  "config_parent": "e2c0c97d3643594248c71373f11bf50f088c67f3",
+  "package": "com.huami.dyyy",
+  "repository": "HGFdel-dav/theos-ci",
+  "source_commit": "9445a1a9826a795604b76e59169085e9cabc7e04",
+  "source_parent": "a9f7fce36d56922dd85ae15aeecc7587307aeb23",
+  "source_patch_sha256": "d73fc848673e206a2bc96f6fc6fd94899713783dd0aa895530e43679cc329f50",
+  "source_tree": "9a0779f9516fe4dff6f049aade0437b1625d3464",
+  "version": "41.1.29"
+}

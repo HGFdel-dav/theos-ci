@@ -1,0 +1,115 @@
+name: DYYY 41.1.29 collection DEB once
+on:
+  push:
+    branches: [dyyy-deb-41.1.29-collection-20261216]
+permissions:
+  contents: read
+jobs:
+  apple:
+    name: Apple complete checks then both DEBs
+    runs-on: macos-15-intel
+    timeout-minutes: 180
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout exact build configuration
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refuse reruns and wrong trigger
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = HGFdel-dav/theos-ci
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.29-collection-20261216
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          mkdir test-evidence
+          python3 -B -S ci/dyyy29/check_config.py > test-evidence/CONFIG.json
+      - name: Checkout immutable approved 29 source
+        uses: actions/checkout@v4
+        with:
+          repository: HGFdel-dav/theos-ci
+          ref: 9445a1a9826a795604b76e59169085e9cabc7e04
+          fetch-depth: 0
+          persist-credentials: false
+          path: source
+      - name: Validate source and verifier refusal cases
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install dpkg
+          python3 -B -S ci/dyyy29/identity.py "$GITHUB_WORKSPACE/source" > test-evidence/SOURCE.json
+          python3 -B -S ci/dyyy29/test_verify_deb.py > test-evidence/deb-unit.log 2>&1
+          python3 -B -S ci/dyyy29/test_pipeline.py > test-evidence/pipeline-unit.log 2>&1
+      - name: Complete Apple target and unchanged full history
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -S ci/dyyy29/regressions.py --source "$GITHUB_WORKSPACE/source" --output "$GITHUB_WORKSPACE/test-evidence/regressions"
+      - name: Install pinned Theos and iPhoneOS15.5 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install dpkg
+          bash ci/dyyy29/setup.sh
+          python3 -B -S ci/dyyy29/test_dm.py "$RUNNER_TEMP/dyyy-theos/vendor/dm.pl/dm.pl" test-evidence/DM-OWNER-REGRESSION.json
+      - name: Build both schemes and verify real DEBs
+        shell: bash
+        run: bash ci/dyyy29/build.sh
+      - name: Upload verified package-backed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.29-apple-packages
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload exact raw test and build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.29-apple-evidence
+          path: test-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+  verify:
+    name: Independent Linux DEB and code-page recheck
+    needs: apple
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout exact build configuration
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Checkout exact approved source
+        uses: actions/checkout@v4
+        with:
+          repository: HGFdel-dav/theos-ci
+          ref: 9445a1a9826a795604b76e59169085e9cabc7e04
+          fetch-depth: 2
+          persist-credentials: false
+          path: source
+      - name: Download this run's verified Apple package bytes
+        uses: actions/download-artifact@v4
+        with:
+          name: DYYY-41.1.29-apple-packages
+          path: artifacts
+      - name: Independently verify both DEBs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          python3 -B -S ci/dyyy29/check_config.py > CONFIG.json
+          python3 -B -S ci/dyyy29/verify_delivery.py --source "$GITHUB_WORKSPACE/source" --artifacts "$GITHUB_WORKSPACE/artifacts" --output "$GITHUB_WORKSPACE/final-verification"
+      - name: Upload independent final verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.29-linux-verification
+          path: final-verification/
+          if-no-files-found: error
+          retention-days: 30
