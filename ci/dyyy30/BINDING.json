@@ -1,0 +1,23 @@
+{
+  "repository": "HGFdel-dav/theos-ci",
+  "version": "41.1.30",
+  "package": "com.huami.dyyy",
+  "config_branch": "dyyy-deb-41.1.30-playback-diag-20261217",
+  "config_parent": "84a64d012af8231bfdeb29a8f644bdd10ad42a7f",
+  "source_branch": "dyyy-source-41.1.30-playback-diag-20261217",
+  "source_commit": "664bfc6dc77a8f3b5cace48b39c12b6b1e1c8190",
+  "source_parent": "9445a1a9826a795604b76e59169085e9cabc7e04",
+  "source_tree": "ad638fe0c72c733ea6bb4e43e4a4f88e347e4b74",
+  "history_base": "a9f7fce36d56922dd85ae15aeecc7587307aeb23",
+  "source_entries": 1400,
+  "approved_paths": [
+    "debs/DYYY/DYYY.xm",
+    "debs/DYYY/DYYYConstants.h",
+    "debs/DYYY/DYYYFullscreenCoordinator.m",
+    "debs/DYYY/DYYYPlaybackLayoutDiagnostic.h",
+    "debs/DYYY/DYYYPlaybackLayoutDiagnostic.m",
+    "debs/DYYY/DYYYPlaybackLayoutDiagnosticCore.h",
+    "debs/DYYY/Makefile",
+    "debs/DYYY/control"
+  ]
+}
