@@ -1,0 +1,30 @@
+{
+  "repository": "HGFdel-dav/theos-ci",
+  "version": "41.1.33",
+  "package": "com.huami.dyyy",
+  "config_branch": "dyyy-deb-41.1.33-joint-fix-20261218",
+  "config_parent": "08db7214ff526d620b8a2fc3c4ebbecd8c8c5c54",
+  "source_branch": "dyyy-source-41.1.33-joint-fix-20261218",
+  "source_commit": "fc25d6dbf94d2daa97274de536d3bd940ad34802",
+  "source_parent": "2b0aeef2089ccb51888d454a4eac2196f87a35d5",
+  "source_tree": "e3ab6f826ec7e3f89bba4cd7456d2ff0bf89092e",
+  "history_base": "a9f7fce36d56922dd85ae15aeecc7587307aeb23",
+  "reviewed_29": "9445a1a9826a795604b76e59169085e9cabc7e04",
+  "source_entries": 1398,
+  "approved_paths": [
+    "debs/DYYY/DYYY.xm",
+    "debs/DYYY/DYYYConstants.h",
+    "debs/DYYY/DYYYFullscreenCoordinator.h",
+    "debs/DYYY/DYYYFullscreenCoordinator.m",
+    "debs/DYYY/DYYYPlaybackLayoutDiagnostic.h",
+    "debs/DYYY/DYYYPlaybackLayoutDiagnostic.m",
+    "debs/DYYY/DYYYPlaybackLayoutDiagnosticCore.h",
+    "debs/DYYY/DYYYRelease.h",
+    "debs/DYYY/DYYYRotationTrace.m",
+    "debs/DYYY/DYYYSettings.xm",
+    "debs/DYYY/DYYYSettingsHelper.m",
+    "debs/DYYY/DYYYUtils.m",
+    "debs/DYYY/Makefile",
+    "debs/DYYY/control"
+  ]
+}
