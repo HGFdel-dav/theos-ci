@@ -18,6 +18,7 @@ static BOOL gD30Reading;
 static double gD30GateCheck=-1;
 static BOOL gD30GateEnabled;
 static BOOL gD30DetailQuotaOpened;
+static __weak UIView *gD30DetailInteractionView;
 #ifdef DYYY_PLAYBACK_DIAG_TEST
 static BOOL gD30TestEnabled=YES;
 static double gD30TestTime=10;
@@ -297,6 +298,7 @@ void DYYYPlaybackDiagFinish(DYYYPlaybackDiagScope *s) {
   if(s->record.role==D30Interaction&&!s->record.windowChanged)D30Scan(&s->record,view,window);
   gD30Reading=NO;
   D30Record copy=s->record;
+  if(copy.role==D30Interaction&&D30RecordIsDetail(&copy))gD30DetailInteractionView=view;
 #ifdef DYYY_PLAYBACK_DIAG_TEST
   if(gD30TestEnqueue)gD30TestEnqueue(copy);else D30Handoff(copy);
 #else
@@ -339,3 +341,16 @@ void DYYYPlaybackDiagSliderValue(id value,id owner) {
  dispatch_async(dispatch_get_main_queue(),^{D30Handoff(r);});
 }
 NSString *DYYYPlaybackDiagSourceValue(NSString *source) {DYYYPlaybackDiagSource(source);return source;}
+/* Called from the UIView setFrame hook before the original call. Only a view
+   already recorded as the detail interaction layer is observed; the proposal
+   is copied into the value-only record, never applied or rewritten. */
+void DYYYPlaybackDiagDetailSetFrame(UIView *view,CGRect frame) {
+ if(!view||view!=gD30DetailInteractionView)return;
+ DYYYPlaybackDiagScope s;
+ DYYYPlaybackDiagBegin(&s,view,nil,D30Relation);
+ if(!s.active)return;
+ @try {
+  DYYYPlaybackDiagRoute(&s,D30DetailSetFrame);
+  DYYYPlaybackDiagProposal(&s,frame);
+ } @finally {DYYYPlaybackDiagFinish(&s);}
+}

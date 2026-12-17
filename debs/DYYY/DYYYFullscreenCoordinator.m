@@ -1245,6 +1245,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     if (![detail respondsToSelector:@selector(tableView:heightForRowAtIndexPath:)] ||
         fabs([detail tableView:table heightForRowAtIndexPath:firstIndex] - height) > 0.5 ||
         fabs([detail tableView:table heightForRowAtIndexPath:lastIndex] - height) > 0.5) return;
+    DYYYPlaybackDiagFlag(D30DetailRowReconciled);
     state = [self state:table];
     state.applying = YES;
     @try {

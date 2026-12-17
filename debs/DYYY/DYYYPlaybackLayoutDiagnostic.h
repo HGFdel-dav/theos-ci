@@ -33,6 +33,7 @@ void DYYYPlaybackDiagSliderValue(id,id);
 void DYYYPlaybackDiagSource(NSString *);
 NSString *DYYYPlaybackDiagSourceValue(NSString *);
 void DYYYPlaybackDiagFinish(DYYYPlaybackDiagScope *);
+void DYYYPlaybackDiagDetailSetFrame(UIView *,CGRect);
 #ifdef __cplusplus
 }
 #endif

@@ -7291,8 +7291,31 @@ static void DYYYLiveDurationInstallFromInnerFeedCell(id cell) {
 }
 
 - (void)viewDidLayoutSubviews {
-    %orig;
-    [DYYYFullscreenCoordinator reconcileDetailPaging:self];
+    DYYYPlaybackDiagScope diag = {0};
+    DYYYPlaybackDiagBeginControllerRole(&diag, self, D30Relation);
+    DYYYPlaybackDiagRoute(&diag, D30DetailSnapshot);
+    @try {
+        %orig;
+        [DYYYFullscreenCoordinator reconcileDetailPaging:self];
+        if (diag.active) {
+            @try {
+                UIView *root = self.viewIfLoaded;
+                UITableView *table = [self tableView];
+                diag.record.detailPresent = 1;
+                diag.record.detailVal[0] = root ? root.bounds.size.height : 0;
+                diag.record.detailVal[1] = table ? table.bounds.size.height : 0;
+                double rowHeight = 0;
+                if (table && [table numberOfSections] > 0 && [table numberOfRowsInSection:0] > 0) {
+                    rowHeight = [table rectForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]].size.height;
+                }
+                diag.record.detailVal[2] = rowHeight;
+                diag.record.detailVal[3] = [self baseTableViewBottomInset];
+                diag.record.detailVal[4] = [DYYYFullscreenCoordinator bottomOccupiedHeightForView:root];
+            } @catch (__unused NSException *e) { diag.record.readError = 1; }
+        }
+    } @finally {
+        DYYYPlaybackDiagFinish(&diag);
+    }
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -11357,6 +11380,7 @@ static Class tabBarButtonClass = nil;
     }
 
     frame = [DYYYFullscreenCoordinator frameForInteractionView:self proposed:frame];
+    DYYYPlaybackDiagDetailSetFrame(self, frame);
 
     if (!enableBlur || frame.origin.x == 0) {
         DYYYRotationTraceForward(self,@"frame",frame,@"orig-call");

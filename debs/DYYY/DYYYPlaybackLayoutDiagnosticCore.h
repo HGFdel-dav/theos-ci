@@ -9,6 +9,7 @@
 #define D30_CLASS_CAP 80
 #define D30_NODE_MAX 8
 #define D30_HIT_MAX 3
+#define D30_DETAIL_MAX 5
 #define D30_SCAN_MAX 32
 #define D30_SCAN_DEPTH 4
 #define D30_CHILD_MAX 8
@@ -22,9 +23,9 @@
 #define D30_INTERVAL 1.0
 
 enum D30Role { D30Interaction=1,D30Progress=2,D30Slider=3,D30PlayerProgress=4,D30MoreFrame=5,D30MoreLayout=6,D30Relation=7 };
-enum D30Route { D30Unknown=0,D30NoWindow,D30Yield,D30Remote,D30NativeHandled,D30Recommended,D30Disabled,D30NoParent,D30InvalidParent,D30FallbackFull,D30FallbackInset,D30MoreUnchanged,D30MoreShifted,D30LayoutObserved,D30MoreFullscreenOff,D30MoreCollectionGuard,D30MoreNoParent,D30MoreNoHeight,D30MoreOutsideTolerance,D30MoreInsideTolerance,D30RecommendedNoWindow,D30RecommendedYield,D30RecommendedInvalid,D30RecommendedImageComment,D30RecommendedFullscreenOff,D30RecommendedGuideReady,D30RecommendedFrameChanged,D30RecommendedFrameUnchanged };
+enum D30Route { D30Unknown=0,D30NoWindow,D30Yield,D30Remote,D30NativeHandled,D30Recommended,D30Disabled,D30NoParent,D30InvalidParent,D30FallbackFull,D30FallbackInset,D30MoreUnchanged,D30MoreShifted,D30LayoutObserved,D30MoreFullscreenOff,D30MoreCollectionGuard,D30MoreNoParent,D30MoreNoHeight,D30MoreOutsideTolerance,D30MoreInsideTolerance,D30RecommendedNoWindow,D30RecommendedYield,D30RecommendedInvalid,D30RecommendedImageComment,D30RecommendedFullscreenOff,D30RecommendedGuideReady,D30RecommendedFrameChanged,D30RecommendedFrameUnchanged,D30DetailSetFrame,D30DetailSnapshot };
 enum D30Native { D30NativeUnknown=0,D30NativeEntered,D30NativeBusy,D30NativeYield,D30NativeInvalid,D30NativeNoBar,D30NativeSelected,D30NativeLegacy,D30NativeDisabled };
-enum D30BranchFlag { D30RichContentMatched=1u,D30ChatVersionLegacy=2u,D30ChatVersionModern=4u,D30FrameChanged=8u,D30GuideReached=16u };
+enum D30BranchFlag { D30RichContentMatched=1u,D30ChatVersionLegacy=2u,D30ChatVersionModern=4u,D30FrameChanged=8u,D30GuideReached=16u,D30DetailRowReconciled=32u };
 enum D30BarRule { D30ActiveHeight=1,D30TabHeight,D30ActiveRect,D30RecommendedRect };
 typedef struct { double x,y,w,h; unsigned valid; } D30Rect;
 typedef struct {
@@ -44,6 +45,7 @@ typedef struct {
  D30View nodes[D30_NODE_MAX]; unsigned nodeCount,scanned,scanTruncated,scanCycle,scanError,anchorPresent;
  unsigned windowChanged,readError;
  D30View hits[D30_HIT_MAX]; unsigned hitCount;
+ unsigned detailPresent; double detailVal[D30_DETAIL_MAX];
  unsigned sliderKnown,entryKnown,geometryOnly;
  unsigned sliderPresent,sliderIsView,frameChanged,guideReached;
  unsigned branchFlags;
@@ -86,7 +88,7 @@ static inline void D30PrintView(D30Writer *w,const D30View *v) {
 static inline size_t D30Format(const D30Record *r,char *out,size_t cap) {
  if (!out||!cap) return 0;
  D30Writer w={out,cap,0,0};out[0]=0;
- D30Append(&w,"[DYYYPlaybackLayout] v=41.1.31 seq=%llu mono=%.3f role=%u route=%u native=%u view=%u win=%u src=%u/%u owners=",(unsigned long long)r->sequence,r->mono,r->role,r->route,r->nativeRule,r->viewID,r->windowID,r->source,r->sourceObserved);
+ D30Append(&w,"[DYYYPlaybackLayout] v=41.1.32 seq=%llu mono=%.3f role=%u route=%u native=%u view=%u win=%u src=%u/%u owners=",(unsigned long long)r->sequence,r->mono,r->role,r->route,r->nativeRule,r->viewID,r->windowID,r->source,r->sourceObserved);
  for (unsigned i=0;i<r->ownerCount&&i<D30_OWNER_MAX;i++) D30Append(&w,"%s%s",i?">":"",r->owners[i]);
  D30Append(&w," ownerFlags=%u/%u/%u before=",r->ownerTruncated,r->ownerCycle,r->sourceError);D30PrintView(&w,&r->before);
  D30Append(&w," after=");D30PrintView(&w,&r->after);D30Append(&w," parent=");D30PrintView(&w,&r->parent);
@@ -102,6 +104,7 @@ static inline size_t D30Format(const D30Record *r,char *out,size_t cap) {
  else D30Append(&w,"no-candidate-in-bound");
  D30Append(&w," sliderState=%u/%u/%s changed=%u guideReached=%u flags=%u",r->sliderPresent,r->sliderIsView,r->sliderClass[0]?r->sliderClass:"unknown",r->frameChanged,r->guideReached,r->branchFlags);
  if(r->hitCount){D30Append(&w," hits=%u",r->hitCount);for(unsigned i=0;i<r->hitCount&&i<D30_HIT_MAX;i++){D30Append(&w," hit%u=",i);D30PrintView(&w,&r->hits[i]);}}
+ if(r->detailPresent){D30Append(&w," detail=%u",r->detailPresent);for(unsigned i=0;i<D30_DETAIL_MAX;i++)D30Append(&w," %.2f",r->detailVal[i]);}
  if(w.failed){out[0]=0;return 0;}return w.used;
 }
 #endif
