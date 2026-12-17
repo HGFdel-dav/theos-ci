@@ -51,6 +51,7 @@ static char kDYYYSettingsSearchCoordinatorKey;
 static NSString *const kDYYYSettingsThemeDidChangeNotification = @"AWEUIThemeChangeNotification";
 static BOOL DYYYBuildingSettingsSearchIndex = NO;
 static BOOL DYYYSettingsSearchIndexBuilt = NO;
+static void DYYYBuildSettingsSearchIndexIfNeeded(NSArray<AWESettingItemModel *> *categoryItems);
 static NSString *const kDYYYFeedNowPlayingSettingTitle = @"屏蔽灵动岛抖音播放信息";
 static NSString *const kDYYYFeedNowPlayingSettingIdentifier = @"DYYYDisableFeedNowPlayingInfo";
 static NSString *const kDYYYFeedNowPlayingSVGIconName = @"ic_liveactivitynotification_outlined_20";
@@ -166,7 +167,7 @@ static NSMutableArray<NSString *> *DYYYSettingsSearchIndexKeys(void) {
 }
 
 static void DYYYRegisterSearchSections(NSString *categoryTitle, NSArray *sections) {
-    if (categoryTitle.length == 0 || sections.count == 0) {
+    if (!DYYYBuildingSettingsSearchIndex || categoryTitle.length == 0 || sections.count == 0) {
         return;
     }
 
@@ -249,6 +250,7 @@ static void DYYYRefreshSearchItemValue(AWESettingItemModel *item) {
 @property(nonatomic, strong) AWESettingsViewModel *viewModel;
 @property(nonatomic, copy) NSArray *originalSections;
 @property(nonatomic, copy) NSArray<NSDictionary *> *searchEntries;
+@property(nonatomic, copy) NSArray<AWESettingItemModel *> *categoryItems;
 @property(nonatomic, strong) UIView *headerView;
 @property(nonatomic, strong) UIView *containerView;
 @property(nonatomic, strong) UITextField *searchTextField;
@@ -445,6 +447,24 @@ static void DYYYRefreshSearchItemValue(AWESettingItemModel *item) {
     if (query.length == 0) {
         return self.originalSections;
     }
+    if (self.categoryItems.count > 0) {
+        // 仅首次非空搜索构建六个分类，构建结果随当前页面释放，不留静态强持有。
+        DYYYResetSettingsSearchIndex();
+        @try {
+            DYYYBuildSettingsSearchIndexIfNeeded(self.categoryItems);
+            DYYYBuildingSettingsSearchIndex = YES;
+            for (NSUInteger i = 1; i < self.originalSections.count; i++)
+                DYYYRegisterSearchSections(@"DYYY", @[self.originalSections[i]]);
+            self.searchEntries = DYYYSettingsSearchEntries();
+            self.categoryItems = nil;
+        } @catch (__unused NSException *exception) {
+            // 不发布半成品索引，分类输入仍在，下次搜索可重试；原页面继续可用。
+            return self.originalSections;
+        } @finally {
+            DYYYBuildingSettingsSearchIndex = NO;
+            DYYYResetSettingsSearchIndex();
+        }
+    }
 
     NSMutableDictionary<NSString *, NSMutableArray *> *groupedItems = [NSMutableDictionary dictionary];
     NSMutableArray<NSString *> *orderedPaths = [NSMutableArray array];
@@ -621,12 +641,13 @@ static void DYYYRefreshSearchItemValue(AWESettingItemModel *item) {
 
 @end
 
-static void DYYYAttachSettingsSearchHeader(AWESettingBaseViewController *settingsVC, AWESettingsViewModel *viewModel, NSArray *sections) {
+static void DYYYAttachSettingsSearchHeader(AWESettingBaseViewController *settingsVC, AWESettingsViewModel *viewModel, NSArray *sections, NSArray *categories) {
     if (!settingsVC || !viewModel || sections.count == 0) {
         return;
     }
 
-    DYYYSettingsSearchCoordinator *coordinator = [[DYYYSettingsSearchCoordinator alloc] initWithSettingsVC:settingsVC viewModel:viewModel originalSections:sections searchEntries:DYYYSettingsSearchEntries()];
+    DYYYSettingsSearchCoordinator *coordinator = [[DYYYSettingsSearchCoordinator alloc] initWithSettingsVC:settingsVC viewModel:viewModel originalSections:sections searchEntries:@[]];
+    coordinator.categoryItems = categories;
     objc_setAssociatedObject(settingsVC, &kDYYYSettingsSearchCoordinatorKey, coordinator, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -640,13 +661,15 @@ static void DYYYBuildSettingsSearchIndexIfNeeded(NSArray<AWESettingItemModel *> 
     }
 
     DYYYSettingsSearchIndexBuilt = YES;
+    BOOL wasBuilding = DYYYBuildingSettingsSearchIndex;
     DYYYBuildingSettingsSearchIndex = YES;
-    for (AWESettingItemModel *item in categoryItems) {
-        if (item.cellTappedBlock) {
-            item.cellTappedBlock();
+    @try {
+        for (AWESettingItemModel *item in categoryItems) {
+            if (item.cellTappedBlock) item.cellTappedBlock();
         }
+    } @finally {
+        DYYYBuildingSettingsSearchIndex = wasBuilding;
     }
-    DYYYBuildingSettingsSearchIndex = NO;
 }
 
 %hook AWESettingBaseViewController
@@ -859,6 +882,7 @@ static void DYYYBuildSettingsSearchIndexIfNeeded(NSArray<AWESettingItemModel *> 
 extern "C"
 #endif
 void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
+    __weak UINavigationController *weakNavigationController = rootVC.navigationController;
     AWESettingBaseViewController *settingsVC = [[%c(AWESettingBaseViewController) alloc] init];
     if (!hasAgreed) {
         [DYYYSettingsHelper showAboutDialog:@"用户协议"
@@ -885,7 +909,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
     });
 
     AWESettingsViewModel *viewModel = [[%c(AWESettingsViewModel) alloc] init];
-    viewModel.colorStyle = 0;
+    // 页面模型沿用原生默认样式，避免依赖不同抖音版本不保证提供的样式 setter。
 
     // 创建主分类列表
     AWESettingSectionModel *mainSection = [[%c(AWESettingSectionModel) alloc] init];
@@ -1060,7 +1084,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
               NSString *savedSpeed = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYDefaultSpeed"];
               item.detail = savedSpeed ?: @"1.0x";
 
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner1084 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner1084;
+                if (!item) return;
                 NSArray *speedOptions = @[ @"0.75x", @"1.0x", @"1.25x", @"1.5x", @"2.0x", @"2.5x", @"3.0x" ];
 
                 [DYYYOptionsSelectionView showWithPreferenceKey:@"DYYYDefaultSpeed"
@@ -1079,7 +1106,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
               NSString *savedSpeed = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYLongPressSpeed"];
               item.detail = savedSpeed ?: @"2.0x";
 
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner1103 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner1103;
+                if (!item) return;
                 NSArray *speedOptions = @[ @"0.75x", @"1.0x", @"1.25x", @"1.5x", @"2.0x", @"2.5x", @"3.0x" ];
 
                 [DYYYOptionsSelectionView showWithPreferenceKey:@"DYYYLongPressSpeed"
@@ -1097,7 +1127,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           else if ([item.identifier isEqualToString:@"DYYYScheduleStyle"]) {
               NSString *savedStyle = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYScheduleStyle"];
               item.detail = savedStyle ?: @"默认";
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner1121 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner1121;
+                if (!item) return;
                 NSArray *styleOptions = @[ @"进度条两侧上下", @"进度条左侧剩余", @"进度条左侧完整", @"进度条右侧剩余", @"进度条右侧完整" ];
 
                 [DYYYOptionsSelectionView showWithPreferenceKey:@"DYYYScheduleStyle"
@@ -1114,7 +1147,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           else if ([item.identifier isEqualToString:@"DYYYLabelStyle"]) {
               NSString *savedStyle = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYLabelStyle"];
               item.detail = savedStyle ?: @"默认";
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner1138 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner1138;
+                if (!item) return;
                 NSArray *styleOptions = @[ @"文案标签显示", @"文案标签隐藏", @"文案标签禁止跳转搜索" ];
 
                 [DYYYOptionsSelectionView showWithPreferenceKey:@"DYYYLabelStyle"
@@ -1204,7 +1240,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           if ([item.identifier isEqualToString:@"DYYYLiveQuality"]) {
               NSString *savedQuality = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYLiveQuality"] ?: @"自动";
               item.detail = savedQuality;
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner1228 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner1228;
+                if (!item) return;
                 NSArray *qualities = @[ @"蓝光帧彩", @"蓝光", @"超清", @"高清", @"标清", @"自动" ];
 
                 [DYYYOptionsSelectionView showWithPreferenceKey:@"DYYYLiveQuality"
@@ -1335,7 +1374,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           if ([item.identifier isEqualToString:@"DYYYFilterLowLikes"]) {
               NSString *savedValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYFilterLowLikes"];
               item.detail = savedValue ?: @"0";
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner1359 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner1359;
+                if (!item) return;
                 [DYYYSettingsHelper showTextInputAlert:@"设置过滤赞数阈值"
                                            defaultText:item.detail
                                            placeholder:@"填0关闭功能"
@@ -1362,7 +1404,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           } else if ([item.identifier isEqualToString:@"DYYYFilterUsers"]) {
               NSString *savedValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYFilterUsers"];
               item.detail = savedValue ?: @"";
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner1386 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner1386;
+                if (!item) return;
                 // 将保存的逗号分隔字符串转换为数组
                 NSString *savedKeywords = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYFilterUsers"] ?: @"";
                 NSArray *keywordArray = [savedKeywords length] > 0 ? [savedKeywords componentsSeparatedByString:@","] : @[];
@@ -1379,7 +1424,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           } else if ([item.identifier isEqualToString:@"DYYYFilterKeywords"]) {
               NSString *savedValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYFilterKeywords"];
               item.detail = savedValue ?: @"";
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner1403 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner1403;
+                if (!item) return;
                 NSString *savedKeywords = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYFilterKeywords"] ?: @"";
                 NSArray *keywordArray = [savedKeywords length] > 0 ? [savedKeywords componentsSeparatedByString:@","] : @[];
                 DYYYKeywordListView *keywordListView = [[DYYYKeywordListView alloc] initWithTitle:@"设置过滤关键词" keywords:keywordArray];
@@ -1395,7 +1443,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           } else if ([item.identifier isEqualToString:@"DYYYFilterTimeLimit"]) {
               NSString *savedValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYFilterTimeLimit"];
               item.detail = savedValue ?: @"";
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner1419 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner1419;
+                if (!item) return;
                 [DYYYSettingsHelper showTextInputAlert:@"过滤视频的发布时间"
                                            defaultText:item.detail
                                            placeholder:@"单位为天"
@@ -1410,7 +1461,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           } else if ([item.identifier isEqualToString:@"DYYYFilterProp"]) {
               NSString *savedValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYFilterProp"];
               item.detail = savedValue ?: @"";
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner1434 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner1434;
+                if (!item) return;
                 NSString *savedKeywords = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYFilterProp"] ?: @"";
                 NSArray *keywordArray = [savedKeywords length] > 0 ? [savedKeywords componentsSeparatedByString:@","] : @[];
                 DYYYKeywordListView *keywordListView = [[DYYYKeywordListView alloc] initWithTitle:@"设置过滤词（支持部分匹配）" keywords:keywordArray];
@@ -1426,7 +1480,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           } else if ([item.identifier isEqualToString:@"DYYYHDRMode"]) {
               NSString *savedMode = [[NSUserDefaults standardUserDefaults] stringForKey:@"DYYYHDRMode"] ?: @"关闭";
               item.detail = savedMode;
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner1450 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner1450;
+                if (!item) return;
                 NSArray *options = @[ @"关闭", @"全局屏蔽HDR效果", @"全局过滤HDR作品" ];
                 [DYYYOptionsSelectionView showWithPreferenceKey:@"DYYYHDRMode"
                                                    optionsArray:options
@@ -1476,7 +1533,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
 
       // 创建并推入二级设置页面
       AWESettingBaseViewController *subVC = [DYYYSettingsHelper createSubSettingsViewController:@"基本设置" sections:sections];
-      [rootVC.navigationController pushViewController:(UIViewController *)subVC animated:YES];
+      [weakNavigationController pushViewController:(UIViewController *)subVC animated:YES];
     };
     [mainItems addObject:basicSettingItem];
 
@@ -1618,7 +1675,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           if ([item.identifier isEqualToString:@"DYYYModifyTopTabText"]) {
               NSString *savedValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYModifyTopTabText"];
               item.detail = savedValue ?: @"";
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner1642 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner1642;
+                if (!item) return;
                 NSString *savedPairs = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYModifyTopTabText"] ?: @"";
                 NSArray *pairArray = savedPairs.length > 0 ? [savedPairs componentsSeparatedByString:@"#"] : @[];
                 DYYYKeywordListView *keywordListView = [[DYYYKeywordListView alloc] initWithTitle:@"设置顶栏标题" keywords:pairArray];
@@ -1661,7 +1721,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
 
       // 创建并推入二级设置页面
       AWESettingBaseViewController *subVC = [DYYYSettingsHelper createSubSettingsViewController:@"界面设置" sections:sections];
-      [rootVC.navigationController pushViewController:(UIViewController *)subVC animated:YES];
+      [weakNavigationController pushViewController:(UIViewController *)subVC animated:YES];
     };
 
     [mainItems addObject:uiSettingItem];
@@ -2428,7 +2488,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
               NSString *savedItems = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYHidePanelItems"];
               item.detail = savedItems.length > 0 ? savedItems : @"逗号分隔按钮名";
 
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner2452 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner2452;
+                if (!item) return;
                 if (!item.isEnable) return;
                 NSString *defaultText = [item.detail isEqualToString:@"逗号分隔按钮名"] ? @"" : item.detail;
                 [DYYYSettingsHelper showTextInputAlert:@"隐藏面板项目"
@@ -2517,7 +2580,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
 
       // 创建并推入二级设置页面
       AWESettingBaseViewController *subVC = [DYYYSettingsHelper createSubSettingsViewController:@"隐藏设置" sections:sections];
-      [rootVC.navigationController pushViewController:(UIViewController *)subVC animated:YES];
+      [weakNavigationController pushViewController:(UIViewController *)subVC animated:YES];
     };
     [mainItems addObject:hideSettingItem];
 
@@ -2644,7 +2707,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
       }
 
       AWESettingBaseViewController *subVC = [DYYYSettingsHelper createSubSettingsViewController:@"顶栏移除" sections:sections];
-      [rootVC.navigationController pushViewController:(UIViewController *)subVC animated:YES];
+      [weakNavigationController pushViewController:(UIViewController *)subVC animated:YES];
     };
     [mainItems addObject:removeSettingItem];
 
@@ -2833,7 +2896,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
               NSString *savedURL = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYInterfaceDownload"];
               item.detail = savedURL.length > 0 ? savedURL : @"不填关闭";
 
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner2857 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner2857;
+                if (!item) return;
                 NSString *defaultText = [item.detail isEqualToString:@"不填关闭"] ? @"" : item.detail;
                 [DYYYSettingsHelper showTextInputAlert:@"设置媒体解析接口"
                                            defaultText:defaultText
@@ -2899,7 +2965,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
       ];
 
       // --- 声明一个__block变量来持有SaveABTestConfigFileitem ---
-      __block AWESettingItemModel *saveABTestConfigFileItemRef = nil;
+      __block __weak AWESettingItemModel *saveABTestConfigFileItemRef = nil;
       // Refresh callbacks must not keep their item owner (or sibling items) alive.
       __block __weak AWESettingItemModel *remoteURLItemRef = nil;
       __block __weak AWESettingItemModel *checkUpdateItemRef = nil;
@@ -3020,7 +3086,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           AWESettingItemModel *item = [DYYYSettingsHelper createSettingItem:dict];
 
           if ([item.identifier isEqualToString:@"DYYYABTestBlockEnabled"]) {
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner3044 = item;
               item.switchChangedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner3044;
+                if (!item) return;
                 BOOL newValue = !item.isSwitchOn;
 
                 if (newValue) {
@@ -3054,7 +3123,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
                   item.detail = isPatchMode ? @"覆写模式" : @"替换模式";
               }
 
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner3078 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner3078;
+                if (!item) return;
                 if (!item.isEnable)
                     return;
                 NSString *currentMode = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYABTestModeString"] ?: @"替换模式：忽略原配置，使用新数据";
@@ -3095,7 +3167,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
               remoteURLItemRef = item;
               NSString *savedURL = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYRemoteConfigURL"];
               item.detail = savedURL.length > 0 ? savedURL : DYYY_DEFAULT_ABTEST_URL;
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner3119 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner3119;
+                if (!item) return;
                 if (!item.isEnable)
                     return;
                 NSString *defaultText = item.detail;
@@ -3215,7 +3290,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
               saveABTestConfigFileItemRef = item;
               refreshSaveABTestConfigFileItem();
 
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner3239 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner3239;
+                if (!item) return;
                 if (!item.isEnable)
                     return;
                 NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
@@ -3273,7 +3351,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
               };
           } else if ([item.identifier isEqualToString:@"LoadABTestConfigFile"]) {
               loadConfigItemRef = item;
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner3297 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner3297;
+                if (!item) return;
                 if (!item.isEnable)
                     return;
                 BOOL isPatchMode = [DYYYABTestHook isPatchMode];
@@ -3365,7 +3446,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
               };
           } else if ([item.identifier isEqualToString:@"DeleteABTestConfigFile"]) {
               deleteConfigItemRef = item;
+              __weak AWESettingItemModel *dyyyWeakHandlerOwner3389 = item;
               item.cellTappedBlock = ^{
+                AWESettingItemModel *item = dyyyWeakHandlerOwner3389;
+                if (!item) return;
                 if (!item.isEnable)
                     return;
                 NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
@@ -3644,7 +3728,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
                 NSMutableArray *sections = [NSMutableArray array];
                 [sections addObject:[DYYYSettingsHelper createSectionWithTitle:@"设置双击菜单项目" items:doubleTapItems]];
                 AWESettingBaseViewController *subVC = [DYYYSettingsHelper createSubSettingsViewController:@"设置双击菜单项目" sections:sections];
-                [rootVC.navigationController pushViewController:(UIViewController *)subVC animated:YES];
+                [weakNavigationController pushViewController:(UIViewController *)subVC animated:YES];
               };
           }
 
@@ -3692,7 +3776,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
 
       // 创建并推入二级设置页面
       AWESettingBaseViewController *subVC = [DYYYSettingsHelper createSubSettingsViewController:@"增强设置" sections:sections];
-      [rootVC.navigationController pushViewController:(UIViewController *)subVC animated:YES];
+      [weakNavigationController pushViewController:(UIViewController *)subVC animated:YES];
     };
 
     [mainItems addObject:enhanceSettingItem];
@@ -3750,7 +3834,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
       DYYYNormalizeSpeedSettingsForRequiredSpeeds();
       NSString *savedSpeedSettings = DYYYCurrentSpeedSettingsDisplayString();
       speedSettingsItem.detail = [NSString stringWithFormat:@"%@", savedSpeedSettings];
+      __weak AWESettingItemModel *dyyyWeakHandlerOwner3774 = speedSettingsItem;
       speedSettingsItem.cellTappedBlock = ^{
+        AWESettingItemModel *speedSettingsItem = dyyyWeakHandlerOwner3774;
+        if (!speedSettingsItem) return;
         [DYYYSettingsHelper showTextInputAlert:@"设置快捷倍速数值"
                                    defaultText:speedSettingsItem.detail
                                    placeholder:@"使用半角逗号(,)分隔倍速值"
@@ -3777,7 +3864,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
       autoRestoreSpeedItem.colorStyle = 0;
       autoRestoreSpeedItem.isEnable = YES;
       autoRestoreSpeedItem.isSwitchOn = [[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYAutoRestoreSpeed"];
+      __weak AWESettingItemModel *dyyyWeakHandlerOwner3801 = autoRestoreSpeedItem;
       autoRestoreSpeedItem.switchChangedBlock = ^{
+        AWESettingItemModel *autoRestoreSpeedItem = dyyyWeakHandlerOwner3801;
+        if (!autoRestoreSpeedItem) return;
         BOOL newValue = !autoRestoreSpeedItem.isSwitchOn;
         autoRestoreSpeedItem.isSwitchOn = newValue;
         [[NSUserDefaults standardUserDefaults] setBool:newValue forKey:@"DYYYAutoRestoreSpeed"];
@@ -3794,7 +3884,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
       showXItem.colorStyle = 0;
       showXItem.isEnable = YES;
       showXItem.isSwitchOn = [[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYSpeedButtonShowX"];
+      __weak AWESettingItemModel *dyyyWeakHandlerOwner3818 = showXItem;
       showXItem.switchChangedBlock = ^{
+        AWESettingItemModel *showXItem = dyyyWeakHandlerOwner3818;
+        if (!showXItem) return;
         BOOL newValue = !showXItem.isSwitchOn;
         showXItem.isSwitchOn = newValue;
         [[NSUserDefaults standardUserDefaults] setBool:newValue forKey:@"DYYYSpeedButtonShowX"];
@@ -3813,7 +3906,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
       buttonSizeItem.cellType = 26;
       buttonSizeItem.colorStyle = 0;
       buttonSizeItem.isEnable = YES;
+      __weak AWESettingItemModel *dyyyWeakHandlerOwner3837 = buttonSizeItem;
       buttonSizeItem.cellTappedBlock = ^{
+        AWESettingItemModel *buttonSizeItem = dyyyWeakHandlerOwner3837;
+        if (!buttonSizeItem) return;
         NSString *currentValue = buttonSizeItem.detail ?: @"32";
         [DYYYSettingsHelper showTextInputAlert:@"设置按钮大小"
                                    defaultText:currentValue
@@ -3836,7 +3932,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
 
       [speedButtonItems addObject:speedSettingsItem];
 
-      NSMutableArray<AWESettingItemModel *> *speedDependentItems = [NSMutableArray array];
+      NSHashTable<AWESettingItemModel *> *speedDependentItems = [NSHashTable weakObjectsHashTable];
       for (AWESettingItemModel *item in speedButtonItems) {
           if (item != enableSpeedButton) {
               [speedDependentItems addObject:item];
@@ -3893,7 +3989,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
       clearButtonSizeItem.cellType = 26;
       clearButtonSizeItem.colorStyle = 0;
       clearButtonSizeItem.isEnable = YES;
+      __weak AWESettingItemModel *dyyyWeakHandlerOwner3917 = clearButtonSizeItem;
       clearButtonSizeItem.cellTappedBlock = ^{
+        AWESettingItemModel *clearButtonSizeItem = dyyyWeakHandlerOwner3917;
+        if (!clearButtonSizeItem) return;
         NSString *currentValue = clearButtonSizeItem.detail ?: @"40";
         [DYYYSettingsHelper showTextInputAlert:@"设置清屏按钮大小"
                                    defaultText:currentValue
@@ -4013,7 +4112,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           @"imageName" : @"ic_eyeslash_outlined_16"
       }];
       [clearButtonItems addObject:hideStatusBarOnClear];
-      NSMutableArray<AWESettingItemModel *> *clearDependentItems = [NSMutableArray array];
+      NSHashTable<AWESettingItemModel *> *clearDependentItems = [NSHashTable weakObjectsHashTable];
       for (AWESettingItemModel *item in clearButtonItems) {
           if (item != enableClearButton) {
               [clearDependentItems addObject:item];
@@ -4033,10 +4132,11 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           if (!originalClearSwitchChangedBlock) {
               continue;
           }
+          BOOL updatesClearDependencies = (item == enableClearButton);
           item.switchChangedBlock = ^{
             originalClearSwitchChangedBlock();
             reloadClearButtonConfiguration();
-            if (item == enableClearButton) {
+            if (updatesClearDependencies) {
                 refreshClearDependentItems();
             }
           };
@@ -4054,7 +4154,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
 
       // 创建并推入二级设置页面
       AWESettingBaseViewController *subVC = [DYYYSettingsHelper createSubSettingsViewController:@"悬浮按钮" sections:sections];
-      [rootVC.navigationController pushViewController:(UIViewController *)subVC animated:YES];
+      [weakNavigationController pushViewController:(UIViewController *)subVC animated:YES];
     };
     [mainItems addObject:floatButtonSettingItem];
 
@@ -4164,7 +4264,10 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
     restoreItem.cellType = 26;
     restoreItem.colorStyle = 0;
     restoreItem.isEnable = YES;
+    __weak AWESettingItemModel *dyyyWeakHandlerOwner4189 = restoreItem;
     restoreItem.cellTappedBlock = ^{
+      AWESettingItemModel *restoreItem = dyyyWeakHandlerOwner4189;
+      if (!restoreItem) return;
       UIDocumentPickerViewController *documentPicker = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[ @"public.json", @"public.text" ] inMode:UIDocumentPickerModeImport];
       documentPicker.allowsMultipleSelection = NO;
 
@@ -4471,15 +4574,11 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
     mainSection.itemArray = mainItems;
     aboutSection.itemArray = aboutItems;
 
-    DYYYResetSettingsSearchIndex();
-    DYYYBuildSettingsSearchIndexIfNeeded(mainItems);
-    DYYYRegisterSearchSections(@"DYYY", @[ cleanupSection, backupSection, aboutSection ]);
-
     NSArray *rootSections = @[ mainSection, cleanupSection, backupSection, aboutSection ];
     viewModel.sectionDataArray = rootSections;
     objc_setAssociatedObject(settingsVC, &kViewModelKey, viewModel, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    DYYYAttachSettingsSearchHeader(settingsVC, viewModel, rootSections);
-    [rootVC.navigationController pushViewController:(UIViewController *)settingsVC animated:YES];
+    DYYYAttachSettingsSearchHeader(settingsVC, viewModel, rootSections, mainItems);
+    [weakNavigationController pushViewController:(UIViewController *)settingsVC animated:YES];
 }
 
 %hook AWESettingsViewModel
@@ -4508,8 +4607,9 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
         dyyyItem.cellType = 26;
         dyyyItem.colorStyle = 2;
         dyyyItem.isEnable = YES;
+        __weak AWESettingsViewModel *weakEntryModel = self;
         dyyyItem.cellTappedBlock = ^{
-          UIViewController *rootVC = self.controllerDelegate;
+          UIViewController *rootVC = weakEntryModel.controllerDelegate;
           BOOL hasAgreed = [DYYYSettingsHelper getUserDefaults:@"DYYYUserAgreementAccepted"];
           showDYYYSettingsVC(rootVC, hasAgreed);
         };

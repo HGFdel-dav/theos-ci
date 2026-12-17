@@ -33,7 +33,6 @@
 #import "DYYYUtils.h"
 #import "DYYYFullscreenCoordinator.h"
 #import "DYYYRotationTrace.h"
-#import "DYYYPlaybackLayoutDiagnostic.h"
 #import "DYYYCommentBlurCoordinator.h"
 #import "DYYYFloatingButtonCoordinator.h"
 
@@ -108,6 +107,43 @@ static NSDictionary<NSString *, NSString *> *DYYYTopTabTitleMapping(void) {
     return cachedMapping;
 }
 
+// 每个标签只保存原生身份和最后应用的文字，不能拿已改写的标题再次匹配。
+static NSString *DYYYTabTitleKey(NSString *title) {
+    if ([title isEqualToString:@"首页"]) return @"DYYYIndexTitle";
+    if ([title isEqualToString:@"朋友"]) return @"DYYYFriendsTitle";
+    if ([title isEqualToString:@"消息"]) return @"DYYYMsgTitle";
+    if ([title isEqualToString:@"我"]) return @"DYYYSelfTitle";
+    return nil;
+}
+static void DYYYApplyTabTitle(UILabel *label, BOOL homeOnly, BOOL enabled) {
+    static char nativeKey, appliedKey;
+    NSString *current = label.text;
+    NSString *native = objc_getAssociatedObject(label, &nativeKey);
+    NSString *applied = objc_getAssociatedObject(label, &appliedKey);
+    // 原生重建或复用成另一个标题时重新记录；原生父按钮的可访问性身份优先。
+    NSString *identity = nil;
+    UIView *parent = label.superview;
+    for (NSUInteger depth = 0; parent && depth < 8; depth++, parent = parent.superview) {
+        if (DYYYTabTitleKey(parent.accessibilityLabel)) { identity = parent.accessibilityLabel; break; }
+        if ([parent isKindOfClass:NSClassFromString(@"AWENormalModeTabBar")]) break;
+    }
+    if (identity) native = identity;
+    else if (!applied || ![current isEqualToString:applied]) native = DYYYTabTitleKey(current) ? current : nil;
+    NSString *key = DYYYTabTitleKey(native);
+    if (!key) {
+        objc_setAssociatedObject(label, &nativeKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        objc_setAssociatedObject(label, &appliedKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        return;
+    }
+    objc_setAssociatedObject(label, &nativeKey, native, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    id value = enabled && (!homeOnly || [native isEqualToString:@"首页"]) ?
+        [NSUserDefaults.standardUserDefaults objectForKey:key] : nil;
+    NSString *target = [value isKindOfClass:NSString.class] && [value length] ? value : native;
+    if (![current isEqualToString:target]) label.text = target;
+    objc_setAssociatedObject(label, &appliedKey, target, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    // UILabel 自身会更新尺寸；不再从 layoutSubviews 异步重排父视图。
+}
+
 static NSString *DYYYCustomAssetsDirectory(void) {
     static NSString *customDirectory = nil;
     static dispatch_once_t onceToken;
@@ -168,10 +204,15 @@ static UIImage *DYYYLoadCustomImage(NSString *fileName, CGSize targetSize) {
     }
 
     static NSCache<NSString *, UIImage *> *imageCache = nil;
+    static NSMutableDictionary<NSString *, NSNumber *> *missingUntil = nil;
+    static NSSet<NSString *> *knownNames = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
       imageCache = [[NSCache alloc] init];
       imageCache.name = @"com.dyyy.customIcons.cache";
+      imageCache.countLimit = 16;
+      missingUntil = [NSMutableDictionary dictionary];
+      knownNames = [NSSet setWithArray:@[@"like_after.png", @"like_before.png", @"comment.png", @"unfavorite.png", @"favorite.png", @"share.png", @"tab_plus.png"]];
     });
 
     NSString *cacheKey = (targetSize.width > 0.0 && targetSize.height > 0.0) ? [NSString stringWithFormat:@"%@_%0.1f_%0.1f", fileName, targetSize.width, targetSize.height] : fileName;
@@ -181,11 +222,22 @@ static UIImage *DYYYLoadCustomImage(NSString *fileName, CGSize targetSize) {
         return cachedImage;
     }
 
-    NSString *fullPath = [DYYYCustomAssetsDirectory() stringByAppendingPathComponent:fileName];
-    UIImage *sourceImage = [UIImage imageWithContentsOfFile:fullPath];
-    if (!sourceImage) {
-        return nil;
+    UIImage *sourceImage = nil;
+    if ([knownNames containsObject:fileName]) {
+        @synchronized (missingUntil) {
+            NSTimeInterval now = CACurrentMediaTime();
+            if ([missingUntil[fileName] doubleValue] > now) return nil;
+            NSString *fullPath = [DYYYCustomAssetsDirectory() stringByAppendingPathComponent:fileName];
+            sourceImage = [UIImage imageWithContentsOfFile:fullPath];
+            if (sourceImage) [missingUntil removeObjectForKey:fileName];
+            else missingUntil[fileName] = @(now + 2.0);
+        }
+    } else {
+        NSString *fullPath = [DYYYCustomAssetsDirectory() stringByAppendingPathComponent:fileName];
+        sourceImage = [UIImage imageWithContentsOfFile:fullPath];
     }
+    // 缺失结果最多保留两秒，后来新增的图标仍能读到；未知文件名不扩大缓存。
+    if (!sourceImage) return nil;
 
     if (targetSize.width <= 0.0 || targetSize.height <= 0.0) {
         [imageCache setObject:sourceImage forKey:cacheKey];
@@ -3353,34 +3405,19 @@ static void DYYYDisableAVPlayerItemHDRMetadata(AVPlayerItem *item) {
 
 %hook AWEPlayInteractionProgressContainerView
 - (void)layoutSubviews {
-    DYYYPlaybackDiagScope diag = {0};
-    DYYYPlaybackDiagBegin(&diag,self,nil,D30Progress);
-    @try {
-        %orig;
-        DYYYApplyFloatClearProgressStateToView(self);
+    %orig;
+    DYYYApplyFloatClearProgressStateToView(self);
 
-        if (![[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFullScreen"]) {
-            return;
+    if (![[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFullScreen"]) {
+        return;
+    }
+
+    // 直接枚举当前子视图，避免复用后强持有已被原生替换的背景。
+    for (UIView *v in self.subviews) {
+        if ([v class] == [UIView class] && ![v.backgroundColor isEqual:UIColor.clearColor]) {
+            v.backgroundColor = UIColor.clearColor;
         }
-
-        static char kDYProgressBgKey;
-        NSArray *bgViews = objc_getAssociatedObject(self, &kDYProgressBgKey);
-        if (!bgViews) {
-            NSMutableArray *tmp = [NSMutableArray array];
-            for (UIView *subview in self.subviews) {
-                if ([subview class] == [UIView class]) {
-                    [tmp addObject:subview];
-                }
-            }
-            bgViews = [tmp copy];
-            objc_setAssociatedObject(self, &kDYProgressBgKey, bgViews, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-
-        for (UIView *v in bgViews) {
-            v.backgroundColor = [UIColor clearColor];
-        }
-
-    } @finally { DYYYPlaybackDiagFinish(&diag); }
+    }
 }
 
 %end
@@ -3388,13 +3425,8 @@ static void DYYYDisableAVPlayerItemHDRMetadata(AVPlayerItem *item) {
 %hook AWEFeedProgressSlider
 
 - (void)layoutSubviews {
-    DYYYPlaybackDiagScope diag = {0};
-    DYYYPlaybackDiagBegin(&diag,self,nil,D30Slider);
-    @try {
-        %orig;
-        DYYYApplyFloatClearProgressStateToView(self);
-
-    } @finally { DYYYPlaybackDiagFinish(&diag); }
+    %orig;
+    DYYYApplyFloatClearProgressStateToView(self);
 }
 
 - (void)setAlpha:(CGFloat)alpha {
@@ -3818,10 +3850,6 @@ static void DYYYDisableAVPlayerItemHDRMetadata(AVPlayerItem *item) {
 
 - (void)updateProgressSliderWithTime:(CGFloat)arg1 totalDuration:(CGFloat)arg2 {
     %orig;
-    if (DYYYPlaybackDiagCanProbeSlider()) {
-        @try { DYYYPlaybackDiagSliderValue(self.progressSlider,self); }
-        @catch (__unused NSException *e) { DYYYPlaybackDiagSliderValue(nil,self); }
-    }
     [self dyyy_syncScheduleLabelsWithCurrentTime:arg1 totalDuration:arg2];
 }
 
@@ -6174,21 +6202,10 @@ static void DYYYApplyAvatarFollowPromptSettingsWithRetry(id owner) {
         return;
     }
 
-    static char kDYLabelCacheKey;
-    NSArray *cachedLabels = objc_getAssociatedObject(self, &kDYLabelCacheKey);
-    if (!cachedLabels) {
-        NSMutableArray *labels = [NSMutableArray array];
-        for (UIView *subview in self.subviews) {
-            if ([subview isKindOfClass:[UILabel class]]) {
-                [labels addObject:subview];
-            }
+    for (UIView *subview in self.subviews) {
+        if ([subview isKindOfClass:[UILabel class]] && subview.hidden != hideLabel) {
+            subview.hidden = hideLabel;
         }
-        cachedLabels = [labels copy];
-        objc_setAssociatedObject(self, &kDYLabelCacheKey, cachedLabels, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-
-    for (UILabel *label in cachedLabels) {
-        label.hidden = hideLabel;
     }
 }
 
@@ -7291,31 +7308,8 @@ static void DYYYLiveDurationInstallFromInnerFeedCell(id cell) {
 }
 
 - (void)viewDidLayoutSubviews {
-    DYYYPlaybackDiagScope diag = {0};
-    DYYYPlaybackDiagBeginControllerRole(&diag, self, D30Relation);
-    DYYYPlaybackDiagRoute(&diag, D30DetailSnapshot);
-    @try {
-        %orig;
-        [DYYYFullscreenCoordinator reconcileDetailPaging:self];
-        if (diag.active) {
-            @try {
-                UIView *root = self.viewIfLoaded;
-                UITableView *table = [self tableView];
-                diag.record.detailPresent = 1;
-                diag.record.detailVal[0] = root ? root.bounds.size.height : 0;
-                diag.record.detailVal[1] = table ? table.bounds.size.height : 0;
-                double rowHeight = 0;
-                if (table && [table numberOfSections] > 0 && [table numberOfRowsInSection:0] > 0) {
-                    rowHeight = [table rectForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]].size.height;
-                }
-                diag.record.detailVal[2] = rowHeight;
-                diag.record.detailVal[3] = [self baseTableViewBottomInset];
-                diag.record.detailVal[4] = [DYYYFullscreenCoordinator bottomOccupiedHeightForView:root];
-            } @catch (__unused NSException *e) { diag.record.readError = 1; }
-        }
-    } @finally {
-        DYYYPlaybackDiagFinish(&diag);
-    }
+    %orig;
+    [DYYYFullscreenCoordinator reconcileDetailPaging:self];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -10908,90 +10902,11 @@ static Class tabBarButtonClass = nil;
 - (void)layoutSubviews {
     @try {
         %orig;
-
-        if (![NSThread isMainThread]) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-              [self layoutSubviews];
-            });
-            return;
+        if (![NSThread isMainThread] || !self.superview) return;
+        for (UIView *subview in self.subviews) {
+            if ([subview isKindOfClass:UILabel.class]) DYYYApplyTabTitle((UILabel *)subview, NO, YES);
         }
-
-        if (!self || !self.superview) {
-            return;
-        }
-
-        NSString *indexTitle = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYIndexTitle"];
-        NSString *friendsTitle = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYFriendsTitle"];
-        NSString *msgTitle = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYMsgTitle"];
-        NSString *selfTitle = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYSelfTitle"];
-
-        if (!(indexTitle.length || friendsTitle.length || msgTitle.length || selfTitle.length)) {
-            return;
-        }
-
-        static char kDYTabTextLabelCacheKey;
-        NSArray *labelCache = objc_getAssociatedObject(self, &kDYTabTextLabelCacheKey);
-        if (!labelCache) {
-            NSMutableArray *tmp = [NSMutableArray array];
-            if (!tmp) {
-                return;
-            }
-
-            NSArray *subviews = [self subviews];
-            if (!subviews) {
-                return;
-            }
-
-            for (UIView *subview in subviews) {
-                if (subview && [subview isKindOfClass:[UILabel class]]) {
-                    [tmp addObject:subview];
-                }
-            }
-
-            labelCache = [tmp copy];
-            if (labelCache) {
-                objc_setAssociatedObject(self, &kDYTabTextLabelCacheKey, labelCache, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            }
-        }
-
-        if (!labelCache) {
-            return;
-        }
-
-        for (UILabel *label in labelCache) {
-            if (!label || ![label isKindOfClass:[UILabel class]]) {
-                continue;
-            }
-
-            NSString *labelText = label.text;
-            if (!labelText) {
-                continue;
-            }
-
-            if ([labelText isEqualToString:@"首页"] && indexTitle.length > 0) {
-                label.text = indexTitle;
-                dispatch_async(dispatch_get_main_queue(), ^{
-                  [self setNeedsLayout];
-                });
-            } else if ([labelText isEqualToString:@"朋友"] && friendsTitle.length > 0) {
-                label.text = friendsTitle;
-                dispatch_async(dispatch_get_main_queue(), ^{
-                  [self setNeedsLayout];
-                });
-            } else if ([labelText isEqualToString:@"消息"] && msgTitle.length > 0) {
-                label.text = msgTitle;
-                dispatch_async(dispatch_get_main_queue(), ^{
-                  [self setNeedsLayout];
-                });
-            } else if ([labelText isEqualToString:@"我"] && selfTitle.length > 0) {
-                label.text = selfTitle;
-                dispatch_async(dispatch_get_main_queue(), ^{
-                  [self setNeedsLayout];
-                });
-            }
-        }
-
-    } @catch (NSException *exception) {
+    } @catch (__unused NSException *exception) {
         return;
     }
 }
@@ -11002,95 +10917,16 @@ static Class tabBarButtonClass = nil;
 - (void)layoutSubviews {
     @try {
         %orig;
-        if (![[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYHideDoubleColumnEntry"]) {
-            return;
-        }
-
-        static char kDYDoubleColumnCacheKey;
-        static char kDYDoubleColumnCountKey;
-        NSArray *cachedViews = objc_getAssociatedObject(self, &kDYDoubleColumnCacheKey);
-        NSNumber *cachedCount = objc_getAssociatedObject(self, &kDYDoubleColumnCountKey);
-        if (!cachedViews || cachedCount.unsignedIntegerValue != self.subviews.count) {
-            NSMutableArray *views = [NSMutableArray array];
-            for (UIView *subview in self.subviews) {
-                if (![subview isKindOfClass:[UILabel class]]) {
-                    [views addObject:subview];
-                }
-            }
-            cachedViews = [views copy];
-            objc_setAssociatedObject(self, &kDYDoubleColumnCacheKey, cachedViews, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            objc_setAssociatedObject(self, &kDYDoubleColumnCountKey, @(self.subviews.count), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-
-        for (UIView *v in cachedViews) {
-            v.hidden = YES;
-        }
-
-        if (![NSThread isMainThread]) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-              [self layoutSubviews];
-            });
-            return;
-        }
-
-        if (!self || !self.superview) {
-            return;
-        }
-
-        NSString *indexTitle = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYIndexTitle"];
-
-        if (!(indexTitle.length)) {
-            return;
-        }
-
-        static char kDYTabFeedLabelCacheKey;
-        NSArray *labelCache = objc_getAssociatedObject(self, &kDYTabFeedLabelCacheKey);
-        if (!labelCache) {
-            NSMutableArray *tmp = [NSMutableArray array];
-            if (!tmp) {
-                return;
-            }
-
-            NSArray *subviews = [self subviews];
-            if (!subviews) {
-                return;
-            }
-
-            for (UIView *subview in subviews) {
-                if (subview && [subview isKindOfClass:[UILabel class]]) {
-                    [tmp addObject:subview];
-                }
-            }
-
-            labelCache = [tmp copy];
-            if (labelCache) {
-                objc_setAssociatedObject(self, &kDYTabFeedLabelCacheKey, labelCache, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (![NSThread isMainThread] || !self.superview) return;
+        BOOL hideEntry = [NSUserDefaults.standardUserDefaults boolForKey:@"DYYYHideDoubleColumnEntry"];
+        for (UIView *subview in self.subviews) {
+            if ([subview isKindOfClass:UILabel.class]) {
+                DYYYApplyTabTitle((UILabel *)subview, YES, hideEntry);
+            } else if (hideEntry && !subview.hidden) {
+                subview.hidden = YES;
             }
         }
-
-        if (!labelCache) {
-            return;
-        }
-
-        for (UILabel *label in labelCache) {
-            if (!label || ![label isKindOfClass:[UILabel class]]) {
-                continue;
-            }
-
-            NSString *labelText = label.text;
-            if (!labelText) {
-                continue;
-            }
-
-            if ([labelText isEqualToString:@"首页"] && indexTitle.length > 0) {
-                label.text = indexTitle;
-                dispatch_async(dispatch_get_main_queue(), ^{
-                  [self setNeedsLayout];
-                });
-            }
-        }
-
-    } @catch (NSException *exception) {
+    } @catch (__unused NSException *exception) {
         return;
     }
 }
@@ -11318,13 +11154,17 @@ static Class tabBarButtonClass = nil;
         }
     }
 
-    if ((DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) &&
-        ![DYYYFullscreenCoordinator isInLivePlayerHierarchy:self]) {
-        UIViewController *vc = nil;
+    if (DYYYGetBool(@"DYYYEnableFullScreen") || DYYYGetBool(@"DYYYEnableCommentBlur")) {
+        // 绝大多数普通视图没有黑底目标，不应先扫描它们的直播祖先。
+        BOOL checkedHierarchy = NO;
         for (UIView *subview in self.subviews) {
             if (subview.hidden || !subview.backgroundColor || !CGColorEqualToColor(subview.backgroundColor.CGColor, UIColor.blackColor.CGColor)) continue;
-            if (!vc) vc = [DYYYUtils firstAvailableViewControllerFromView:self];
-            if (![vc isKindOfClass:%c(AWEPlayInteractionViewController)]) break;
+            if (!checkedHierarchy) {
+                if ([DYYYFullscreenCoordinator isInLivePlayerHierarchy:self]) break;
+                UIViewController *vc = [DYYYUtils firstAvailableViewControllerFromView:self];
+                if (![vc isKindOfClass:%c(AWEPlayInteractionViewController)]) break;
+                checkedHierarchy = YES;
+            }
             subview.hidden = YES;
         }
     }
@@ -11380,7 +11220,6 @@ static Class tabBarButtonClass = nil;
     }
 
     frame = [DYYYFullscreenCoordinator frameForInteractionView:self proposed:frame];
-    DYYYPlaybackDiagDetailSetFrame(self, frame);
 
     if (!enableBlur || frame.origin.x == 0) {
         DYYYRotationTraceForward(self,@"frame",frame,@"orig-call");
@@ -11559,102 +11398,91 @@ static Class tabBarButtonClass = nil;
 }
 
 - (void)viewDidLayoutSubviews {
-    DYYYPlaybackDiagScope diag = {0};
-    DYYYPlaybackDiagBeginController(&diag,self);
-    @try {
-        %orig;
+    %orig;
 
-        // 离屏和复用中的互动层保留原生尺寸，避免回退布局与原生回收布局反复改高。
-        if (!self.viewIfLoaded.window) { DYYYPlaybackDiagRoute(&diag,D30NoWindow); return; }
+    // 离屏和复用中的互动层保留原生尺寸，避免回退布局与原生回收布局反复改高。
+    if (!self.viewIfLoaded.window) return;
 
-        // Reused feed pages must synchronize the speed index and title as well as visibility.
-        DYYYEnsureFloatSpeedButton(self);
+    // Reused feed pages must synchronize the speed index and title as well as visibility.
+    DYYYEnsureFloatSpeedButton(self);
 
-        if ([DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:self.viewIfLoaded controller:self]) { DYYYPlaybackDiagRoute(&diag,D30Yield); return; }
-        UIViewController *directParentVC = self.parentViewController;
+    UIViewController *directParentVC = self.parentViewController;
+    UIViewController *parent = directParentVC;
+    for (NSUInteger depth = 0; parent && depth < 16; depth++, parent = parent.parentViewController) {
+        if ([parent isKindOfClass:%c(AFDPlayRemoteFeedTableViewController)]) return;
+    }
+    if (parent) return;
+    BOOL transitionChecked = NO;
+    if ([DYYYFullscreenCoordinator layoutNativeInteraction:self transitionChecked:&transitionChecked]) return;
+
+    if ([DYYYFullscreenCoordinator usesRecommendedLayoutForController:self]) {
+        [DYYYFullscreenCoordinator layoutInteraction:self];
+        // The measured guide already excludes only the overlapping part of the tab bar.
+        return;
+    }
+    // 推荐页在 updateInteraction 内检查；原生底栏在应用前检查，回退仅在此查一次。
+    if (!transitionChecked && [DYYYFullscreenCoordinator shouldYieldNativeGeometryForView:self.viewIfLoaded controller:self]) return;
+
+    if (!DYYYGetBool(@"DYYYEnableFullScreen")) {
+        return;
+    }
+
+    if (!self.view.superview) {
+        return;
+    }
+
+    CGRect frame = self.view.frame;
+    UIView *container = self.view.superview;
+    CGFloat superviewHeight = MAX(0, CGRectGetMaxY(container.bounds) - frame.origin.y);
+
+    if (fabs(frame.size.width - container.bounds.size.width) > 1 || superviewHeight <= 0) {
+        return;
+    }
+
+    NSString *currentReferString = self.referString;
+
+    BOOL useFullHeight = [currentReferString isEqualToString:@"general_search"] || [currentReferString isEqualToString:@"search_result"] || [currentReferString isEqualToString:@"search_ecommerce"] ||
+                         [currentReferString isEqualToString:@"close_friends_moment"] || [currentReferString isEqualToString:@"offline_mode"] || [currentReferString isEqualToString:@"challenge"] ||
+                         [currentReferString isEqualToString:@"general_search_scan"] || currentReferString == nil;
+
+    if (!useFullHeight && [currentReferString isEqualToString:@"co_play_watch"]) {
+        Class richContentVCClass = NSClassFromString(@"AWEFriendsImpl.RichContentNewListViewController");
         for (UIViewController *parent = directParentVC; parent; parent = parent.parentViewController) {
-            if ([parent isKindOfClass:%c(AFDPlayRemoteFeedTableViewController)]) { DYYYPlaybackDiagRoute(&diag,D30Remote); return; }
-        }
-        if ([DYYYFullscreenCoordinator layoutNativeInteraction:self]) { DYYYPlaybackDiagRoute(&diag,D30NativeHandled); return; }
-
-        if ([DYYYFullscreenCoordinator usesRecommendedLayoutForController:self]) {
-            DYYYPlaybackDiagRoute(&diag,D30Recommended);
-            [DYYYFullscreenCoordinator layoutInteraction:self];
-            // The measured guide already excludes only the overlapping part of the tab bar.
-            return;
-        }
-
-        if (!DYYYGetBool(@"DYYYEnableFullScreen")) {
-            DYYYPlaybackDiagRoute(&diag,D30Disabled);
-            return;
-        }
-
-        if (!self.view.superview) {
-            DYYYPlaybackDiagRoute(&diag,D30NoParent);
-            return;
-        }
-
-        CGRect frame = self.view.frame;
-        UIView *container = self.view.superview;
-        CGFloat superviewHeight = MAX(0, CGRectGetMaxY(container.bounds) - frame.origin.y);
-
-        if (fabs(frame.size.width - container.bounds.size.width) > 1 || superviewHeight <= 0) {
-            DYYYPlaybackDiagRoute(&diag,D30InvalidParent);
-            return;
-        }
-
-        NSString *currentReferString = self.referString;
-        DYYYPlaybackDiagSource(currentReferString);
-
-        BOOL useFullHeight = [currentReferString isEqualToString:@"general_search"] || [currentReferString isEqualToString:@"search_result"] || [currentReferString isEqualToString:@"search_ecommerce"] ||
-                             [currentReferString isEqualToString:@"close_friends_moment"] || [currentReferString isEqualToString:@"offline_mode"] || [currentReferString isEqualToString:@"challenge"] ||
-                             [currentReferString isEqualToString:@"general_search_scan"] || currentReferString == nil;
-
-        if (!useFullHeight && [currentReferString isEqualToString:@"co_play_watch"]) {
-            Class richContentVCClass = NSClassFromString(@"AWEFriendsImpl.RichContentNewListViewController");
-            for (UIViewController *parent = directParentVC; parent; parent = parent.parentViewController) {
-                if (richContentVCClass && [parent isKindOfClass:richContentVCClass]) {
-                    useFullHeight = YES;
-                    DYYYPlaybackDiagFlag(D30RichContentMatched);
-                    break;
-                }
-            }
-        }
-
-        if (!useFullHeight && [currentReferString isEqualToString:@"chat"]) {
-            NSString *currentVersion = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-            if (currentVersion.length == 0) {
-                Class managerClass = %c(AWEVersionUpdateManager);
-                if (managerClass && [managerClass respondsToSelector:@selector(sharedInstance)]) {
-                    AWEVersionUpdateManager *manager = [managerClass sharedInstance];
-                    if ([manager respondsToSelector:@selector(currentVersion)]) {
-                        currentVersion = manager.currentVersion;
-                    }
-                }
-            }
-
-            // 39.2.0 及更早版本的私信播放页以完整高度布局信息区，否则底部约束会整体上移。 （靠版本号判断不靠谱，这个是 abtest 的）
-            if (currentVersion.length > 0 && [DYYYUtils compareVersion:currentVersion toVersion:@"39.2.0"] != NSOrderedDescending) {
+            if (richContentVCClass && [parent isKindOfClass:richContentVCClass]) {
                 useFullHeight = YES;
-                DYYYPlaybackDiagFlag(D30ChatVersionLegacy);
+                break;
+            }
+        }
+    }
+
+    if (!useFullHeight && [currentReferString isEqualToString:@"chat"]) {
+        NSString *currentVersion = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+        if (currentVersion.length == 0) {
+            Class managerClass = %c(AWEVersionUpdateManager);
+            if (managerClass && [managerClass respondsToSelector:@selector(sharedInstance)]) {
+                AWEVersionUpdateManager *manager = [managerClass sharedInstance];
+                if ([manager respondsToSelector:@selector(currentVersion)]) {
+                    currentVersion = manager.currentVersion;
+                }
             }
         }
 
-        if (useFullHeight) {
-            frame.size.height = superviewHeight;
-        } else {
-            frame.size.height = MAX(0, superviewHeight - [DYYYFullscreenCoordinator bottomOccupiedHeightForView:self.view]);
+        // 39.2.0 及更早版本的私信播放页以完整高度布局信息区，否则底部约束会整体上移。 （靠版本号判断不靠谱，这个是 abtest 的）
+        if (currentVersion.length > 0 && [DYYYUtils compareVersion:currentVersion toVersion:@"39.2.0"] != NSOrderedDescending) {
+            useFullHeight = YES;
         }
+    }
 
-        DYYYPlaybackDiagRoute(&diag,useFullHeight?D30FallbackFull:D30FallbackInset);
-        DYYYPlaybackDiagProposal(&diag,frame);
-        if (fabs(frame.size.height - self.view.frame.size.height) > 0.5) {
-            self.view.frame = frame;
-        }
-        [DYYYFullscreenCoordinator rememberInteractionGuide:self];
-        DYYYPlaybackDiagGuideReached(&diag);
+    if (useFullHeight) {
+        frame.size.height = superviewHeight;
+    } else {
+        frame.size.height = [DYYYFullscreenCoordinator fallbackInteractionHeightForController:self frame:frame];
+    }
 
-    } @finally { DYYYPlaybackDiagFinish(&diag); }
+    if (fabs(frame.size.height - self.view.frame.size.height) > 0.5) {
+        self.view.frame = frame;
+    }
+    [DYYYFullscreenCoordinator rememberInteractionGuide:self];
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
@@ -12362,21 +12190,10 @@ static Class TagViewClass = nil;
         return;
     }
 
-    static char kDYFastSpeedBgKey;
-    NSArray *bgViews = objc_getAssociatedObject(self, &kDYFastSpeedBgKey);
-    if (!bgViews) {
-        NSMutableArray *tmp = [NSMutableArray array];
-        for (UIView *subview in self.subviews) {
-            if ([subview class] == [UIView class]) {
-                [tmp addObject:subview];
-            }
+    for (UIView *view in self.subviews) {
+        if ([view class] == [UIView class] && ![view.backgroundColor isEqual:UIColor.clearColor]) {
+            view.backgroundColor = UIColor.clearColor;
         }
-        bgViews = [tmp copy];
-        objc_setAssociatedObject(self, &kDYFastSpeedBgKey, bgViews, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-
-    for (UIView *view in bgViews) {
-        view.backgroundColor = [UIColor clearColor];
     }
 }
 %end
@@ -12583,42 +12400,27 @@ static Class TagViewClass = nil;
 %hook AWEMixVideoPanelMoreView
 
 - (void)setFrame:(CGRect)frame {
-    DYYYPlaybackDiagScope diag;
-    DYYYPlaybackDiagBegin(&diag,self,nil,D30MoreFrame);
-    DYYYPlaybackDiagProposal(&diag,frame);
-    DYYYPlaybackDiagRoute(&diag,D30MoreUnchanged);
-    @try {
-        // The collection drawer owns its bottom spacing; do not shift it by a tab bar again.
-        if (DYYYGetBool(@"DYYYEnableFullScreen") && ![DYYYFullscreenCoordinator isMixVideoCollectionView:self]) {
-            DYYYPlaybackDiagRoute(&diag,D30MoreUnchanged);
-            CGFloat bottomHeight = [DYYYFullscreenCoordinator bottomOccupiedHeightForView:self];
-            CGFloat targetY = frame.origin.y - bottomHeight;
-            CGFloat screenHeightMinusGDiff = CGRectGetMaxY(self.superview.bounds) - bottomHeight;
+    // The collection drawer owns its bottom spacing; do not shift it by a tab bar again.
+    if (DYYYGetBool(@"DYYYEnableFullScreen") && ![DYYYFullscreenCoordinator isMixVideoCollectionView:self]) {
+        CGFloat bottomHeight = [DYYYFullscreenCoordinator bottomOccupiedHeightForView:self];
+        CGFloat targetY = frame.origin.y - bottomHeight;
+        CGFloat screenHeightMinusGDiff = CGRectGetMaxY(self.superview.bounds) - bottomHeight;
 
-            CGFloat tolerance = 10.0;
+        CGFloat tolerance = 10.0;
 
-            if (self.superview && bottomHeight > 0 && fabs(targetY - screenHeightMinusGDiff) <= tolerance) {
-                frame.origin.y = targetY;
-                DYYYPlaybackDiagRoute(&diag,D30MoreShifted);
-            }
+        if (self.superview && bottomHeight > 0 && fabs(targetY - screenHeightMinusGDiff) <= tolerance) {
+            frame.origin.y = targetY;
         }
-        DYYYPlaybackDiagForward(&diag,frame);
-        %orig(frame);
-
-    } @finally { DYYYPlaybackDiagFinish(&diag); }
+    }
+    %orig(frame);
 }
 
 - (void)layoutSubviews {
-    DYYYPlaybackDiagScope diag = {0};
-    DYYYPlaybackDiagBegin(&diag,self,nil,D30MoreLayout);
-    @try {
-        %orig;
+    %orig;
 
-        if (DYYYGetBool(@"DYYYEnableFullScreen")) {
-            self.backgroundColor = [UIColor clearColor];
-        }
-
-    } @finally { DYYYPlaybackDiagFinish(&diag); }
+    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
+        self.backgroundColor = [UIColor clearColor];
+    }
 }
 
 %end
@@ -12924,31 +12726,26 @@ static NSString *const kHideRecentUsersKey = @"DYYYHideSidebarRecentUsers";
 %hook AWEDPlayerProgressContainerView
 
 - (void)layoutSubviews {
-    DYYYPlaybackDiagScope diag = {0};
-    DYYYPlaybackDiagBegin(&diag,self,nil,D30PlayerProgress);
-    @try {
-        %orig;
-        DYYYApplyFloatClearProgressStateToView(self);
+    %orig;
+    DYYYApplyFloatClearProgressStateToView(self);
 
-        if (![[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFullScreen"]) {
-            return;
-        }
+    if (![[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFullScreen"]) {
+        return;
+    }
 
-        for (UIView *subview in self.subviews) {
-            if ([subview isMemberOfClass:[UIView class]]) {
-                UIColor *bgColor = subview.backgroundColor;
-                if (bgColor) {
-                    CGFloat h, s, v, a;
-                    if ([bgColor getHue:&h saturation:&s brightness:&v alpha:&a]) {
-                        if (v < 0.2) {
-                            subview.backgroundColor = [UIColor clearColor];
-                        }
+    for (UIView *subview in self.subviews) {
+        if ([subview isMemberOfClass:[UIView class]]) {
+            UIColor *bgColor = subview.backgroundColor;
+            if (bgColor) {
+                CGFloat h, s, v, a;
+                if ([bgColor getHue:&h saturation:&s brightness:&v alpha:&a]) {
+                    if (v < 0.2) {
+                        subview.backgroundColor = [UIColor clearColor];
                     }
                 }
             }
         }
-
-    } @finally { DYYYPlaybackDiagFinish(&diag); }
+    }
 }
 
 %end

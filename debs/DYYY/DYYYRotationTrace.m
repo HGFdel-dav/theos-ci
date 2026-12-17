@@ -8,6 +8,21 @@
 #include <math.h>
 #include <errno.h>
 
+#if defined(DYYY_DISABLE_DIAGNOSTICS) && DYYY_DISABLE_DIAGNOSTICS
+/* Release: no sampling, getters, allocations or log worker; forwarding values is exact. */
+BOOL DYYYRotationTraceEnabled(void) { return NO; }
+BOOL DYYYRotationTraceActive(void) { return NO; }
+uint64_t DYYYRotationTraceBegin(UIViewController *c,CGSize size,id<UIViewControllerTransitionCoordinator> coordinator) { return 0; }
+void DYYYRotationTraceBound(UIViewController *c,uint64_t e,BOOL accepted) {}
+void DYYYRotationTraceEnd(UIViewController *c,uint64_t e,BOOL cancelled) {}
+void DYYYRotationTraceLeave(UIViewController *c) {}
+void DYYYRotationTraceContainer(UIView *c,UIView *media,NSString *phase,NSInteger ori) {}
+uint64_t DYYYRotationTraceBefore(UIView *v,NSString *op,CGRect r) { return 0; }
+void DYYYRotationTraceAfter(UIView *v,uint64_t t,BOOL returned) {}
+void DYYYRotationTraceForward(UIView *v,NSString *op,CGRect r,NSString *reason) {}
+CGRect DYYYRotationTraceRect(UIView *v,NSString *op,CGRect r,NSString *reason) { return r; }
+CGPoint DYYYRotationTracePoint(UIView *v,CGPoint p,NSString *reason) { return p; }
+#else
 /* UI-thread state only. No layout setters, dispatch-to-main, timers or view traversal. */
 static DYYYTraceEpoch gTraceEpoch;
 static __weak UIWindow *gTraceWindow;
@@ -314,3 +329,4 @@ CGPoint DYYYRotationTracePoint(UIView *v,CGPoint p,NSString *reason) {
     if (!gTraceScopeDepth) return p;
     DYYY_TRACE_RETURN(CGPoint,p,DYYYTracePointCore(v,p,reason));
 }
+#endif /* DYYY_DISABLE_DIAGNOSTICS */

@@ -46,6 +46,9 @@ static NSString *DYYYRuntimeLogFilePath(void) {
     return logPath;
 }
 
+#if defined(DYYY_STRIP_LOGS) && DYYY_STRIP_LOGS
+void DYYYNSLog(NSString *format, ...) { (void)format; }
+#else
 void DYYYNSLog(NSString *format, ...) {
     if (format.length == 0) {
         return;
@@ -106,6 +109,8 @@ void DYYYNSLog(NSString *format, ...) {
       }
     });
 }
+
+#endif /* DYYY_STRIP_LOGS */
 
 static inline CGFloat DYYYUtilsNormalizedDelay(CGFloat delay) {
     if (!isfinite(delay) || delay < 0.01f) {

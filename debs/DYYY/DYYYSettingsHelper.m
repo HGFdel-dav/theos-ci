@@ -528,8 +528,10 @@ static NSArray *allSettingsViewControllers(void) {
 
     [self applyDependencyRulesForItem:item];
     if ((item.cellType == 20 || item.cellType == 26) && cellTapHandlers != nil) {
+        __weak AWESettingItemModel *weakTextItem = item;
         cellTapHandlers[item.identifier] = ^{
-          if (!item.isEnable)
+          AWESettingItemModel *item = weakTextItem;
+          if (!item || !item.isEnable)
               return;
 
           [self showTextInputAlert:item.title
@@ -722,7 +724,7 @@ static void showIconOptionsDialog(NSString *title, UIImage *previewImage, NSStri
     });
 
     AWESettingsViewModel *viewModel = [[NSClassFromString(@"AWESettingsViewModel") alloc] init];
-    viewModel.colorStyle = 0;
+    // 与主页面一致，沿用页面模型默认样式，不依赖版本不保证提供的私有 setter。
     viewModel.sectionDataArray = sectionsArray;
     objc_setAssociatedObject(settingsVC, &kViewModelKey, viewModel, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 

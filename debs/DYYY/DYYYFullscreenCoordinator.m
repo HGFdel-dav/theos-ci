@@ -1,6 +1,5 @@
 #import "DYYYFullscreenCoordinator.h"
 #import "DYYYRotationTrace.h"
-#import "DYYYPlaybackLayoutDiagnostic.h"
 #import "DYYYFullscreenGeometry.h"
 #import "DYYYConstants.h"
 #import "DYYYUtils.h"
@@ -162,7 +161,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 @end
 
 @implementation DYYYFullscreenCoordinator
-+ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.29"; }
++ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.33"; }
 + (BOOL)isLiveTransitionActiveForController:(UIViewController *)controller {
     for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
         UIView *root=controller.viewIfLoaded;
@@ -274,12 +273,15 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     if (window ? ancestor != window : ancestor != nil) return YES;
     if (!controller) controller = [DYYYUtils firstAvailableViewControllerFromView:view];
     if ([self isLiveTransitionActiveForController:controller]) return YES;
-    for (NSUInteger depth = 0; controller && depth < 16; depth++, controller = controller.parentViewController) {
-        id<UIViewControllerTransitionCoordinator> transition = controller.transitionCoordinator;
-        // 横屏目标尚未反映到 window.bounds 的早期阶段，也不能先套用竖屏规则。
-        if (transition && (feed || !CGAffineTransformIsIdentity(transition.targetTransform))) return YES;
-    }
-    return controller != nil;
+    // UIKit 的 getter 已向祖先查找；只保留有界父链校验，不逐层重复查询。
+    UIViewController *ancestorController = controller;
+    for (NSUInteger depth = 0; ancestorController && depth < 16; depth++)
+        ancestorController = ancestorController.parentViewController;
+    if (ancestorController) return YES;
+    id<UIViewControllerTransitionCoordinator> transition = controller.transitionCoordinator;
+    // 横屏目标尚未反映到 window.bounds 的早期阶段，也不能先套用竖屏规则。
+    if (transition && (feed || !CGAffineTransformIsIdentity(transition.targetTransform))) return YES;
+    return NO;
 }
 // The background can fill the screen; the caption and entry controls cannot use
 // the navigation strip. Track only actual pre-stream stacks, never a feed cell.
@@ -1155,7 +1157,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     return nil;
 }
 + (BOOL)usesRecommendedLayoutForController:(UIViewController *)controller {
-    return [DYYYPlaybackDiagSourceValue([self contentSourceForController:controller]) isEqualToString:@"homepage_hot"];
+    return [[self contentSourceForController:controller] isEqualToString:@"homepage_hot"];
 }
 + (BOOL)usesDetailLayoutForController:(UIViewController *)controller {
     Class detailClass = NSClassFromString(@"AWEAwemeDetailTableViewController");
@@ -1245,7 +1247,6 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     if (![detail respondsToSelector:@selector(tableView:heightForRowAtIndexPath:)] ||
         fabs([detail tableView:table heightForRowAtIndexPath:firstIndex] - height) > 0.5 ||
         fabs([detail tableView:table heightForRowAtIndexPath:lastIndex] - height) > 0.5) return;
-    DYYYPlaybackDiagFlag(D30DetailRowReconciled);
     state = [self state:table];
     state.applying = YES;
     @try {
@@ -1383,14 +1384,68 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     UIWindow *window = view.window;
     if (!window) return 0;
     UIViewController *controller = [DYYYUtils firstAvailableViewControllerFromView:view];
-    for (UIViewController *owner = controller; owner; owner = owner.parentViewController) {
+    UIViewController *owner = controller;
+    for (NSUInteger depth = 0; owner && depth < 16; depth++, owner = owner.parentViewController) {
         if (![owner respondsToSelector:@selector(activeBottomBar)]) continue;
         UIView *bar = [(AWEAwemeDetailTableViewController *)owner activeBottomBar];
-        if (bar.window == window && bar.bounds.size.height > 0) return DYYYPlaybackDiagHeight(bar,D30ActiveHeight,bar.bounds.size.height);
+        if (bar.window == window && bar.bounds.size.height > 0) return bar.bounds.size.height;
     }
+    if (owner) return 0; // 异常父链不无限查找，也不借用别的页面底栏。
     // 评论会隐藏底栏，尺寸仍以同一窗口中的真实栏为准。
-    for (UIView *bar in [self tabBars].allObjects) if (bar.window == window && bar.bounds.size.height > 0) return DYYYPlaybackDiagHeight(bar,D30TabHeight,bar.bounds.size.height);
+    for (UIView *bar in [self tabBars].allObjects) if (bar.window == window && bar.bounds.size.height > 0) return bar.bounds.size.height;
     return 0;
+}
++ (CGFloat)fallbackInteractionHeightForController:(UIViewController *)controller frame:(CGRect)frame {
+    UIView *view = controller.viewIfLoaded;
+    UIView *parent = view.superview;
+    CGFloat height = MAX(0, CGRectGetMaxY(parent.bounds) - frame.origin.y);
+    if (![self usesDetailLayoutForController:controller])
+        return MAX(0, height - [self bottomOccupiedHeightForView:view]);
+    // 详情父容器可能已排除底栏。只减实际相交部分，不再减某个栏的整段高度。
+    if (!view.window || !parent || ![DYYYFullscreenGeometry isFiniteLayoutRect:parent.bounds] ||
+        ![DYYYFullscreenGeometry isFiniteLayoutRect:frame] || height <= 0) return frame.size.height;
+    DYYYFullscreenPlayerState *state = [self state:view];
+    state.owner = controller;
+    BOOL activeComment = [self hasCommentInWindow:view.window];
+    if (activeComment && [self hasCurrentClosedInteractionForView:view state:state])
+        return MIN(height, state.closedInteractionSize.height);
+    CGRect viewport = CGRectMake(frame.origin.x, frame.origin.y, frame.size.width, height);
+    // activeBottomBar 优先。没有当前页面底栏时才看同窗首页栏；离屏/隐藏栏不占新空间。
+    UIView *activeBar = nil;
+    UIViewController *owner = controller;
+    for (NSUInteger depth = 0; owner && depth < 16; depth++, owner = owner.parentViewController) {
+        if (![owner respondsToSelector:@selector(activeBottomBar)]) continue;
+        UIView *bar = [(AWEAwemeDetailTableViewController *)owner activeBottomBar];
+        if ([bar isKindOfClass:[UIView class]] && bar.window == view.window && [self visible:bar]) {
+            activeBar = bar;
+            break;
+        }
+    }
+    if (owner && !activeBar) return frame.size.height; // 超长/循环父链不写入。
+    if (activeBar) {
+        CGRect rect = [self bottomBarRect:activeBar followingView:view controller:controller];
+        rect = [parent convertRect:rect fromView:view.window];
+        if ([DYYYFullscreenGeometry isFiniteLayoutRect:rect] && CGRectGetMinY(rect) >= CGRectGetMidY(viewport)) {
+            CGRect available = [DYYYFullscreenGeometry unoccludedViewport:viewport top:CGRectGetMinY(viewport) panel:rect gap:0];
+            if (!CGRectIsNull(available)) viewport = available;
+        }
+    } else {
+        for (UIView *bar in [self tabBars].allObjects) {
+            if (bar.window != view.window || ![self visible:bar]) continue;
+            CGRect rect = [self bottomBarRect:bar followingView:view controller:controller];
+            rect = [parent convertRect:rect fromView:view.window];
+            if (![DYYYFullscreenGeometry isFiniteLayoutRect:rect] || CGRectGetMinY(rect) < CGRectGetMidY(viewport)) continue;
+            CGRect available = [DYYYFullscreenGeometry unoccludedViewport:viewport top:CGRectGetMinY(viewport) panel:rect gap:0];
+            if (!CGRectIsNull(available)) viewport = available;
+        }
+    }
+    if (!activeComment) {
+        state.closedInteractionSize = viewport.size;
+        state.closedInteractionParent = parent;
+        state.closedInteractionParentBounds = parent.bounds;
+        state.normalWindow = view.window;
+    }
+    return viewport.size.height;
 }
 + (CGRect)rect:(CGRect)rect followingView:(UIView *)view controller:(UIViewController *)controller anchor:(UIView *)anchor {
     UIWindow *window = view.window;
@@ -1410,22 +1465,30 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     return [self rect:[bar convertRect:bar.bounds toView:view.window] followingView:view controller:controller anchor:bar];
 }
 + (BOOL)layoutNativeInteraction:(UIViewController *)controller {
+    return [self layoutNativeInteraction:controller transitionChecked:NULL];
+}
++ (BOOL)layoutNativeInteraction:(UIViewController *)controller transitionChecked:(BOOL *)checked {
+    if (checked) *checked = NO;
     if (![NSThread isMainThread]) return NO;
-    DYYYPlaybackDiagNative(D30NativeEntered,nil);
     UIView *view = controller.viewIfLoaded;
     DYYYFullscreenPlayerState *guard=objc_getAssociatedObject(view,@selector(state:));
-    if (guard.applying || guard.interactionBusy) { DYYYPlaybackDiagNative(D30NativeBusy,nil); return YES; }
-    if ([self shouldYieldNativeGeometryForView:view controller:controller]) { DYYYPlaybackDiagNative(D30NativeYield,nil); return NO; }
+    if (guard.applying || guard.interactionBusy) return YES;
     UIView *parent = view.superview;
     if (view.window) [[self interactions] addObject:controller];
-    if (!view.window || ![self view:view spansWidthOf:parent]) { DYYYPlaybackDiagNative(D30NativeInvalid,nil); return NO; }
+    if (!view.window || ![self view:view spansWidthOf:parent]) return NO;
+    BOOL checkedTransition = NO;
     BOOL enabled = DYYYGetBool(@"DYYYEnableFullScreen");
-    BOOL legacy = [DYYYPlaybackDiagSourceValue([self contentSourceForController:controller]) isEqualToString:@"co_play_watch"];
-    for (UIViewController *owner = controller; owner; owner = owner.parentViewController) {
+    BOOL legacy = [[self contentSourceForController:controller] isEqualToString:@"co_play_watch"];
+    UIViewController *owner = controller;
+    for (NSUInteger depth = 0; owner && depth < 16; depth++, owner = owner.parentViewController) {
         if (![owner respondsToSelector:@selector(activeBottomBar)]) continue;
         UIView *bar = [(AWEAwemeDetailTableViewController *)owner activeBottomBar];
         if (![bar isKindOfClass:[UIView class]]) continue;
-        DYYYPlaybackDiagBar(bar,D30ActiveRect);
+        if (!checkedTransition && (!enabled || (bar.window == view.window && [self visible:bar]))) {
+            if (checked) *checked = YES;
+            if ([self shouldYieldNativeGeometryForView:view controller:controller]) return YES;
+            checkedTransition = YES;
+        }
         if (!enabled) { [self layoutBottomBar:bar controller:controller enabled:NO]; continue; }
         if (bar.window != view.window || ![self visible:bar]) continue;
         CGRect barRect = [bar convertRect:bar.bounds toView:view.window];
@@ -1434,14 +1497,14 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         if (!root || barRect.size.height <= 0 || barRect.size.height >= rootRect.size.height ||
             fabs(barRect.size.width - rootRect.size.width) > 1 || fabs(CGRectGetMaxY(barRect) - CGRectGetMaxY(rootRect)) > 1) continue;
         [self layoutBottomBar:bar controller:controller enabled:YES];
-        if (legacy) { DYYYPlaybackDiagNative(D30NativeLegacy,nil); return NO; }
+        if (legacy) return NO;
         CGRect frame = view.frame;
         barRect = [self bottomBarRect:bar followingView:view controller:controller];
         CGFloat bottom = CGRectGetMinY([parent convertRect:barRect fromView:view.window]);
         CGFloat height = MIN(CGRectGetMaxY(parent.bounds), bottom) - frame.origin.y;
-        if (height <= 0 || !isfinite(height)) { DYYYPlaybackDiagNative(D30NativeInvalid,nil); return NO; }
+        if (height <= 0 || !isfinite(height)) return NO;
         DYYYFullscreenPlayerState *state = [self state:view];
-        if (state.applying) { DYYYPlaybackDiagNative(D30NativeBusy,nil); return YES; }
+        if (state.applying) return YES;
         state.owner = controller;
         BOOL activeComment = [self hasCommentInWindow:view.window];
         if (activeComment && [self usesRecommendedLayoutForController:controller] &&
@@ -1452,8 +1515,6 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             state.closedInteractionParentBounds = parent.bounds;
             state.normalWindow = view.window;
         }
-        DYYYPlaybackDiagNative(D30NativeSelected,nil);
-        DYYYPlaybackDiagCurrentProposal((CGRect){frame.origin,{frame.size.width,height}});
         if (fabs(frame.size.height - height) > 0.25) {
             frame.size.height = height;
             state.applying = YES;
@@ -1462,7 +1523,6 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         }
         return YES;
     }
-    DYYYPlaybackDiagNative(D30NativeNoBar,nil);
     // 没有普通底栏时，保留原有 referString 规则；合集、一起看等例外继续有效。
     return NO;
 }
@@ -1581,14 +1641,14 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     } @finally { state.interactionBusy=NO; }
 }
 + (void)updateInteraction:(UIViewController *)controller view:(UIView *)view state:(DYYYFullscreenPlayerState *)state {
-    if ([self shouldYieldNativeGeometryForView:view controller:controller]) { DYYYPlaybackDiagCurrentRoute(D30RecommendedYield); return; }
+    if ([self shouldYieldNativeGeometryForView:view controller:controller]) return;
     UIView *parent = view.superview;
-    if (!view.window || ![self view:view spansWidthOf:parent]) { DYYYPlaybackDiagCurrentRoute(D30RecommendedInvalid); return; }
+    if (!view.window || ![self view:view spansWidthOf:parent]) return;
     [[self interactions] addObject:controller];
     [self queueRootBars:view.window];
     // Image captions and video controls share the same per-cell bar edge.
     // Preserve the original image layout while comments own the viewport.
-    if ([self isImageContentController:controller] && [self hasCommentInWindow:view.window]) { DYYYPlaybackDiagCurrentRoute(D30RecommendedImageComment); return; }
+    if ([self isImageContentController:controller] && [self hasCommentInWindow:view.window]) return;
     BOOL fullscreen=DYYYGetBool(@"DYYYEnableFullScreen");
     state.owner = controller;
     CGRect current = view.frame;
@@ -1606,7 +1666,6 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             CGRect tabRect = [self bottomBarRect:tabBar followingView:view controller:controller];
             if (CGRectIsNull(tabRect)) continue;
             if (CGRectGetMinY(tabRect) < CGRectGetMidY(guide)) continue;
-            DYYYPlaybackDiagBar(tabBar,D30RecommendedRect);
             CGRect available = [DYYYFullscreenGeometry unoccludedViewport:guide top:CGRectGetMinY(guide) panel:tabRect gap:0];
             if (!CGRectIsNull(available)) guide = available;
         }
@@ -1626,7 +1685,6 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     } else {
         state.closedInteractionSize = CGSizeZero;
     }
-    DYYYPlaybackDiagCurrentProposal(target);
     state.lastAppliedFrame = target;
     if (fabs(current.size.height - target.size.height) > 0.25 || fabs(current.origin.y - target.origin.y) > 0.25) {
         state.applying = YES;
@@ -1687,6 +1745,9 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     state.normalWindow = view.window;
 }
 + (void)captureLiveLayoutDiagnosticForController:(UIViewController *)controller source:(NSString *)source phase:(NSString *)phase {
+#if defined(DYYY_DISABLE_DIAGNOSTICS) && DYYY_DISABLE_DIAGNOSTICS
+    return;
+#else
     @try {
         if (![NSThread isMainThread] || !controller) return;
         Class liveClass = NSClassFromString(@"IESLiveAudienceViewController");
@@ -1780,6 +1841,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     } @catch (__unused NSException *exception) {
         // Diagnostic failure must not prevent the original layout call or expose exception contents.
     }
+#endif
 }
 + (BOOL)keepsMediaHostFullscreen:(UIView *)view state:(DYYYFullscreenPlayerState *)state {
     UIViewController *owner = state.owner;
@@ -2429,6 +2491,9 @@ static void DYYYPlayerGeomEmit(NSString *line) {
     return DYYYGetBool(@"DYYYEnableFullScreen") && DYYYGetBool(@"DYYYUserAgreementAccepted");
 }
 + (void)captureLivePlayerGeometryEvent:(NSString *)event view:(UIView *)view {
+#if defined(DYYY_DISABLE_DIAGNOSTICS) && DYYY_DISABLE_DIAGNOSTICS
+    return;
+#else
     @try {
         if (!event || !view || !view.window) return;
         if (gDYYYPlayerGeomAttempts >= 128 || gDYYYPlayerGeomSamples >= 96) return;
@@ -2459,8 +2524,12 @@ static void DYYYPlayerGeomEmit(NSString *line) {
         DYYYPlayerGeomEmit(line);
     } @catch (__unused NSException *exception) {
     }
+#endif
 }
 + (void)captureLiveContainerGeometry:(UIView *)container media:(UIView *)media phase:(NSString *)phase orientation:(NSInteger)orientation {
+#if defined(DYYY_DISABLE_DIAGNOSTICS) && DYYY_DISABLE_DIAGNOSTICS
+    return;
+#else
     @try {
         if (!container || !container.window || !phase) return;
         if (gDYYYPlayerGeomAttempts >= 128 || gDYYYPlayerGeomSamples >= 96) return;
@@ -2479,20 +2548,23 @@ static void DYYYPlayerGeomEmit(NSString *line) {
         DYYYPlayerGeomEmit(line);
     } @catch (__unused NSException *exception) {
     }
+#endif
 }
 static NSUInteger gDYYYPlayerGeomProbeProposals;
 + (BOOL)isInLivePlayerHierarchy:(UIView *)view {
     return view ? DYYYPlayerGeomInLiveHierarchy(view) : NO;
 }
 + (void)capturePlayerFrameProposal:(UIView *)view proposed:(CGRect)frame {
+#if defined(DYYY_DISABLE_DIAGNOSTICS) && DYYY_DISABLE_DIAGNOSTICS
+    return;
+#else
     @try {
-        if (gDYYYPlayerGeomProbeProposals >= 32) return;
-        if (!view || !view.window) return;
+        if (gDYYYPlayerGeomProbeProposals >= 32 || ![NSThread isMainThread] || !view) return;
         static Class playerClass;
         static dispatch_once_t once;
         dispatch_once(&once, ^{ playerClass = NSClassFromString(@"TTPlayerView2"); });
         if (!playerClass || [view class] != playerClass) return;
-        if (![NSThread isMainThread]) return;
+        if (!view.window) return;
         if (!DYYYGetBool(@"DYYYEnableFullScreen")) return;
         if (!DYYYPlayerGeomInLiveHierarchy(view)) return;
         static CGRect lastFrame;
@@ -2511,16 +2583,19 @@ static NSUInteger gDYYYPlayerGeomProbeProposals;
         DYYYPlayerGeomEmit(line);
     } @catch (__unused NSException *exception) {
     }
+#endif
 }
 + (void)capturePlayerBoundsProposal:(UIView *)view proposed:(CGRect)bounds {
+#if defined(DYYY_DISABLE_DIAGNOSTICS) && DYYY_DISABLE_DIAGNOSTICS
+    return;
+#else
     @try {
-        if (gDYYYPlayerGeomProbeProposals >= 32) return;
-        if (!view || !view.window) return;
+        if (gDYYYPlayerGeomProbeProposals >= 32 || ![NSThread isMainThread] || !view) return;
         static Class playerClass;
         static dispatch_once_t once;
         dispatch_once(&once, ^{ playerClass = NSClassFromString(@"TTPlayerView2"); });
         if (!playerClass || [view class] != playerClass) return;
-        if (![NSThread isMainThread]) return;
+        if (!view.window) return;
         if (!DYYYGetBool(@"DYYYEnableFullScreen") || !DYYYGetBool(@"DYYYUserAgreementAccepted")) return;
         if (!DYYYPlayerGeomInLiveHierarchy(view) || gDYYYPlayerGeomSamples >= 96) return;
         gDYYYPlayerGeomProbeProposals++;
@@ -2533,17 +2608,20 @@ static NSUInteger gDYYYPlayerGeomProbeProposals;
         DYYYPlayerGeomEmit(line);
     } @catch (__unused NSException *exception) {
     }
+#endif
 }
 
 + (void)capturePlayerCenterProposal:(UIView *)view proposed:(CGPoint)center {
+#if defined(DYYY_DISABLE_DIAGNOSTICS) && DYYY_DISABLE_DIAGNOSTICS
+    return;
+#else
     @try {
-        if (gDYYYPlayerGeomProbeProposals >= 32) return;
-        if (!view || !view.window) return;
+        if (gDYYYPlayerGeomProbeProposals >= 32 || ![NSThread isMainThread] || !view) return;
         static Class playerClass;
         static dispatch_once_t once;
         dispatch_once(&once, ^{ playerClass = NSClassFromString(@"TTPlayerView2"); });
         if (!playerClass || [view class] != playerClass) return;
-        if (![NSThread isMainThread]) return;
+        if (!view.window) return;
         if (!DYYYGetBool(@"DYYYEnableFullScreen") || !DYYYGetBool(@"DYYYUserAgreementAccepted")) return;
         if (!DYYYPlayerGeomInLiveHierarchy(view) || gDYYYPlayerGeomSamples >= 96) return;
         gDYYYPlayerGeomProbeProposals++;
@@ -2556,8 +2634,12 @@ static NSUInteger gDYYYPlayerGeomProbeProposals;
         DYYYPlayerGeomEmit(line);
     } @catch (__unused NSException *exception) {
     }
+#endif
 }
 + (void)captureLiveControllerCapability:(UIViewController *)controller {
+#if defined(DYYY_DISABLE_DIAGNOSTICS) && DYYY_DISABLE_DIAGNOSTICS
+    return;
+#else
     @try {
         if (!controller) return;
         if (gDYYYPlayerGeomSamples >= 96) return;
@@ -2583,6 +2665,7 @@ static NSUInteger gDYYYPlayerGeomProbeProposals;
         DYYYPlayerGeomEmit(line);
     } @catch (__unused NSException *exception) {
     }
+#endif
 }
 // DYYYPlayerGeomProbe-END
 @end

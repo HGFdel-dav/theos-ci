@@ -33,10 +33,13 @@
 + (void)reconcileDetailPaging:(UIViewController *)controller;
 + (CGFloat)heightForDetailRow:(CGFloat)height table:(UITableView *)table controller:(UIViewController *)controller;
 + (BOOL)layoutNativeInteraction:(UIViewController *)controller;
++ (BOOL)layoutNativeInteraction:(UIViewController *)controller transitionChecked:(BOOL *)checked;
 + (BOOL)isImageContentController:(UIViewController *)controller;
 + (void)registerTabBar:(UIView *)tabBar;
 + (void)invalidateGuides;
 + (CGFloat)bottomOccupiedHeightForView:(UIView *)view;
+// 仅供详情页回退计算使用，返回父视图坐标系下实际可用的互动层高度。
++ (CGFloat)fallbackInteractionHeightForController:(UIViewController *)controller frame:(CGRect)frame;
 + (void)layoutBottomInput:(UIView *)view controller:(UIViewController *)controller;
 + (void)layoutInteraction:(UIViewController *)controller;
 + (void)layoutInformationLabel:(UIView *)label;
