@@ -109,7 +109,7 @@ __attribute__((objc_direct_members))
 
 static NSArray<PXWMExpansion *> *PXWMExpansionScope;
 static void (*PXWMOriginalRestoreDockTapped)(id, SEL, id);
-static void (*PXWMOriginalExternalOpen)(id, SEL, id);
+static void (*PXWMOriginalExternalOpen)(id, SEL, id, id);
 static void (*PXWMOriginalDockTapped)(id, SEL, id);
 static void (*PXWMOriginalBottomDoubleTapped)(id, SEL);
 static void (*PXWMOriginalBottomHeld)(id, SEL, id);
@@ -785,15 +785,15 @@ static void PXWMRestoreDockTapped(id self, SEL command, id gesture) {
     @try { PXWMOriginalRestoreDockTapped(self, command, gesture); }
     @finally { PXWMExpansionScope = previous; PXWMEndExpansion(scope); }
 }
-static void PXWMExternalOpen(id self, SEL command, id bundle) {
+static void PXWMExternalOpen(id self, SEL command, id bundle, id source) {
     if (!PXWMOriginalExternalOpen) return;
     if (!NSThread.isMainThread || PXWMExpansionScope || ![bundle isKindOfClass:NSString.class]) {
-        PXWMOriginalExternalOpen(self, command, bundle); return;
+        PXWMOriginalExternalOpen(self, command, bundle, source); return;
     }
     NSArray *previous = PXWMExpansionScope;
     NSArray *scope = PXWMBeginExpansion(bundle, nil);
     PXWMExpansionScope = scope;
-    @try { PXWMOriginalExternalOpen(self, command, bundle); }
+    @try { PXWMOriginalExternalOpen(self, command, bundle, source); }
     @finally { PXWMExpansionScope = previous; PXWMEndExpansion(scope); }
 }
 
@@ -2041,9 +2041,10 @@ BOOL PXWindowMemoryInstall(Class panel,Class bridge,Class hostController) {
     if (PXCloneClassInstanceMethodMatches(bridge, configuredSearch, @encode(BOOL),
             @[@"@", [NSString stringWithUTF8String:@encode(BOOL)]]))
         PXWM_HOOK(bridge,configuredSearch,PXWMConfiguredActionSearch,PXWMOriginalConfiguredActionSearch,BOOL (*)(id,SEL,id,BOOL));
-    SEL externalOpen = NSSelectorFromString(@"externalOpenApplication:");
-    if (PXCloneClassMethodMatches(panel, externalOpen, @encode(void), objects, NULL))
-        PXWM_HOOK(object_getClass((id)panel),externalOpen,PXWMExternalOpen,PXWMOriginalExternalOpen,void (*)(id,SEL,id));
+    SEL externalOpen = NSSelectorFromString(@"externalOpenApplication:source:");
+    NSArray *externalOpenArgs = @[@"@", @"@"];
+    if (PXCloneClassMethodMatches(panel, externalOpen, @encode(void), externalOpenArgs, NULL))
+        PXWM_HOOK(object_getClass((id)panel),externalOpen,PXWMExternalOpen,PXWMOriginalExternalOpen,void (*)(id,SEL,id,id));
 #undef PXWM_HOOK
     if (!PXWMLoadNotifying) {
         PXWMLoadNotifying = YES;

@@ -1,4 +1,14 @@
-# clone0.120｜本地功能接线结果，尚未编译发布
+# alpha501 + clone0.131｜本地适配结果，等待 CI 验包
+
+用户提供的原版 DEB 为 `0.1.0~alpha501` / `iphoneos-arm64e`，SHA-256：`e024089d372bb078b7e9e5ff49d279ad73cd1da12e97572cc5de933b567bb958`。候选版本：`0.1.0~alpha501+clone0.131`。
+
+本轮只把原版 vendor 载荷复制到隔离副本并适配 alpha501 的 `externalOpenApplication:source:` 双对象类方法 ABI。生产改动限于 `Common/PXCloneLaunch.m`、`Common/PXWindowMemory.m`、`Tweak.xm`；设置/账号/窗口/Crane 原有增强保留。16 个原版载荷逐文件哈希一致，原版代码页哈希全部有效。
+
+本地 `tools/validate.py --pinned-vendor`：369 项宿主回归通过、35 项平台相关跳过、0 失败；载荷、plist、结构、维护脚本和版本门禁全部通过。此结果是静态与宿主回归，不是真机功能验收。
+
+本次已单独获准推送和一次 GitHub CI 云编，目标为新分支 `parallelx-safe-mode-clone0131-20261218`；不包含安装、设备操作、注销或重启。CI 成功后需实际核验 DEB、维护脚本、签名页、载荷和哈希；CI 失败则收证停止。
+
+## 历史结果
 
 主动退出时实际调用原版整窗清理，不是只记日志；此前双事件删卡片和不限定对象的原型不在生产路径。展开按旧 UIWindow 和 App 匹配；贴边按原版完整清单中的唯一对象核对后同步关闭。对未知退出原因及未证实的目标一律不关。诊断关闭不影响功能。保留已有有界归档和两处监听状态，未增加新服务、轮询或设置文件。
 

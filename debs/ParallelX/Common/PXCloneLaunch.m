@@ -601,10 +601,10 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     [self record:@"request" code:0];
     Class panel = PXLaunchClass(@"PXPanelEntry");
     SEL close = NSSelectorFromString(@"switcherRemovedApplication:");
-    SEL open = NSSelectorFromString(@"externalOpenApplication:");
+    SEL open = NSSelectorFromString(@"externalOpenApplication:source:");
     if (![self.class installNativeHooks] || !PXLaunchSharedBridge() ||
         !PXCloneClassMethodMatches(panel, close, @encode(void), @[@"@"], NULL) ||
-        !PXCloneClassMethodMatches(panel, open, @encode(void), @[@"@"], NULL)) {
+        !PXCloneClassMethodMatches(panel, open, @encode(void), @[@"@", @"@"], NULL)) {
         [self finish:token error:PXLaunchError(1, @"ParallelX 分屏接口不可用")]; return;
     }
     if (![PXCloneCrane containerExists:_container forBundle:_bundle]) {
@@ -804,8 +804,8 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     // Let the original build its complete host/canvas/overlay. Do not call
     // openApplication with nil views, a nil continuation, or applicationActivated.
     Class panel = PXLaunchClass(@"PXPanelEntry");
-    SEL selector = NSSelectorFromString(@"externalOpenApplication:");
-    @try { ((void (*)(id, SEL, id))objc_msgSend)((id)panel, selector, _bundle); }
+    SEL selector = NSSelectorFromString(@"externalOpenApplication:source:");
+    @try { ((void (*)(id, SEL, id, id))objc_msgSend)((id)panel, selector, _bundle, nil); }
     @catch (__unused NSException *exception) {
         [self finish:token error:PXLaunchError(16, @"原生分屏打开发生异常")]; return;
     }
@@ -839,10 +839,10 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
             [self finish:token error:PXLaunchError(18, @"重试前账号已变化，已停止分屏")]; return;
         }
         Class target = PXLaunchClass(@"PXPanelEntry");
-        SEL open = NSSelectorFromString(@"externalOpenApplication:");
+        SEL open = NSSelectorFromString(@"externalOpenApplication:source:");
         if (!PXCloneOpenAttemptActivate(&self->_openAttempt, epoch)) return;
         [self record:@"native_retry_requested" code:0];
-        @try { ((void (*)(id, SEL, id))objc_msgSend)((id)target, open, self->_bundle); }
+        @try { ((void (*)(id, SEL, id, id))objc_msgSend)((id)target, open, self->_bundle, nil); }
         @catch (__unused NSException *exception) {
             [self finish:token error:PXLaunchError(16, @"原生分屏打开发生异常")]; return;
         }

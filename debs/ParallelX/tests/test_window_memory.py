@@ -254,7 +254,9 @@ class WindowMemorySourceGuards(unittest.TestCase):
             self.assertNotIn(forbidden,source)
         # The new exact class-method hook only observes and forwards the native
         # external-open event; it must never send an extra open/retry request.
-        self.assertIn('PXCloneClassMethodMatches(panel, externalOpen, @encode(void), objects, NULL)',source)
+        self.assertIn('PXCloneClassMethodMatches(panel, externalOpen, @encode(void), externalOpenArgs, NULL)',source)
+        self.assertIn('externalOpenApplication:source:',source)
+        self.assertIn('void (*)(id,SEL,id,id)',source)
         self.assertNotIn('PXCloneSendVoid',source.split('static void PXWMExternalOpen(',1)[1].split('/* A parked app',1)[0])
         self.assertNotIn('objc_msgSend',source.split('static void PXWMExternalOpen(',1)[1].split('/* A parked app',1)[0])
         self.assertIn('PXWindowMemoryInstall(', (ROOT/'Tweak.xm').read_text())

@@ -1,8 +1,8 @@
 Package: com.moxuan.parallelx
 Name: ParallelX
-Version: 0.1.0~alpha481+clone0.130
+Version: 0.1.0~alpha501+clone0.131
 Architecture: iphoneos-arm64e
-Description: ParallelX alpha481 with Crane clone-account integration and native split-screen routing.
+Description: ParallelX alpha501 with Crane clone-account integration and native split-screen routing.
 Author: moxuan
 Maintainer: Niubiprass <maintainer@localhost>
 Section: Tweaks

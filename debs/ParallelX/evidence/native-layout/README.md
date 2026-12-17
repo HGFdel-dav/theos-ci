@@ -14,7 +14,7 @@ SHA256：`324e10caca12770671e2c4b35e25c6dc7033939ebdcaf6c439993e9deb2d7389`。
 
 - `PXSceneBridge.layoutHost` 从 `0x6aef8` 开始。`0x6af48` 通过 `0x7f620` 读取 `sourceSize`（选择器引用 `0x9f090`）；`hostedSourceSize` 在 `0x6d4f0` 尾跳到同一桩。
 - 开窗桥 `openApplication:inView:keyboardOverlay:completion:` 仍是实例方法，从 `0x73d68` 开始。按顺序在 `0x73de4` 调 `close`、`0x73e44` 调 `setCanvas:`、`0x73e50` 调 `setKeyboardOverlay:`、`0x73e5c` 调 `setBundleID:`，随后 `0x73e68` 发布相机宿主状态。仍是先清理旧场景再接新画布。
-- `externalOpenApplication:` 仍是 `PXPanelEntry` 的类方法；两个 `performConfiguredAction` 仍是 `PXSceneBridge` 的实例方法。挂接类别和业务参数未变。
+- `externalOpenApplication:source:` 是 `PXPanelEntry` 的类方法；两个 `performConfiguredAction` 仍是 `PXSceneBridge` 的实例方法。alpha501 新增了可选 source 参数，挂接类别不变，旧版单参数 selector 不再使用。
 
 ## 贴边放大
 

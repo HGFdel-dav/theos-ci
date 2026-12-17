@@ -203,7 +203,7 @@ class LaunchSourceGuards(unittest.TestCase):
         self.assertIn('PXLaunchClass(@"PXSceneBridge")', LAUNCH)
         self.assertIn('openApplication:inView:keyboardOverlay:completion:', LAUNCH)
         self.assertIn('PXOriginalHostedOpen(self, command, bundle, canvas, overlay, wrapped)', LAUNCH)
-        self.assertIn('@"externalOpenApplication:"', LAUNCH)
+        self.assertIn('@"externalOpenApplication:source:"', LAUNCH)
         self.assertNotIn('@"applicationActivated:"', LAUNCH)
         self.assertNotIn('@"prepareWindowForBundleID:wasFullscreen:completion:"', LAUNCH)
 

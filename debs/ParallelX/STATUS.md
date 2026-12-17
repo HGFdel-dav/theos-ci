@@ -1,4 +1,15 @@
-# clone0.123｜微信分屏打不开的本地修复候选
+# alpha501 + clone0.131｜本地适配完成，等待本次推送与 CI 验包
+
+基线为用户提供的 `ParallelX-0.1.0~alpha501-iphoneos-arm64e.deb`，SHA-256 `e024089d372bb078b7e9e5ff49d279ad73cd1da12e97572cc5de933b567bb958`。本候选版本为 `0.1.0~alpha501+clone0.131`，只在隔离副本完成适配；本次用户已单独批准推送和一次 GitHub CI 云编，不包含安装、设备操作、注销或重启。
+
+alpha501 将 `PXPanelEntry` 类方法从 `externalOpenApplication:` 改为 `externalOpenApplication:source:`。已在 `Common/PXCloneLaunch.m`、`Common/PXWindowMemory.m`、`Tweak.xm` 完成新版双对象 ABI 检查、元类 hook 和 source 转发；原版 16 个 vendor 载荷逐文件哈希保持不变。alpha501 主库和设置组件的 SHA-1/SHA-256 代码页均核为有效，未套用旧 alpha481 坏页例外。
+
+推送前本地结果：`tools/validate.py --pinned-vendor` 通过；369 项宿主回归通过、35 项平台相关跳过、0 失败；载荷清单、plist、结构、维护脚本和版本门禁均通过。目标仓库 `HGFdel-dav/theos-ci`，本轮使用新分支 `parallelx-safe-mode-clone0131-20261218`，沿远端 `df8c22d0383ffa228949528ea35d34bf2c7ae4c6` 快进提交，只触发一次 roothide CI。
+
+仍未验证：Apple Theos 实际编译/签名、DEB 载荷与维护脚本验包、手机加载和真机功能。CI 失败即收证停止；成功后仍须单独询问安装，不自动安装或重启。
+
+## 历史快照
+
 
 基于正式 0.122 / `8695ff3cd2d42e0e4cd7e9ff0ea973041dd7d53c`，用户已明确授权本地修复。12/3 16:34–16:36 四次请求在旧窗检查超时；未执行新开窗。此轮不再按“曾请求的 App”给桥永久归类，而是只弱持有桥、每次检查当前实际 App。查无目标进程且有唯一同 App 残窗时，二次确认进程/当前请求/同一窗口和开窗代次，调用原版精确关闭；读回原旧窗确已退场后，才继续原来的账号验证和打开。已换绑的不关、不误算目标残窗；模糊或重复目标不强关。新增有限关闭分类留档，无新增定时回调/进程常驻。
 

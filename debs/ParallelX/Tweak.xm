@@ -481,14 +481,16 @@ static BOOL PXInstallProbeHooks(void) {
 
 // The hosted panel opens apps through its own entry, not only through the
 // workspace: hook both so a payment jump is visible instead of guessed.
-static void (*PXOrigExternalOpen)(id, SEL, id);
+static void (*PXOrigExternalOpen)(id, SEL, id, id);
 static void (*PXOrigCompleteURLReturn)(id, SEL, id, id);
 static BOOL PXExternalOpenInstalled;
 static BOOL PXCompleteURLReturnInstalled;
 
-static void PXExternalOpen(id self, SEL _cmd, id bundle) {
-    [PXCloneProbe log:@"PXEXT bundle=%@", [bundle isKindOfClass:NSString.class] ? bundle : @"(nonstring)"];
-    if (PXOrigExternalOpen) PXOrigExternalOpen(self, _cmd, bundle);
+static void PXExternalOpen(id self, SEL _cmd, id bundle, id source) {
+    [PXCloneProbe log:@"PXEXT bundle=%@ source=%@",
+        [bundle isKindOfClass:NSString.class] ? bundle : @"(nonstring)",
+        [source isKindOfClass:NSString.class] ? source : @"(none)"];
+    if (PXOrigExternalOpen) PXOrigExternalOpen(self, _cmd, bundle, source);
 }
 
 static void PXCompleteURL(id self, SEL _cmd, id source, id window) {
@@ -499,12 +501,14 @@ static void PXCompleteURL(id self, SEL _cmd, id source, id window) {
 static void PXInstallExternalHooks(void) {
     Class panel = PXResolveClass(@"PXPanelEntry");
     if (!panel) return;
+    Class metaclass = object_getClass((id)panel);
     if (!PXExternalOpenInstalled) {
-        SEL selector = NSSelectorFromString(@"externalOpenApplication:");
+        SEL selector = NSSelectorFromString(@"externalOpenApplication:source:");
         IMP original = NULL;
-        if (PXCloneClassInstanceMethodMatches(panel, selector, @encode(void), @[@"@"]) &&
-            PXCloneHookMessage(panel, selector, (IMP)PXExternalOpen, &original)) {
-            PXOrigExternalOpen = (void (*)(id, SEL, id))original;
+        NSArray *args = @[@"@", @"@"];
+        if (PXCloneClassMethodMatches(panel, selector, @encode(void), args, NULL) &&
+            PXCloneHookMessage(metaclass, selector, (IMP)PXExternalOpen, &original)) {
+            PXOrigExternalOpen = (void (*)(id, SEL, id, id))original;
             PXExternalOpenInstalled = YES;
             [PXCloneProbe log:@"PXEXT hooked"];
         }
@@ -512,8 +516,9 @@ static void PXInstallExternalHooks(void) {
     if (!PXCompleteURLReturnInstalled) {
         SEL selector = NSSelectorFromString(@"completeURLReturnFromSource:window:");
         IMP original = NULL;
-        if (PXCloneClassInstanceMethodMatches(panel, selector, @encode(void), @[@"@", @"@"]) &&
-            PXCloneHookMessage(panel, selector, (IMP)PXCompleteURL, &original)) {
+        NSArray *args = @[@"@", @"@"];
+        if (PXCloneClassMethodMatches(panel, selector, @encode(void), args, NULL) &&
+            PXCloneHookMessage(metaclass, selector, (IMP)PXCompleteURL, &original)) {
             PXOrigCompleteURLReturn = (void (*)(id, SEL, id, id))original;
             PXCompleteURLReturnInstalled = YES;
             [PXCloneProbe log:@"PXURLRET hooked"];
