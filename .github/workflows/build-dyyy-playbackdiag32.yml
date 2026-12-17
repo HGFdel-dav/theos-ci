@@ -1,0 +1,145 @@
+name: DYYY 41.1.32 playback diagnostics DEB once
+on:
+  push:
+    branches: [dyyy-deb-41.1.32-678-probe-20261217]
+permissions:
+  contents: read
+jobs:
+  apple:
+    name: Apple diagnostics, full history and both DEBs
+    runs-on: macos-15-intel
+    timeout-minutes: 210
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout immutable build configuration
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refuse reruns and verify exact config commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = HGFdel-dav/theos-ci
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.32-678-probe-20261217
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          python3 -B -S ci/dyyy32/check_config.py > "$RUNNER_TEMP/dyyy32-config.json"
+          mkdir test-evidence
+          cp "$RUNNER_TEMP/dyyy32-config.json" test-evidence/CONFIG.json
+      - name: Checkout immutable 41.1.29 baseline for unchanged history gates
+        uses: actions/checkout@v4
+        with:
+          repository: HGFdel-dav/theos-ci
+          ref: 9445a1a9826a795604b76e59169085e9cabc7e04
+          fetch-depth: 0
+          persist-credentials: false
+          path: source
+      - name: Checkout exact 41.1.32 diagnostic source
+        uses: actions/checkout@v4
+        with:
+          repository: HGFdel-dav/theos-ci
+          ref: 2b0aeef2089ccb51888d454a4eac2196f87a35d5
+          fetch-depth: 0
+          persist-credentials: false
+          path: source32
+      - name: Verify both source identities and detail probe bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -S ci/dyyy29/identity.py "$GITHUB_WORKSPACE/source" > test-evidence/SOURCE-29.json
+          python3 -B -S ci/dyyy32/identity.py "$GITHUB_WORKSPACE/source32" > test-evidence/SOURCE-32.json
+      - name: Run exact 29 source, DEB, workflow, and checker regression suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install dpkg
+          python3 -B -S ci/dyyy29/test_identity.py --source "$GITHUB_WORKSPACE/source" --output "$GITHUB_WORKSPACE/test-evidence/identity-regression" > test-evidence/identity-regression.log 2>&1
+          python3 -B -S ci/dyyy29/test_verify_deb.py > test-evidence/deb29-unit.log 2>&1
+          python3 -B -S ci/dyyy29/test_pipeline.py > test-evidence/pipeline29-unit.log 2>&1
+      - name: Run 41.1.32 diagnostic logic and host lifecycle gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -S ci/dyyy32/test_identity.py --source "$GITHUB_WORKSPACE/source32" > test-evidence/identity30-regression.log 2>&1
+          python3 -B -S ci/dyyy32/test_verify_deb.py > test-evidence/deb30-unit.log 2>&1
+          python3 -B -S ci/dyyy32/test_core.py --source "$GITHUB_WORKSPACE/source32/debs/DYYY" --output "$GITHUB_WORKSPACE/test-evidence/core30"
+          python3 -B -S ci/dyyy32/run_lifecycle.py --source "$GITHUB_WORKSPACE/source32/debs/DYYY" --output "$GITHUB_WORKSPACE/test-evidence/lifecycle30" --expected-bundle-sha256 928cebb67224c6db3e0bd798f46e1fde94131cdd8f786936bc9e177940a9f355
+          python3 -B -S ci/dyyy32/test_pipeline.py --source "$GITHUB_WORKSPACE/source32"
+      - name: Complete Apple target and unchanged 27 historical full suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -S ci/dyyy29/regressions.py --source "$GITHUB_WORKSPACE/source" --output "$GITHUB_WORKSPACE/test-evidence/regressions" > test-evidence/regressions.log 2>&1
+      - name: Install pinned Theos and iPhoneOS15.5 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ci/dyyy32/setup.sh
+          python3 -B -S ci/dyyy32/test_dm.py "$RUNNER_TEMP/dyyy-theos/vendor/dm.pl/dm.pl" test-evidence/DM-OWNER-REGRESSION.json
+      - name: Build and verify 41.1.32 DEBs for both schemes
+        shell: bash
+        run: bash ci/dyyy32/build.sh
+      - name: Upload verified package-backed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.32-apple-packages
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload bounded raw tests and build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.32-apple-evidence
+          path: test-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+  verify:
+    name: Independent Linux DEB and code-page recheck
+    needs: apple
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout exact build configuration
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refuse reruns and verify config
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.32-678-probe-20261217
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          python3 -B -S ci/dyyy32/check_config.py > "$RUNNER_TEMP/dyyy32-config-linux.json"
+      - name: Checkout exact diagnostic source
+        uses: actions/checkout@v4
+        with:
+          repository: HGFdel-dav/theos-ci
+          ref: 2b0aeef2089ccb51888d454a4eac2196f87a35d5
+          fetch-depth: 0
+          persist-credentials: false
+          path: source32
+      - name: Download this run's Apple packages
+        uses: actions/download-artifact@v4
+        with:
+          name: DYYY-41.1.32-apple-packages
+          path: artifacts
+      - name: Independently verify both DEBs and dSYM identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -S ci/dyyy32/identity.py "$GITHUB_WORKSPACE/source32" > SOURCE-32.json
+          python3 -B -S ci/dyyy32/verify_delivery.py --source "$GITHUB_WORKSPACE/source32" --artifacts "$GITHUB_WORKSPACE/artifacts" --output "$GITHUB_WORKSPACE/final-verification"
+      - name: Upload independent final verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.32-linux-verification
+          path: final-verification/
+          if-no-files-found: error
+          retention-days: 30
