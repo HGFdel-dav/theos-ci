@@ -8,6 +8,7 @@
 /* Fixed value records only. Never contains object pointers or user text. */
 #define D30_CLASS_CAP 80
 #define D30_NODE_MAX 8
+#define D30_HIT_MAX 3
 #define D30_SCAN_MAX 32
 #define D30_SCAN_DEPTH 4
 #define D30_CHILD_MAX 8
@@ -42,6 +43,7 @@ typedef struct {
  D30Bar bars[3]; unsigned barCount,barOverflow;
  D30View nodes[D30_NODE_MAX]; unsigned nodeCount,scanned,scanTruncated,scanCycle,scanError,anchorPresent;
  unsigned windowChanged,readError;
+ D30View hits[D30_HIT_MAX]; unsigned hitCount;
  unsigned sliderKnown,entryKnown,geometryOnly;
  unsigned sliderPresent,sliderIsView,frameChanged,guideReached;
  unsigned branchFlags;
@@ -84,7 +86,7 @@ static inline void D30PrintView(D30Writer *w,const D30View *v) {
 static inline size_t D30Format(const D30Record *r,char *out,size_t cap) {
  if (!out||!cap) return 0;
  D30Writer w={out,cap,0,0};out[0]=0;
- D30Append(&w,"[DYYYPlaybackLayout] v=41.1.30 seq=%llu mono=%.3f role=%u route=%u native=%u view=%u win=%u src=%u/%u owners=",(unsigned long long)r->sequence,r->mono,r->role,r->route,r->nativeRule,r->viewID,r->windowID,r->source,r->sourceObserved);
+ D30Append(&w,"[DYYYPlaybackLayout] v=41.1.31 seq=%llu mono=%.3f role=%u route=%u native=%u view=%u win=%u src=%u/%u owners=",(unsigned long long)r->sequence,r->mono,r->role,r->route,r->nativeRule,r->viewID,r->windowID,r->source,r->sourceObserved);
  for (unsigned i=0;i<r->ownerCount&&i<D30_OWNER_MAX;i++) D30Append(&w,"%s%s",i?">":"",r->owners[i]);
  D30Append(&w," ownerFlags=%u/%u/%u before=",r->ownerTruncated,r->ownerCycle,r->sourceError);D30PrintView(&w,&r->before);
  D30Append(&w," after=");D30PrintView(&w,&r->after);D30Append(&w," parent=");D30PrintView(&w,&r->parent);
@@ -99,6 +101,7 @@ static inline size_t D30Format(const D30Record *r,char *out,size_t cap) {
  else if(r->nodeCount)D30Append(&w,"candidates-unverified");
  else D30Append(&w,"no-candidate-in-bound");
  D30Append(&w," sliderState=%u/%u/%s changed=%u guideReached=%u flags=%u",r->sliderPresent,r->sliderIsView,r->sliderClass[0]?r->sliderClass:"unknown",r->frameChanged,r->guideReached,r->branchFlags);
+ if(r->hitCount){D30Append(&w," hits=%u",r->hitCount);for(unsigned i=0;i<r->hitCount&&i<D30_HIT_MAX;i++){D30Append(&w," hit%u=",i);D30PrintView(&w,&r->hits[i]);}}
  if(w.failed){out[0]=0;return 0;}return w.used;
 }
 #endif

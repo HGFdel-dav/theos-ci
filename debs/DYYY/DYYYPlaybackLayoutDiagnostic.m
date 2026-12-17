@@ -17,6 +17,7 @@ static uint64_t gD30Sequence;
 static BOOL gD30Reading;
 static double gD30GateCheck=-1;
 static BOOL gD30GateEnabled;
+static BOOL gD30DetailQuotaOpened;
 #ifdef DYYY_PLAYBACK_DIAG_TEST
 static BOOL gD30TestEnabled=YES;
 static double gD30TestTime=10;
@@ -130,6 +131,41 @@ static void D30Scan(D30Record *r,UIView *anchor,UIWindow *window) {
   }
  }@catch(__unused NSException *e){r->scanError=1;}
 }
+static BOOL D30IsDetailOwner(UIView *view,UIViewController *owner) {
+ @try {
+  if(!owner){UIResponder *node=view;for(unsigned i=0;node&&i<32;i++){node=node.nextResponder;if([node isKindOfClass:[UIViewController class]]){owner=(UIViewController *)node;break;}}}
+  for(unsigned i=0;owner&&i<16;i++,owner=owner.parentViewController){
+   const char *name=class_getName(object_getClass(owner));
+   if(name&&strstr(name,"AwemeDetail"))return YES;
+  }
+ }@catch(__unused NSException *e){}
+ return NO;
+}
+static BOOL D30RecordIsDetail(const D30Record *r) {
+ for(unsigned i=0;i<r->ownerCount&&i<D30_OWNER_MAX;i++)if(strstr(r->owners[i],"AwemeDetail"))return YES;
+ return NO;
+}
+/* Read-only bottom probes: three fixed points, never a geometry write. A hit
+   only names a generic class; it is a candidate, not proof of the entry view. */
+static void D30HitProbe(D30Record *r,UIView *view,UIWindow *window) {
+ @try {
+  if(!window||!view||view.window!=window)return;
+  CGRect b=window.bounds;double h=b.size.height,w=b.size.width;
+  if(!(h>=200&&w>=100))return;
+  const double fy[3]={0.908,0.93,0.958};
+  for(unsigned i=0;i<3&&r->hitCount<D30_HIT_MAX;i++){
+   UIView *hit=[window hitTest:CGPointMake(b.origin.x+w*0.5,b.origin.y+h*fy[i]) withEvent:nil];
+   if(!hit||hit==window)continue;
+   D30View row=D30ReadView(hit,window);
+   if(!row.window.valid)continue;
+   BOOL duplicate=NO;
+   for(unsigned j=0;j<r->hitCount;j++)if(!strcmp(r->hits[j].cls,row.cls)&&fabs(r->hits[j].window.x-row.window.x)<0.5&&fabs(r->hits[j].window.y-row.window.y)<0.5&&fabs(r->hits[j].window.w-row.window.w)<0.5&&fabs(r->hits[j].window.h-row.window.h)<0.5){duplicate=YES;break;}
+   if(duplicate)continue;
+   row.kind=7;row.node=r->hitCount+1;row.depth=0;
+   r->hits[r->hitCount++]=row;
+  }
+ }@catch(__unused NSException *e){r->readError=1;}
+}
 static void D30Cancel(DYYYPlaybackDiagScope *s) {
  if(!s->active)return;
  /* Counts are ATTEMPT budgets, never refunded: repeated cancellation cannot
@@ -141,6 +177,11 @@ void DYYYPlaybackDiagBegin(DYYYPlaybackDiagScope *s,UIView *view,UIViewControlle
  if(![NSThread isMainThread]||gD30Reading||role<1||role>7)return;
  @try {
   if(!D30Enabled()||!view)return;
+  /* One bounded refill for the detail page: the feed can exhaust both counters
+     before a detail visit. Pending stays untouched and this can happen once. */
+  if(!gD30DetailQuotaOpened&&D30IsDetailOwner(view,owner)){
+   gD30DetailQuotaOpened=YES;gD30Budget.total=0;memset(gD30Budget.roles,0,sizeof(gD30Budget.roles));
+  }
   if(gD30Budget.total>=D30_TOTAL_MAX||gD30Budget.roles[role]>=D30_ROLE_MAX)return;
   double now=D30Now();if(!isfinite(now)||now<0)return;
   unsigned slot=D30_VIEW_SLOTS;
@@ -252,6 +293,7 @@ void DYYYPlaybackDiagFinish(DYYYPlaybackDiagScope *s) {
    D30Rect a=s->record.before.local,b=s->record.after.local;
    s->record.frameChanged=fabs(a.x-b.x)>0.25||fabs(a.y-b.y)>0.25||fabs(a.w-b.w)>0.25||fabs(a.h-b.h)>0.25;
   }
+  if(!s->record.windowChanged&&D30RecordIsDetail(&s->record))D30HitProbe(&s->record,view,window);
   if(s->record.role==D30Interaction&&!s->record.windowChanged)D30Scan(&s->record,view,window);
   gD30Reading=NO;
   D30Record copy=s->record;
