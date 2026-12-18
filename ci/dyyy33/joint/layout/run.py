@@ -242,8 +242,30 @@ def suite(args):
     print(json.dumps({k:v for k,v in summary.items() if k!='results'},indent=2))
     return 0 if summary['all_expected'] else 1
 
+def configure_stack(mode):
+    """Use inherited limits on Apple/native; cap only the Linux GNU host safely."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
+    infinity = resource.RLIM_INFINITY
+    for limit in (soft, hard):
+        if type(limit) is not int or (limit != infinity and limit < 0):
+            raise ValueError('invalid inherited stack limit')
+    if hard != infinity and (soft == infinity or soft > hard):
+        raise ValueError('inherited soft stack limit exceeds hard limit')
+    target = soft
+    policy = 'inherit'
+    if sys.platform == 'linux' and mode in ('gnu', 'gnu-host'):
+        target = 8192 * 1024 if hard == infinity else min(8192 * 1024, hard)
+        policy = 'linux-gnu-bounded'
+    if target != soft:
+        resource.setrlimit(resource.RLIMIT_STACK, (target, hard))
+    after = resource.getrlimit(resource.RLIMIT_STACK)
+    if after != (target, hard):
+        raise ValueError('stack limits did not match policy readback')
+    return {'platform': sys.platform, 'mode': mode, 'policy': policy,
+            'infinity': infinity, 'before': [soft, hard], 'after': list(after),
+            'changed': target != soft}
+
 def main():
-    resource.setrlimit(resource.RLIMIT_STACK,(8192*1024,resource.getrlimit(resource.RLIMIT_STACK)[1]))
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--source',type=Path,default=DEFAULT_SOURCE)
     ap.add_argument('--output',type=Path,required=True)
@@ -253,6 +275,12 @@ def main():
     ap.add_argument('--frozen-only',action='store_true')
     args=ap.parse_args()
     if not args.output.is_absolute():ap.error('--output must be absolute')
+    try:
+        stack = configure_stack(args.mode)
+    except (OSError, ValueError) as error:
+        print('STACK_POLICY_FAILED: ' + str(error), file=sys.stderr)
+        return 2
+    print('STACK_POLICY ' + json.dumps(stack, sort_keys=True), file=sys.stderr)
     return suite(args) if args.suite else single(args)
 
 if __name__=='__main__':

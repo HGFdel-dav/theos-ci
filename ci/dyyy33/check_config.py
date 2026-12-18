@@ -1,8 +1,9 @@
 """Exact configuration inventory and immutable source binding for one 41.1.33 run."""
 import argparse,hashlib,json,os,pathlib,subprocess
 HERE=pathlib.Path(__file__).resolve().parent;ROOT=HERE.parents[1];META=HERE/'CONFIG-INPUTS.json'
-BRANCH='dyyy-deb-41.1.33-joint-fix-20261218';PARENT='08db7214ff526d620b8a2fc3c4ebbecd8c8c5c54';SOURCE='fc25d6dbf94d2daa97274de536d3bd940ad34802'
+BRANCH='dyyy-deb-41.1.33-stack-safe-20261218';PARENT='d85f0cb5167b55c60c6bb3329bc5b01304f58f18';SOURCE='fc25d6dbf94d2daa97274de536d3bd940ad34802'
 WF='.github/workflows/build-dyyy-joint33.yml'
+CHANGES={WF,'ci/dyyy33/BINDING.json','ci/dyyy33/build.sh','ci/dyyy33/check_config.py','ci/dyyy33/CONFIG-INPUTS.json','ci/dyyy33/joint/layout/run.py','ci/dyyy33/joint/test_protocol.py'}
 def need(x,m):
  if not x:raise ValueError(m)
 def sha(b):return hashlib.sha256(b).hexdigest()
@@ -22,12 +23,12 @@ def verify(local=False):
   need(git('rev-parse','HEAD').decode().strip()==PARENT,'wrong local config base')
   changed=set(git('diff','--name-only','HEAD').decode().splitlines())
   untracked={x for x in git('ls-files','--others','--exclude-standard','-z').decode().split('\0') if x}
-  need(changed|untracked==names,'local config paths mismatch')
+  need(changed==CHANGES and not untracked,'local configuration revision scope mismatch')
   need(not git('diff','--cached','--name-only'),'config index must be empty')
  else:
   head=git('rev-parse','HEAD').decode().strip();need(head==os.environ.get('GITHUB_SHA',head),'not workflow event commit')
   parents=git('rev-list','--parents','-n','1','HEAD').decode().split();need(parents==[head,PARENT],'wrong config commit parent')
-  changed=set(git('diff-tree','--no-commit-id','--name-only','-r',PARENT,head).decode().splitlines());need(changed==names,'committed config scope mismatch')
+  changed=set(git('diff-tree','--no-commit-id','--name-only','-r',PARENT,head).decode().splitlines());need(changed==CHANGES,'committed configuration revision scope mismatch')
   need(not git('status','--porcelain','--untracked-files=all','--ignore-submodules=all'),'dirty config checkout')
  return {'status':'EXACT_33_CONFIG_PASS','config_branch':BRANCH,'config_parent':PARENT,'source_commit':SOURCE,'input_files':len(m['files']),'manifest_sha256':sha(META.read_bytes())}
 def freeze():

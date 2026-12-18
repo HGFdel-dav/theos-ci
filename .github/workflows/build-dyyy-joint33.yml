@@ -1,7 +1,7 @@
 name: DYYY 41.1.33 joint repair DEB once
 on:
   push:
-    branches: [dyyy-deb-41.1.33-joint-fix-20261218]
+    branches: [dyyy-deb-41.1.33-stack-safe-20261218]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = HGFdel-dav/theos-ci
           test "$GITHUB_EVENT_NAME" = push
-          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.33-joint-fix-20261218
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.33-stack-safe-20261218
           test "$GITHUB_RUN_ATTEMPT" = 1
           python3 -B -S ci/dyyy33/check_config.py > "$RUNNER_TEMP/dyyy33-config.json"
           mkdir test-evidence
@@ -114,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = push
-          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.33-joint-fix-20261218
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.33-stack-safe-20261218
           test "$GITHUB_RUN_ATTEMPT" = 1
           python3 -B -S ci/dyyy33/check_config.py > "$RUNNER_TEMP/dyyy33-config-linux.json"
       - name: Checkout exact joint repair source

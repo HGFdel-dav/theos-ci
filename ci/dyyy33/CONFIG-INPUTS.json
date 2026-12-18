@@ -1,16 +1,16 @@
 {
-  "branch": "dyyy-deb-41.1.33-joint-fix-20261218",
-  "config_parent": "08db7214ff526d620b8a2fc3c4ebbecd8c8c5c54",
+  "branch": "dyyy-deb-41.1.33-stack-safe-20261218",
+  "config_parent": "d85f0cb5167b55c60c6bb3329bc5b01304f58f18",
   "files": {
     ".github/workflows/build-dyyy-joint33.yml": {
-      "bytes": 6291,
+      "bytes": 6294,
       "mode": 420,
-      "sha256": "00120003085d46db805937d9511a23ae244cb00c470bb21b128cad932ea332b3"
+      "sha256": "e04eacd8237625681e641cb5efa0951469c0ded4ba3aed16fa49598e3f30b3bb"
     },
     "ci/dyyy33/BINDING.json": {
-      "bytes": 1156,
+      "bytes": 1157,
       "mode": 420,
-      "sha256": "281d6afb3f41be99b9d5a3bc002893274b074c5af7a77759054aa5748972c88a"
+      "sha256": "56bacfb165d1c4aa6d2a2d53c8a6a7008cec6c1032d20ebe1e4498d1375b5dde"
     },
     "ci/dyyy33/README.md": {
       "bytes": 1680,
@@ -28,14 +28,14 @@
       "sha256": "30918569aa15e0082ad162671982793138337e731303c6b90d8831d56499bef4"
     },
     "ci/dyyy33/build.sh": {
-      "bytes": 3674,
+      "bytes": 3675,
       "mode": 420,
-      "sha256": "bcea6e901b3f5df209630c95feed2f249597301f6225bc09fddfea38c4a913bc"
+      "sha256": "88a8911914470d0b4e3caf725206d4f010b0c975feebd8fc83d255f498102fb1"
     },
     "ci/dyyy33/check_config.py": {
-      "bytes": 3607,
+      "bytes": 3837,
       "mode": 420,
-      "sha256": "dfd9cf4a13f00cf41aac681f41dfe3f81736ce59650606de1e34f7a3e1281623"
+      "sha256": "52432814c9310c7a7590d962e01d25f3af46c61ad76fb6c99ed0fea1095b8a12"
     },
     "ci/dyyy33/identity.py": {
       "bytes": 6183,
@@ -58,9 +58,9 @@
       "sha256": "0f5754e53f8fa3a865283017c958fe6deb0f9c83b1b7c93796340adda55218eb"
     },
     "ci/dyyy33/joint/layout/run.py": {
-      "bytes": 14750,
+      "bytes": 16073,
       "mode": 420,
-      "sha256": "9e72ed8a65245f39ba71edfe6bb62e8a8782d336f2ab5248637e8662478210d0"
+      "sha256": "d20f5090b4c7229afe8a751dd62382286f6bbdad253f254e17e481ee621f47cc"
     },
     "ci/dyyy33/joint/release/run.py": {
       "bytes": 4786,
@@ -103,9 +103,9 @@
       "sha256": "709e76ec3589d460eea3aa8ebc12915c37e07a60c6227ec639465f362c7eb380"
     },
     "ci/dyyy33/joint/test_protocol.py": {
-      "bytes": 2480,
+      "bytes": 9273,
       "mode": 420,
-      "sha256": "7e5523eabe6e19fcc8d6034c0af1e35a3f538cb57a3194668f445ed78be9595b"
+      "sha256": "2809eb6646640adbc6af08ff935a6a5d2fbed7b9b1cddcc4252dcc77be5ccc90"
     },
     "ci/dyyy33/prepare_dm.py": {
       "bytes": 1777,
