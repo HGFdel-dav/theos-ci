@@ -17,6 +17,12 @@ class Protocol(unittest.TestCase):
   self.assertIn('i<10000',t);self.assertIn('args_evaluated=0',t);self.assertIn('xcrun',t);self.assertIn('-fobjc-arc',t);self.assertIn('SOURCE',t)
  def test_resource_native_true_framework(self):
   t=(HERE/'resources/run.py').read_text();h=(HERE/'resources/host-native.h').read_text();self.assertIn('host-native.h',t);self.assertIn('Foundation',t);self.assertIn('-fobjc-arc',t);self.assertIn('weak',h);self.assertIn('Darwin',t);self.assertIn("r['checks']==25",t)
+ def test_layout_cases_portable_foundation(self):
+  for name in ('layout_cases.m','preview_cases.m','guard_cases.m'):
+   text=(HERE/'layout'/name).read_text()
+   for token in ('->_items','->_count','->_mutation','cString'):
+    with self.subTest(file=name,token=token):
+     self.assertNotIn(token,text)
  def test_preflight_missing_apple(self):
   if sys.platform=='darwin':self.skipTest('This protocol case is Linux-only, real native suite still required separately')
   with tempfile.TemporaryDirectory() as td:

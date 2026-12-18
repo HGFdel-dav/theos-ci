@@ -33,7 +33,9 @@ static void LPGuards(void){
  c=LPCard(0,NO,YES,844,83);
  ReplayPreviewCallback(c.shell);Drain();
  CHECK(LPAligned(c,761)&&!c.shell->previewWrites&&c.entry->previewWrites==1&&c.rows->previewWrites==1,"initial outer player falls back to children");
- UIView *keep=((NSArray *)c.shell->_children)->_items[0];
+ UIView *keep=nil;
+ for (UIView *sub in c.shell.subviews) { if (sub!=c.blocker) { keep=sub; break; } }
+ if (!keep) { CHECK(NO,"outer handoff requires foreground wrapper"); return; }
  c.shell->_children=ReplayCollection();PAdd(keep,c.shell,keep.frame);
  ReplayPreviewCallback(c.shell);Drain();
  CHECK(LPAligned(c,761)&&c.shell->previewWrites==1,"now-safe outer takes over with no double lift");
