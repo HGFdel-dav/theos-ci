@@ -164,7 +164,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 @end
 
 @implementation DYYYFullscreenCoordinator
-+ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.34"; }
++ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.36"; }
 + (BOOL)isLiveTransitionActiveForController:(UIViewController *)controller {
     for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
         UIView *root=controller.viewIfLoaded;
@@ -595,8 +595,9 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             CGRect moved=boxes[i];moved.origin.y-=lift;
             for (UIView *v=parent;v && v!=table;v=v.superview) {
                 CGRect host=[v convertRect:v.bounds toView:w];
-                if (![DYYYFullscreenGeometry isFiniteLayoutRect:host] ||
-                    moved.origin.y<host.origin.y-1 || CGRectGetMaxY(moved)>CGRectGetMaxY(host)+1) return;
+                if (![DYYYFullscreenGeometry isFiniteLayoutRect:host]) return;
+                if ((v.clipsToBounds || v==page) &&
+                    (moved.origin.y<host.origin.y-1 || CGRectGetMaxY(moved)>CGRectGetMaxY(host)+1)) return;
             }
         }
     }
