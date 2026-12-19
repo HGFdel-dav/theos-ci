@@ -1,7 +1,7 @@
 name: DYYY 41.1.36 live preview + joint repair DEB once
 on:
   push:
-    branches: [dyyy-deb-41.1.36-pinned-host-tools-20261219]
+    branches: [dyyy-deb-41.1.36-host-path-alias-20261219]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = HGFdel-dav/theos-ci
           test "$GITHUB_EVENT_NAME" = push
-          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.36-pinned-host-tools-20261219
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.36-host-path-alias-20261219
           test "$GITHUB_RUN_ATTEMPT" = 1
           python3 -B -S ci/dyyy36/check_config.py > "$RUNNER_TEMP/dyyy36-config.json"
           mkdir test-evidence
@@ -119,7 +119,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = push
-          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.36-pinned-host-tools-20261219
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.36-host-path-alias-20261219
           test "$GITHUB_RUN_ATTEMPT" = 1
           python3 -B -S ci/dyyy36/check_config.py > "$RUNNER_TEMP/dyyy36-config-linux.json"
       - name: Checkout exact joint repair source

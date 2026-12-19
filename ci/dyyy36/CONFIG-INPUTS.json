@@ -1,21 +1,21 @@
 {
-  "branch": "dyyy-deb-41.1.36-pinned-host-tools-20261219",
-  "config_parent": "a328f05792d1ac879b01f98ffeee0eeb0481f42a",
+  "branch": "dyyy-deb-41.1.36-host-path-alias-20261219",
+  "config_parent": "6e2d944b3ec9e276dc52059a634ab64e76361df0",
   "files": {
     ".github/workflows/build-dyyy-joint36.yml": {
-      "bytes": 6580,
+      "bytes": 6574,
       "mode": 420,
-      "sha256": "66441d247385a55844069593b1bba15145c4f8438248555bb3e0aa9bf283b101"
+      "sha256": "1196dca0b5b4165ea172345cb83c69182384fb3d680f926faaaa2df825dc4c86"
     },
     "ci/dyyy36/BINDING.json": {
-      "bytes": 756,
+      "bytes": 754,
       "mode": 420,
-      "sha256": "2414667cbea19fc054da4ba081bf52a70ad30925c8261c61a7cba5241c659cdb"
+      "sha256": "87725d81902eaa448788e70bfb4729ef7437528975a96c95097dd26f24e4ed3c"
     },
     "ci/dyyy36/README.md": {
-      "bytes": 3054,
+      "bytes": 3229,
       "mode": 420,
-      "sha256": "7e27d1ae2f09c41eaab0a5e7d86217e2d0ce694925517846b38e17ca847c7749"
+      "sha256": "4bda762481aab1c62bf9cb8f5c762f8dbaadfb8301a841b38f033672794c517c"
     },
     "ci/dyyy36/SOURCE-INPUTS.json": {
       "bytes": 15737,
@@ -28,14 +28,14 @@
       "sha256": "34985cdcc45141b3bea58c616e3975d9195c9abcc3de117f14b23123049c20f9"
     },
     "ci/dyyy36/build.sh": {
-      "bytes": 3682,
+      "bytes": 3680,
       "mode": 420,
-      "sha256": "f23a681f0455beca456fff24d7bf5c09ad9c406176e3d40ab7920f082e8a7760"
+      "sha256": "c74d0acc558f236cad10ee03fbb8d785089c43ed6c19aa69762cc45bbacc0313"
     },
     "ci/dyyy36/check_config.py": {
-      "bytes": 3983,
+      "bytes": 3885,
       "mode": 420,
-      "sha256": "a60bd0675076928b71814cb5741015b85cd527edbaddbfb9cc60e57f1f67a1a5"
+      "sha256": "8af45fab6454d19bd1a7ceda76b0ac3d737ad16cbaf0b539f72c2bb410ba420b"
     },
     "ci/dyyy36/host-tools.lock.json": {
       "bytes": 6239,
@@ -153,9 +153,9 @@
       "sha256": "b6577b241bd65ec3c2ca8e72189d93c5e10b6b7afaca6c5afb40cc2f844e4c47"
     },
     "ci/dyyy36/test_host_tools.py": {
-      "bytes": 11730,
+      "bytes": 13074,
       "mode": 420,
-      "sha256": "06199e23fa5a8b9f0d42ddadee5f3ee6edca243e5797a5cf287ac4895095af8c"
+      "sha256": "9024680296f9ecbc0d38ecddc241dae242be86572945c332f05d94907f036e78"
     },
     "ci/dyyy36/test_identity.py": {
       "bytes": 2647,

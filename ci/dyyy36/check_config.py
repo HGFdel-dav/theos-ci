@@ -1,10 +1,10 @@
 """Exact configuration inventory and immutable source binding for one 41.1.36 run."""
 import argparse,hashlib,json,os,pathlib,subprocess
 HERE=pathlib.Path(__file__).resolve().parent;ROOT=HERE.parents[1];META=HERE/'CONFIG-INPUTS.json'
-BRANCH='dyyy-deb-41.1.36-pinned-host-tools-20261219';PARENT='a328f05792d1ac879b01f98ffeee0eeb0481f42a';SOURCE='7399135ea74ebd4f8679d7f1849f55f5895b5913'
+BRANCH='dyyy-deb-41.1.36-host-path-alias-20261219';PARENT='6e2d944b3ec9e276dc52059a634ab64e76361df0';SOURCE='7399135ea74ebd4f8679d7f1849f55f5895b5913'
 WF='.github/workflows/build-dyyy-joint36.yml'
-NEW={'ci/dyyy36/prepare_host_tools.py','ci/dyyy36/test_host_tools.py','ci/dyyy36/host-tools.lock.json'}
-CHANGES={WF,'ci/dyyy36/BINDING.json','ci/dyyy36/CONFIG-INPUTS.json','ci/dyyy36/README.md','ci/dyyy36/build.sh','ci/dyyy36/check_config.py','ci/dyyy36/test_pipeline.py'}|NEW
+NEW=set()
+CHANGES={WF,'ci/dyyy36/BINDING.json','ci/dyyy36/CONFIG-INPUTS.json','ci/dyyy36/README.md','ci/dyyy36/build.sh','ci/dyyy36/check_config.py','ci/dyyy36/test_host_tools.py'}
 def need(x,m):
  if not x:raise ValueError(m)
 def sha(b):return hashlib.sha256(b).hexdigest()

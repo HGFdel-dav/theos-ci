@@ -142,11 +142,29 @@ class HostTools(unittest.TestCase):
                 # Do not require a real repository test-evidence directory in this isolated mock.
                 evidence=workspace/'test-evidence/host-tools'
                 self.assertFalse(evidence.exists())
-                self.assertEqual(m.runtime_context()[0],root/'dyyy36-host-tools')
+                self.assertEqual(m.runtime_context()[0],root.resolve()/'dyyy36-host-tools')
                 for key,value in [('GITHUB_RUN_ATTEMPT','2'),('GITHUB_EVENT_NAME','workflow_dispatch'),('GITHUB_REF','refs/heads/main'),('GITHUB_REPOSITORY','other/repo')]:
                     with patch.dict(os.environ,{key:value}),self.assertRaises(m.Refused):m.runtime_context()
                 (root/'dyyy36-host-tools').mkdir()
                 with self.assertRaisesRegex(m.Refused,'stale-output'):m.runtime_context()
+    def test_temp_directory_alias_runs_exact_context_and_stale_checks(self):
+        # Reproduce macOS /var -> /private/var without depending on host aliases.
+        # Run the previously failing test unchanged except for its temp-directory spelling.
+        with tempfile.TemporaryDirectory(prefix='host-tools-path-alias-') as td:
+            root=pathlib.Path(td).resolve();real=root/'real';real.mkdir()
+            alias=root/'alias';alias.symlink_to(real,target_is_directory=True)
+            two_hop=root/'two-hop';two_hop.symlink_to(alias,target_is_directory=True)
+            for spelling in (alias,two_hop):
+                with self.subTest(alias=spelling.name):
+                    self.assertTrue(spelling.is_symlink())
+                    self.assertNotEqual(spelling,real)
+                    self.assertTrue(spelling.samefile(real))
+                    self.assertEqual(spelling.resolve(),real)
+                    with patch.object(tempfile,'TemporaryDirectory',return_value=contextlib.nullcontext(str(spelling))):
+                        self.test_real_macos_context_rejects_wrong_run_or_stale_paths()
+                    # The reused test also creates the stale directory and requires its rejection.
+                    stale=real/'dyyy36-host-tools'
+                    self.assertTrue(stale.is_dir());stale.rmdir()
     def test_modules_parse_without_compiler(self):
         for name in ['prepare_host_tools.py','test_host_tools.py']:ast.parse((HERE/name).read_text())
 if __name__=='__main__':unittest.main(verbosity=2)
