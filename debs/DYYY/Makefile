@@ -42,6 +42,9 @@ DYYY_FILES += DYYYCommentPlaybackCoordinator.m DYYYCommentPlaybackHooks.xm
 DYYY_FILES += DYYYFloatingButtonCoordinator.m
 DYYY_FILES += DYYYLoginBypassManager.m DYYYLoginRepairHooks.m DYYYPrivacyRecordUploadGuard.m DYYYHideMessageAndMinePageHooks.m DYYYExactInteractionCountHooks.m DYYYRuntimeHookInstaller.m DYYYFeatureUI.m DYYYLoginBypassHooks.xm DYYYPrivacyHooks.xm DYYYFeatureHooks.xm
 DYYY_CFLAGS = -fobjc-arc -w -fvisibility=hidden -DDYYY_STRIP_LOGS=1 -DDYYY_DISABLE_DIAGNOSTICS=1 -include DYYYRelease.h
+ifeq ($(DYYY_LIVE_PREVIEW_DIAGNOSTICS),1)
+DYYY_CFLAGS += -DDYYY_LIVE_PREVIEW_DIAGNOSTICS=1
+endif
 DYYY_LDFLAGS = -weak_framework AVFAudio -Wl,-x -Wl,-dead_strip
 DYYY_FRAMEWORKS = CoreAudio
 CXXFLAGS += -std=c++11
