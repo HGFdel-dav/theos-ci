@@ -1,9 +1,10 @@
 """Exact configuration inventory and immutable source binding for one 41.1.36 run."""
 import argparse,hashlib,json,os,pathlib,subprocess
 HERE=pathlib.Path(__file__).resolve().parent;ROOT=HERE.parents[1];META=HERE/'CONFIG-INPUTS.json'
-BRANCH='dyyy-deb-41.1.36-parent-bounds-20261219';PARENT='f25238c25c7ee8a32c80bf38ad4de2a78f8d29a7';SOURCE='7399135ea74ebd4f8679d7f1849f55f5895b5913'
+BRANCH='dyyy-deb-41.1.36-pinned-host-tools-20261219';PARENT='a328f05792d1ac879b01f98ffeee0eeb0481f42a';SOURCE='7399135ea74ebd4f8679d7f1849f55f5895b5913'
 WF='.github/workflows/build-dyyy-joint36.yml'
-CHANGES=None
+NEW={'ci/dyyy36/prepare_host_tools.py','ci/dyyy36/test_host_tools.py','ci/dyyy36/host-tools.lock.json'}
+CHANGES={WF,'ci/dyyy36/BINDING.json','ci/dyyy36/CONFIG-INPUTS.json','ci/dyyy36/README.md','ci/dyyy36/build.sh','ci/dyyy36/check_config.py','ci/dyyy36/test_pipeline.py'}|NEW
 def need(x,m):
  if not x:raise ValueError(m)
 def sha(b):return hashlib.sha256(b).hexdigest()
@@ -16,19 +17,19 @@ def verify(local=False):
  need(b['config_branch']==BRANCH and b['config_parent']==PARENT and b['source_commit']==SOURCE,'BINDING mismatch')
  need(m['files']=={n:row(n) for n in sorted(m['files'])},'config input bytes/modes changed')
  names=set(m['files'])|{'ci/dyyy36/CONFIG-INPUTS.json'}
- need(len(names)==35 and WF in names,'exact config inventory required')
+ need(len(names)==38 and CHANGES<=names,'exact config inventory required')
  need(all(n.startswith('ci/dyyy36/') or n==WF for n in names),'config file outside 41.1.36 directory')
  need('ci/dyyy36/identity.py' in m['files'] and len(m['files'])>=25,'config inventory incomplete')
  if local:
   need(git('rev-parse','HEAD').decode().strip()==PARENT,'wrong local config base')
   changed=set(git('diff','--name-only','HEAD').decode().splitlines())
   untracked={x for x in git('ls-files','--others','--exclude-standard','-z').decode().split('\0') if x}
-  need(not changed and untracked==names,'local configuration addition scope mismatch')
+  need(changed==CHANGES-NEW and untracked==NEW,'local configuration dependency scope mismatch')
   need(not git('diff','--cached','--name-only'),'config index must be empty')
  else:
   head=git('rev-parse','HEAD').decode().strip();need(head==os.environ.get('GITHUB_SHA',head),'not workflow event commit')
   parents=git('rev-list','--parents','-n','1','HEAD').decode().split();need(parents==[head,PARENT],'wrong config commit parent')
-  changed=set(git('diff-tree','--no-commit-id','--name-only','-r',PARENT,head).decode().splitlines());need(changed==names,'committed configuration addition scope mismatch')
+  changed=set(git('diff-tree','--no-commit-id','--name-only','-r',PARENT,head).decode().splitlines());need(changed==CHANGES,'committed configuration dependency scope mismatch')
   need(not git('status','--porcelain','--untracked-files=all','--ignore-submodules=all'),'dirty config checkout')
  return {'status':'EXACT_36_CONFIG_PASS','config_branch':BRANCH,'config_parent':PARENT,'source_commit':SOURCE,'input_files':len(m['files']),'manifest_sha256':sha(META.read_bytes())}
 def freeze():

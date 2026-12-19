@@ -1,7 +1,7 @@
 name: DYYY 41.1.36 live preview + joint repair DEB once
 on:
   push:
-    branches: [dyyy-deb-41.1.36-parent-bounds-20261219]
+    branches: [dyyy-deb-41.1.36-pinned-host-tools-20261219]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = HGFdel-dav/theos-ci
           test "$GITHUB_EVENT_NAME" = push
-          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.36-parent-bounds-20261219
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.36-pinned-host-tools-20261219
           test "$GITHUB_RUN_ATTEMPT" = 1
           python3 -B -S ci/dyyy36/check_config.py > "$RUNNER_TEMP/dyyy36-config.json"
           mkdir test-evidence
@@ -50,11 +50,16 @@ jobs:
           set -euo pipefail
           python3 -B -S ci/dyyy29/identity.py "$GITHUB_WORKSPACE/source" > test-evidence/SOURCE-29.json
           python3 -B -S ci/dyyy36/identity.py "$GITHUB_WORKSPACE/source36" > test-evidence/SOURCE-36.json
+      - name: Verify and prepare pinned Intel host package tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -S ci/dyyy36/test_host_tools.py > test-evidence/host-tools-unit.log 2>&1
+          python3 -B -S ci/dyyy36/prepare_host_tools.py
       - name: Run exact 29 checker and both DEB regression suites
         shell: bash
         run: |
           set -euo pipefail
-          brew install dpkg
           python3 -B -S ci/dyyy29/test_identity.py --source "$GITHUB_WORKSPACE/source" --output "$GITHUB_WORKSPACE/test-evidence/identity29" > test-evidence/identity29.log 2>&1
           python3 -B -S ci/dyyy29/test_verify_deb.py > test-evidence/deb29-unit.log 2>&1
           python3 -B -S ci/dyyy29/test_pipeline.py > test-evidence/pipeline29-unit.log 2>&1
@@ -114,7 +119,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = push
-          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.36-parent-bounds-20261219
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.36-pinned-host-tools-20261219
           test "$GITHUB_RUN_ATTEMPT" = 1
           python3 -B -S ci/dyyy36/check_config.py > "$RUNNER_TEMP/dyyy36-config-linux.json"
       - name: Checkout exact joint repair source

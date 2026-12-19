@@ -4,8 +4,8 @@
     "debs/DYYY/DYYYFullscreenCoordinator.m",
     "debs/DYYY/control"
   ],
-  "config_branch": "dyyy-deb-41.1.36-parent-bounds-20261219",
-  "config_parent": "f25238c25c7ee8a32c80bf38ad4de2a78f8d29a7",
+  "config_branch": "dyyy-deb-41.1.36-pinned-host-tools-20261219",
+  "config_parent": "a328f05792d1ac879b01f98ffeee0eeb0481f42a",
   "history_base": "a9f7fce36d56922dd85ae15aeecc7587307aeb23",
   "package": "com.huami.dyyy",
   "repository": "HGFdel-dav/theos-ci",

@@ -30,5 +30,20 @@ class Pipeline(unittest.TestCase):
   with self.assertRaises(ValueError):m.nm_names('bad text with spaces')
   with self.assertRaises(ValueError):m.export_names('wrong format')
   self.assertTrue(m.BAD.search('_applyTopBarTransparency'));self.assertFalse(m.BAD.search('_objc_msgSend'))
+ def test_pinned_host_tools_before_unchanged_tests(self):
+  w=(ROOT/'.github/workflows/build-dyyy-joint36.yml').read_text()
+  self.assertNotIn('brew install',w);self.assertNotIn('brew upgrade',w)
+  section=w.split('      - name: Verify and prepare pinned Intel host package tools\n',1)[1]
+  prep,remaining=section.split('      - name: Run exact 29 checker and both DEB regression suites\n',1)
+  self.assertIn('test_host_tools.py',prep);self.assertIn('prepare_host_tools.py',prep)
+  self.assertNotIn('test_verify_deb.py',prep)
+  for command in ['ci/dyyy29/test_identity.py','ci/dyyy29/test_verify_deb.py','ci/dyyy29/test_pipeline.py','ci/dyyy36/test_identity.py','ci/dyyy36/test_verify_deb.py','ci/dyyy36/test_pipeline.py','ci/dyyy36/joint/test_protocol.py']:
+   self.assertIn(command,remaining)
+  self.assertIn('runs-on: macos-15-intel',w);self.assertIn('runs-on: ubuntu-latest',w)
+ def test_host_tools_locked_and_not_executed_in_local_tests(self):
+  spec=importlib.util.spec_from_file_location('host36',HERE/'prepare_host_tools.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+  lock=m.load_lock();self.assertEqual([r['name'] for r in lock['bottles']],['dpkg','libmd','xz','gettext'])
+  self.assertEqual(lock['host'],'macos-15-intel')
+  self.assertIn('runtime_context();lock=load_lock()', (HERE/'prepare_host_tools.py').read_text())
 if __name__=='__main__':
  ap=argparse.ArgumentParser();ap.add_argument('--source',required=True);a,rest=ap.parse_known_args();SOURCE=pathlib.Path(a.source).resolve();unittest.main(argv=[sys.argv[0]]+rest,verbosity=2)
