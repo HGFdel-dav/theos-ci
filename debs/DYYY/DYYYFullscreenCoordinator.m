@@ -7,6 +7,152 @@
 #import "AwemeHeaders.h"
 #import <objc/runtime.h>
 #import <math.h>
+#if defined(DYYY_LIVE_PREVIEW_DIAGNOSTICS) && DYYY_LIVE_PREVIEW_DIAGNOSTICS
+// Private diagnostic build only. Main-thread snapshot, never a reference to a view.
+#include <errno.h>
+#include <string.h>
+#include <unistd.h>
+#import <QuartzCore/QuartzCore.h>
+#import <dispatch/dispatch.h>
+#define DYYY_LP_CAPTURE 1
+
+typedef struct {
+    const char *code, *kind, *parent;
+    CGRect box;
+    double a,b;
+} DYYYLPEvent;
+typedef struct {
+    unsigned sequence,count,omitted,scanChecks,detailCount;
+    BOOL registration;
+    double captured;
+    DYYYLPEvent events[48], last;
+} DYYYLPBatch;
+static DYYYLPBatch gDYYYLPBatch;
+static unsigned gDYYYLPDepth;
+static BOOL gDYYYLPActive;
+
+// Return static literals only. Unknown classes and arbitrary strings never leave UIKit.
+static const char *DYYYLPKind(UIView *view) {
+    if (!view) return "none";
+    static const char *const known[]={
+        "AWEElementStackView","IESLiveStackView","AWELivePrestreamGuideView",
+        "AWELiveFeedLabelTagView","AWELivePreStreamBottomContainer",
+        "AWELivePreStreamCenterContainer","AWELivePreStream4LayerContainerView",
+        "TTPlayerView2","HTSLive4LayerContainerView","AWEFeedTableView",
+        "AWENormalModeTabBar","UILabel","UIControl","UIScrollView","UIView"
+    };
+    Class cls=object_getClass(view);
+    for (unsigned d=0;cls && d<12;d++,cls=class_getSuperclass(cls)) {
+        const char *name=class_getName(cls);
+        for (unsigned k=0;k<sizeof(known)/sizeof(known[0]);k++)
+            if (name && !strcmp(name,known[k])) return known[k];
+    }
+    return "other";
+}
+static double DYYYLPValue(double v) {
+    return isfinite(v) && fabs(v)<1000000.0 ? round(v*10.0)/10.0 : -1000000.0;
+}
+static NSArray *DYYYLPFields(DYYYLPEvent item) {
+    return @[[NSString stringWithUTF8String:item.code], [NSString stringWithUTF8String:item.kind],
+             [NSString stringWithUTF8String:item.parent], @(DYYYLPValue(item.box.origin.x)),
+             @(DYYYLPValue(item.box.origin.y)), @(DYYYLPValue(item.box.size.width)),
+             @(DYYYLPValue(item.box.size.height)), @(DYYYLPValue(item.a)), @(DYYYLPValue(item.b))];
+}
+// Keep registration failures and update decisions in separate rings, even after a long feed session.
+static void DYYYLPSave(DYYYLPBatch sample) {
+    NSMutableArray *events=[NSMutableArray arrayWithCapacity:sample.count];
+    for (unsigned i=0;i<sample.count;i++) [events addObject:DYYYLPFields(sample.events[i])];
+    NSDictionary *record=@{@"schema":@"live-preview-1",@"version":DYYY_VERSION,@"pid":@(getpid()),
+                           @"phase":(sample.registration ? @"registration" : @"update"),@"sequence":@(sample.sequence),
+                           @"captured":@(sample.captured),
+                           @"omitted":@(sample.omitted),@"events":events,@"last":DYYYLPFields(sample.last)};
+    NSData *bytes=[NSJSONSerialization dataWithJSONObject:record options:0 error:NULL];
+    NSString *dir=NSTemporaryDirectory();
+    if (!dir.length || !bytes.length || bytes.length>12288) return;
+    unsigned slot=(sample.sequence-1)%(sample.registration?4u:8u);
+    NSString *leaf=[NSString stringWithFormat:@"DYYY-live-preview-%c-%u.json",sample.registration?'r':'u',slot];
+    [bytes writeToFile:[dir stringByAppendingPathComponent:leaf]
+                options:(NSDataWritingAtomic|NSDataWritingFileProtectionComplete) error:NULL];
+}
+static void DYYYLPBegin(BOOL registration) {
+    if (++gDYYYLPDepth!=1) return;
+    int saved=errno;
+    gDYYYLPActive=NO;
+    @try {
+        static double next[2];
+        static unsigned sequence[2];
+        unsigned lane=registration?1u:0u;
+        double now=CACurrentMediaTime();
+        if (!isfinite(now) || now<next[lane]) return;
+        next[lane]=now+(registration?1.0:0.35);
+        NSUserDefaults *defaults=[NSUserDefaults standardUserDefaults];
+        if (![defaults boolForKey:@"DYYYUserAgreementAccepted"] ||
+            ![defaults boolForKey:@"DYYYEnableFullScreen"]) return;
+        id opt=[defaults objectForKey:@"DYYYRotationDiagnosticsEnabled"];
+        if (opt && ![opt boolValue]) return;
+        memset(&gDYYYLPBatch,0,sizeof(gDYYYLPBatch));
+        gDYYYLPBatch.registration=registration;
+        gDYYYLPBatch.captured=[[NSDate date] timeIntervalSince1970];
+        gDYYYLPBatch.sequence=++sequence[lane];
+        gDYYYLPActive=YES;
+    } @catch (__unused NSException *ignored) { gDYYYLPActive=NO; }
+    @finally { errno=saved; }
+}
+// Limit pending writes even if storage is slow. Enqueued blocks capture plain values only.
+static void DYYYLPEnd(void) {
+    if (!gDYYYLPDepth || --gDYYYLPDepth || !gDYYYLPActive) return;
+    gDYYYLPActive=NO;
+    if (!gDYYYLPBatch.count) return;
+    int saved=errno;
+    @try {
+        static dispatch_queue_t queue;
+        static dispatch_semaphore_t slots;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            queue=dispatch_queue_create("com.dyyy.live-preview.diagnostics",DISPATCH_QUEUE_SERIAL);
+            slots=dispatch_semaphore_create(3);
+        });
+        if (!queue || !slots || dispatch_semaphore_wait(slots,DISPATCH_TIME_NOW)!=0) return;
+        DYYYLPBatch sample=gDYYYLPBatch;
+        dispatch_async(queue, ^{
+            @autoreleasepool {
+                @try { DYYYLPSave(sample); }
+                @catch (__unused NSException *ignored) {}
+                @finally { dispatch_semaphore_signal(slots); }
+            }
+        });
+    } @catch (__unused NSException *ignored) {}
+    @finally { errno=saved; }
+}
+static void DYYYLPNote(const char *code,UIView *node,UIView *parent,CGRect box,double a,double b) {
+    DYYYLPBatch *batch=&gDYYYLPBatch;
+    DYYYLPEvent item={code,DYYYLPKind(node),DYYYLPKind(parent),box,a,b};
+    batch->last=item;
+    if (batch->count<48) batch->events[batch->count++]=item;
+    else batch->omitted++;
+}
+// Only inspect nodes in the existing registration walk. No recursive search or new layout.
+static void DYYYLPSurvey(UIView *v,NSUInteger index,UIWindow *window) {
+    DYYYLPBatch *batch=&gDYYYLPBatch;
+    if (batch->scanChecks>=24) { batch->omitted++;return; }
+    const char *kind=DYYYLPKind(v);
+    if (!strcmp(kind,"UIView") || !strcmp(kind,"other")) return;
+    batch->scanChecks++;
+    CGRect box=[v convertRect:v.bounds toView:window];
+    if (!CGRectIsNull(box) && CGRectGetMaxY(box)>=CGRectGetMidY(window.bounds))
+        DYYYLPNote("scan_lower",v,v.superview,box,index,0);
+}
+// Arguments, including any diagnostic-only getters, are lazy and exception isolated.
+#define DYYYLPObserve(...) do { \
+    if (gDYYYLPDepth==1 && gDYYYLPActive) { \
+        int dyyySavedErrno=errno; gDYYYLPActive=NO; \
+        @try { __VA_ARGS__; } \
+        @catch (__unused NSException *dyyyIgnored) { gDYYYLPBatch.omitted++; } \
+        @finally { gDYYYLPActive=YES; errno=dyyySavedErrno; } \
+    } \
+} while (0)
+#define DYYYLPMark(...) DYYYLPObserve(DYYYLPNote(__VA_ARGS__))
+#endif
 
 @protocol DYYYLiveMediaAccess
 - (UIView *)mediaContainer;
@@ -164,7 +310,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 @end
 
 @implementation DYYYFullscreenCoordinator
-+ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.34"; }
++ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.35"; }
 + (BOOL)isLiveTransitionActiveForController:(UIViewController *)controller {
     for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
         UIView *root=controller.viewIfLoaded;
@@ -298,18 +444,37 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     Class pre=NSClassFromString(@"AWELiveNewPreStreamViewController");
     Class a=NSClassFromString(@"AWEElementStackView"), b=NSClassFromString(@"IESLiveStackView");
     if (!pre || ![controller isKindOfClass:pre] || !anchor.window ||
+#if defined(DYYY_LP_CAPTURE)
+        !((a && [anchor isKindOfClass:a]) || (b && [anchor isKindOfClass:b]))) { DYYYLPMark("anchor_rejected",anchor,nil,CGRectZero,0,0); return nil; }
+#else
         !((a && [anchor isKindOfClass:a]) || (b && [anchor isKindOfClass:b]))) return nil;
+#endif
     UIView *page=controller.viewIfLoaded,*root=nil;
+#if defined(DYYY_LP_CAPTURE)
+    if (!page || page.window!=anchor.window) { DYYYLPMark("page_window",anchor,page,CGRectZero,0,0); return nil; }
+#else
     if (!page || page.window!=anchor.window) return nil;
+#endif
     UIView *v=anchor;
     for (NSUInteger i=0;v && i<24;i++,v=v.superview) {
+#if defined(DYYY_LP_CAPTURE)
+        if (v.window!=anchor.window || v.hidden || v.alpha<0.01) { DYYYLPMark("ancestor_hidden_or_window",v,anchor,CGRectZero,i,0); return nil; }
+#else
         if (v.window!=anchor.window || v.hidden || v.alpha<0.01) return nil;
+#endif
         if (v==page) return root;
         CGAffineTransform t=v.transform;
         if (!isfinite(t.a)||!isfinite(t.d)||t.a<=0||t.d<=0||t.b!=0||t.c!=0||
+#if defined(DYYY_LP_CAPTURE)
+            !isfinite(t.tx)||!isfinite(t.ty)||[v isKindOfClass:[UIScrollView class]]) { DYYYLPMark("ancestor_transform_or_scroll",v,anchor,CGRectZero,i,0); return nil; }
+#else
             !isfinite(t.tx)||!isfinite(t.ty)||[v isKindOfClass:[UIScrollView class]]) return nil;
+#endif
         if ((a && [v isKindOfClass:a]) || (b && [v isKindOfClass:b])) root=v;
     }
+#if defined(DYYY_LP_CAPTURE)
+    DYYYLPMark("ancestor_page_not_reached",anchor,v,CGRectZero,0,0);
+#endif
     return nil;
 }
 // The outer stack may have transparent padding. Only count visible foreground
@@ -331,7 +496,11 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
                           [p.superview convertPoint:p.center toView:window].y;
             }
         }
+#if defined(DYYY_LP_CAPTURE)
+        if (p!=page) { DYYYLPMark("lost_page",root,p,CGRectZero,0,0); return CGRectNull; }
+#else
         if (p!=page) return CGRectNull;
+#endif
     }
     UIView *queue[32]={root}; NSUInteger count=1;
     CGFloat left=INFINITY,top=INFINITY,right=-INFINITY,bottom=-INFINITY;
@@ -339,7 +508,17 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         UIView *v=queue[i];
         CGFloat dy=delta[i];
         if ((player && [v isKindOfClass:player]) || (live && [v isKindOfClass:live]) ||
+#if defined(DYYY_LP_CAPTURE)
+            [v isKindOfClass:[UIScrollView class]] || v.window!=window) {
+            DYYYLPMark((player && [v isKindOfClass:player]) ? "player" :
+                       (live && [v isKindOfClass:live]) ? "live_layer" :
+                       [v isKindOfClass:[UIScrollView class]] ? "scroll" : "other_window",
+                       v,root,CGRectZero,i,count);
+            return CGRectNull;
+        }
+#else
             [v isKindOfClass:[UIScrollView class]] || v.window!=window) return CGRectNull;
+#endif
         if (page) {
             DYYYFullscreenPlayerState *s=objc_getAssociatedObject(v,@selector(state:));
             if (s.previewShifted && s.previewPage==page && s.previewParent==v.superview &&
@@ -347,7 +526,11 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
                 dy+=[v.superview convertPoint:s.previewNativeCenter toView:window].y-
                     [v.superview convertPoint:v.center toView:window].y;
             }
+#if defined(DYYY_LP_CAPTURE)
+            if (!isfinite(dy)) { DYYYLPMark("invalid_offset",v,root,CGRectZero,i,0); return CGRectNull; }
+#else
             if (!isfinite(dy)) return CGRectNull;
+#endif
         }
         if (v.hidden || v.alpha<0.01) continue;
         if (v!=root && ([v isKindOfClass:[UILabel class]] || [v isKindOfClass:[UIControl class]] ||
@@ -357,17 +540,33 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             if ([DYYYFullscreenGeometry isFiniteLayoutRect:r]) {
                 if (entry && guide && [v isKindOfClass:guide]) *entry=YES;
                 if (hasTag && tag && [v isKindOfClass:tag]) *hasTag=YES;
+#if defined(DYYY_LP_CAPTURE)
+                DYYYLPObserve(if (gDYYYLPBatch.detailCount++<16) {
+                    DYYYLPNote("foreground",v,v.superview,r,i,dy);
+                } else { gDYYYLPBatch.omitted++; });
+#endif
                 left=MIN(left,r.origin.x);top=MIN(top,r.origin.y);
                 right=MAX(right,CGRectGetMaxX(r));bottom=MAX(bottom,CGRectGetMaxY(r));
             }
         }
         for (UIView *child in v.subviews) {
+#if defined(DYYY_LP_CAPTURE)
+            if (count==32 || child.superview!=v) {
+                DYYYLPMark(count==32 ? "measure_limit" : "child_changed",v,root,CGRectZero,i,count);
+                return CGRectNull;
+            }
+#else
             if (count==32 || child.superview!=v) return CGRectNull;
+#endif
             delta[count]=dy;
             queue[count++]=child;
         }
     }
+#if defined(DYYY_LP_CAPTURE)
+    if (right<=left || bottom<=top) { DYYYLPMark("no_foreground",root,nil,CGRectZero,count,0); return CGRectNull; }
+#else
     if (right<=left || bottom<=top) return CGRectNull;
+#endif
     return CGRectMake(left,top,right-left,bottom-top);
 }
 + (BOOL)previewFeedFitsWindow:(UIView *)table target:(CGRect)target {
@@ -385,12 +584,23 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     if (!w || page.window!=w || page!=controller.viewIfLoaded || ![page isDescendantOfView:table] ||
         ![self previewFeedFitsWindow:table target:table.frame] || ![self visible:page] ||
         ![self isHomeFeed:table owner:controller] ||
+#if defined(DYYY_LP_CAPTURE)
+        ![self isHomeFeed:table owner:[DYYYUtils firstAvailableViewControllerFromView:table]]) { DYYYLPMark("viewport_owner_or_table",page,table,CGRectZero,0,0); return CGRectNull; }
+#else
         ![self isHomeFeed:table owner:[DYYYUtils firstAvailableViewControllerFromView:table]]) return CGRectNull;
+#endif
     CGRect limit=w.bounds, r=[page convertRect:page.bounds toView:w];
+#if defined(DYYY_LP_CAPTURE)
+    DYYYLPMark("page_bounds",page,table,r,0,0);
+#endif
     if (![DYYYFullscreenGeometry isFiniteLayoutRect:r] || fabs(r.origin.x-limit.origin.x)>1 ||
         fabs(r.size.width-limit.size.width)>1 || r.origin.y<limit.origin.y-1 ||
         r.origin.y>limit.origin.y+w.safeAreaInsets.top+1 || CGRectGetMaxY(r)>CGRectGetMaxY(limit)+1 ||
+#if defined(DYYY_LP_CAPTURE)
+        CGRectGetMaxY(r)<CGRectGetMidY(limit)) { DYYYLPMark("page_range",page,table,r,0,0); return CGRectNull; }
+#else
         CGRectGetMaxY(r)<CGRectGetMidY(limit)) return CGRectNull;
+#endif
     CGRect guide=limit;
     for (UIView *bar in [self tabBars].allObjects) {
         if (bar.window!=w || ![self visible:bar] || [bar isDescendantOfView:page]) continue;
@@ -401,6 +611,9 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             CGRectGetMaxY(panel)<CGRectGetMaxY(limit)-w.safeAreaInsets.bottom-1 ||
             CGRectGetMaxY(panel)>CGRectGetMaxY(limit)+1) continue;
         guide=[DYYYFullscreenGeometry unoccludedViewport:guide top:limit.origin.y panel:panel gap:0];
+#if defined(DYYY_LP_CAPTURE)
+        DYYYLPMark("tab_bar",bar,nil,panel,CGRectGetMaxY(guide),0);
+#endif
     }
     return guide;
 }
@@ -463,9 +676,19 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         current.previewQueued=NO;
         if (current.previewBusy) return;
         current.previewBusy=YES;
+#if defined(DYYY_LP_CAPTURE)
+        DYYYLPBegin(NO);
+#endif
         @try { [self updatePreviewContent:active]; }
+#if defined(DYYY_LP_CAPTURE)
+        @catch (__unused NSException *exception) { DYYYLPMark("layout_exception",active,nil,CGRectZero,0,0); }
+#else
         @catch (__unused NSException *exception) { /* Wait for another native event. */ }
+#endif
         @finally { current.previewBusy=NO; }
+#if defined(DYYY_LP_CAPTURE)
+        DYYYLPEnd();
+#endif
     });
 }
 + (void)updatePreviewContent:(UIView *)page {
@@ -474,22 +697,48 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     UIView *table=batch.previewList;
     UIWindow *w=page.window;
     NSArray *roots=batch.previewRoots.allObjects;
+#if defined(DYYY_LP_CAPTURE)
+    DYYYLPMark("update",page,table,CGRectZero,roots.count,0);
+#endif
+#if defined(DYYY_LP_CAPTURE)
+    if (!roots.count) { DYYYLPMark("no_roots",page,nil,CGRectZero,0,0); return; }
+#else
     if (!roots.count) return;
+#endif
     if (!DYYYGetBool(@"DYYYEnableFullScreen") || !w || !owner || owner.viewIfLoaded!=page ||
         table.window!=w || [DYYYUtils firstAvailableViewControllerFromView:page]!=owner) {
+#if defined(DYYY_LP_CAPTURE)
+            DYYYLPMark("page_gate",page,table,CGRectZero,0,0);
+#endif
         for (UIView *root in roots) [self restorePreviewContent:root state:objc_getAssociatedObject(root,@selector(state:))];
         return;
     }
+#if defined(DYYY_LP_CAPTURE)
+    if ([self shouldYieldNativeGeometryForView:table controller:owner]) { DYYYLPMark("native_yield",page,table,CGRectZero,0,0); return; }
+    if ([self hasCommentInWindow:w]) { DYYYLPMark("comment",page,table,CGRectZero,0,0); return; }
+#else
     if ([self shouldYieldNativeGeometryForView:table controller:owner] || [self hasCommentInWindow:w]) return;
+#endif
     CGRect guide=[self previewContentViewport:page table:table controller:owner];
+#if defined(DYYY_LP_CAPTURE)
+    if (CGRectIsNull(guide)) { DYYYLPMark("viewport_rejected",page,table,CGRectZero,0,0); return; }
+#else
     if (CGRectIsNull(guide)) return;
+#endif
     CGFloat edge=CGRectGetMaxY(guide), bottom=CGRectGetMaxY(w.bounds);
     CGFloat strip=bottom-edge;
+#if defined(DYYY_LP_CAPTURE)
+    DYYYLPMark("usable_rect",page,table,guide,edge,strip);
+#endif
     // Sort registered stacks from outer to inner so a valid parent wins over
     // its children, and a rejected parent falls through to safe nested stacks.
     UIView *ordered[32];NSUInteger orderedCount=0;
     for (UIView *root in roots) {
+#if defined(DYYY_LP_CAPTURE)
+        if (orderedCount==32) { DYYYLPMark("too_many_roots",root,nil,CGRectZero,roots.count,0); return; }
+#else
         if (orderedCount==32) return;
+#endif
         NSUInteger depth=0;for (UIView *v=root;v&&v!=page&&depth<24;v=v.superview) depth++;
         NSUInteger j=orderedCount;
         while (j>0) {
@@ -508,12 +757,26 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         UIView *root=ordered[idx];
         DYYYFullscreenPlayerState *s=objc_getAssociatedObject(root,@selector(state:));
         UIView *parent=root.superview;
+#if defined(DYYY_LP_CAPTURE)
+        DYYYLPMark("candidate",root,parent,CGRectZero,idx,s.previewOuter!=nil);
+#endif
+#if defined(DYYY_LP_CAPTURE)
+        if (!s || s.applying || s.previewPage!=page) { DYYYLPMark("candidate_state",root,parent,CGRectZero,idx,0); continue; }
+#else
         if (!s || s.applying || s.previewPage!=page) continue;
+#endif
         BOOL covered=NO;
         for (NSUInteger i=0;i<n;i++) if ([root isDescendantOfView:group[i]]) { covered=YES;break; }
+#if defined(DYYY_LP_CAPTURE)
+        if (covered) { DYYYLPMark("covered",root,parent,CGRectZero,idx,0); continue; }
+#else
         if (covered) continue;
+#endif
         BOOL validRoot=NO;
         if (strip>0 && parent && [DYYYUtils firstAvailableViewControllerFromView:root]==owner) {
+#if defined(DYYY_LP_CAPTURE)
+            DYYYLPMark("owner_ok",root,parent,CGRectZero,idx,0);
+#endif
             if (!s.previewOuter) validRoot=[self previewContentRoot:root controller:owner]==root;
             else {
                 // Only preserve a child stack when its ancestor path up to page is valid.
@@ -523,20 +786,42 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
                     for (NSUInteger depth=0;v && v!=page && depth<24;v=v.superview,depth++) {
                         CGAffineTransform t=v.transform;
                         if (v.window!=w || v.hidden || v.alpha<0.01 || [v isKindOfClass:[UIScrollView class]] ||
+#if defined(DYYY_LP_CAPTURE)
+                            !isfinite(t.a)||!isfinite(t.d)||t.a<=0||t.d<=0||t.b!=0||t.c!=0||!isfinite(t.tx)||!isfinite(t.ty)) { DYYYLPMark("child_path",v,root,CGRectZero,idx,depth); break; }
+#else
                             !isfinite(t.a)||!isfinite(t.d)||t.a<=0||t.d<=0||t.b!=0||t.c!=0||!isfinite(t.tx)||!isfinite(t.ty)) break;
+#endif
                     }
                     validRoot=(v==page);
                 }
             }
         }
         if (!validRoot) {
+#if defined(DYYY_LP_CAPTURE)
+            DYYYLPMark(strip<=0 ? "no_bar_space" : (!parent ? "no_parent" : "owner_or_path"),root,parent,CGRectZero,idx,strip);
+#endif
             [self restorePreviewContent:root state:s];continue;
         }
+#if defined(DYYY_LP_CAPTURE)
+        if (n==8) { DYYYLPMark("group_limit",root,parent,CGRectZero,n,0); return; }
+#else
         if (n==8) return;
+#endif
         CGPoint c=root.center;
+#if defined(DYYY_LP_CAPTURE)
+        if (!isfinite(c.x)||!isfinite(c.y)) { DYYYLPMark("invalid_center",root,parent,CGRectZero,0,0); return; }
+#else
         if (!isfinite(c.x)||!isfinite(c.y)) return;
+#endif
         if (s.previewShifted && (s.previewParent!=parent || !CGPointEqualToPoint(c,s.previewAppliedCenter)))
+#if defined(DYYY_LP_CAPTURE)
+            {
+                DYYYLPMark(s.previewParent==parent ? "center_changed" : "reparented",root,parent,CGRectZero,s.previewAppliedCenter.y,c.y);
+                s.previewShifted=NO;
+            }
+#else
             s.previewShifted=NO;
+#endif
         CGPoint original=s.previewShifted?s.previewNativeCenter:c;
         BOOL entry=NO,hasTag=NO;
         CGRect rect=[self previewContentBounds:root inWindow:w nativePage:page entry:&entry tag:&hasTag];
@@ -545,8 +830,19 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             BOOL hasChild=NO;
             for (NSUInteger k=idx+1;k<orderedCount;k++)
                 if ([ordered[k] isDescendantOfView:root]) { hasChild=YES;break; }
+#if defined(DYYY_LP_CAPTURE)
+                DYYYLPMark(CGRectIsNull(rect) ? "measure_rejected" :
+                       ![DYYYFullscreenGeometry isFiniteLayoutRect:rect] ? "invalid_rect" :
+                       !CGRectIntersectsRect(w.bounds,rect) ? "outside_window" :
+                       rect.origin.y<CGRectGetMidY(w.bounds) ? "above_middle" : "below_window",
+                       root,parent,rect,idx,hasChild);
+#endif
             if (hasChild) {
+#if defined(DYYY_LP_CAPTURE)
+                if (rejectedCount==8) { DYYYLPMark("rejected_parent_limit",root,nil,CGRectZero,0,0); return; }
+#else
                 if (rejectedCount==8) return;
+#endif
                 rejectedParents[rejectedCount++]=root;
                 continue;
             }
@@ -554,9 +850,19 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         }
         group[n]=root;boxes[n]=rect;native[n]=original;guides[n]=entry;tags[n]=hasTag;entries[n]=entry;
         overlap=MAX(overlap,CGRectGetMaxY(rect)-edge);
+#if defined(DYYY_LP_CAPTURE)
+        DYYYLPMark("accepted",root,parent,rect,n,(entry?1:0)+(hasTag?2:0));
+#endif
         n++;
     }
+#if defined(DYYY_LP_CAPTURE)
+    DYYYLPMark("groups",page,table,guide,n,overlap);
+#endif
+#if defined(DYYY_LP_CAPTURE)
+    if (!isfinite(overlap) || overlap>strip+1) { DYYYLPMark("lift_out_of_range",page,table,guide,overlap,strip); return; }
+#else
     if (!isfinite(overlap) || overlap>strip+1) return;
+#endif
     // Mark the entry and the rows touching the navigation. If a separate title
     // lies in a moving row's path, carry it too. Only the small, measured
     // foreground group participates. The order of weak-set enumeration is arbitrary.
@@ -579,15 +885,25 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             if (tags[i] || CGRectGetMaxY(boxes[i])>edge) rowMoved=YES;
             if (entries[i]) guideMoved=YES;
         }
+#if defined(DYYY_LP_CAPTURE)
+        DYYYLPMark(rowMoved && !guideMoved ? "hold_pair" : "pair_ok",page,table,guide,overlap,n);
+#endif
         if (rowMoved && !guideMoved) return;
     }
     for (NSUInteger i=0;i<n;i++) {
         UIView *parent=group[i].superview;
         CGFloat lift=guides[i] ? overlap : 0;
+#if defined(DYYY_LP_CAPTURE)
+        DYYYLPMark("plan",group[i],parent,boxes[i],i,lift);
+#endif
         CGPoint p=[parent convertPoint:native[i] toView:w];
         p.y-=lift;
         CGPoint local=[parent convertPoint:p fromView:w];
+#if defined(DYYY_LP_CAPTURE)
+        if (!isfinite(local.y) || !isfinite(local.x) || fabs(local.x-native[i].x)>.25) { DYYYLPMark("conversion_failed",group[i],parent,boxes[i],i,lift); return; }
+#else
         if (!isfinite(local.y) || !isfinite(local.x) || fabs(local.x-native[i].x)>.25) return;
+#endif
         target[i]=CGPointMake(native[i].x,local.y);
         // A drawn control outside a small ancestor may no longer accept touches.
         // Never solve this by disabling clipping or changing hit-testing.
@@ -596,7 +912,11 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             for (UIView *v=parent;v && v!=table;v=v.superview) {
                 CGRect host=[v convertRect:v.bounds toView:w];
                 if (![DYYYFullscreenGeometry isFiniteLayoutRect:host] ||
+#if defined(DYYY_LP_CAPTURE)
+                    moved.origin.y<host.origin.y-1 || CGRectGetMaxY(moved)>CGRectGetMaxY(host)+1) { DYYYLPMark("ancestor_capacity",group[i],v,host,moved.origin.y,CGRectGetMaxY(moved)); return; }
+#else
                     moved.origin.y<host.origin.y-1 || CGRectGetMaxY(moved)>CGRectGetMaxY(host)+1) return;
+#endif
             }
         }
     }
@@ -611,6 +931,9 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         @try { rejectedParents[i].center=os.previewNativeCenter; }
         @catch (__unused NSException *exception) { os.previewShifted=YES; }
         @finally { os.applying=NO; }
+#if defined(DYYY_LP_CAPTURE)
+        DYYYLPMark("restore_outer",rejectedParents[i],nil,CGRectZero,i,os.previewShifted);
+#endif
     }
     for (NSUInteger i=0;i<n;i++) {
         UIView *root=group[i];
@@ -622,23 +945,52 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
                 if (child!=root) [self restorePreviewContent:child state:objc_getAssociatedObject(child,@selector(state:))];
             s.previewChildren=nil;
         }
+#if defined(DYYY_LP_CAPTURE)
+        if (s.previewPage!=page || root.window!=w || s.applying || !root.superview) { DYYYLPMark("before_write_changed",root,nil,boxes[i],i,0); continue; }
+#else
         if (s.previewPage!=page || root.window!=w || s.applying || !root.superview) continue;
+#endif
+#if defined(DYYY_LP_CAPTURE)
+        if (fabs(target[i].y-native[i].y)<=.25) {
+            DYYYLPMark("no_shift",root,nil,boxes[i],i,s.previewShifted);
+            [self restorePreviewContent:root state:s];continue;
+        }
+#else
         if (fabs(target[i].y-native[i].y)<=.25) { [self restorePreviewContent:root state:s];continue; }
+#endif
+#if defined(DYYY_LP_CAPTURE)
+        if (s.previewShifted && fabs(root.center.y-target[i].y)<=.25) { DYYYLPMark("already_applied",root,nil,boxes[i],i,target[i].y); continue; }
+#else
         if (s.previewShifted && fabs(root.center.y-target[i].y)<=.25) continue;
+#endif
         s.applying=YES;
+#if defined(DYYY_LP_CAPTURE)
+        DYYYLPMark("write_intent",root,nil,boxes[i],native[i].y,target[i].y);
+#endif
         @try {
             root.center=target[i];
             if (CGPointEqualToPoint(root.center,target[i])) {
                 s.previewParent=root.superview;s.previewNativeCenter=native[i];
                 s.previewAppliedCenter=target[i];s.previewShifted=YES;
+#if defined(DYYY_LP_CAPTURE)
+                DYYYLPMark("applied",root,nil,boxes[i],i,target[i].y);
+#endif
                 if (s.previewOuter && s.previewOuter!=root) {
                     DYYYFullscreenPlayerState *outer=objc_getAssociatedObject(s.previewOuter,@selector(state:));
                     if (!outer.previewChildren) outer.previewChildren=[NSHashTable weakObjectsHashTable];
                     [outer.previewChildren addObject:root];
                 }
             }
+#if defined(DYYY_LP_CAPTURE)
+            else {
+                DYYYLPMark("readback_mismatch",root,nil,boxes[i],i,target[i].y);
+            }
+#endif
         } @finally { s.applying=NO; }
     }
+#if defined(DYYY_LP_CAPTURE)
+    DYYYLPMark(n==0 ? "no_groups" : (overlap>.25 ? "finished" : "no_overlap"),page,table,guide,n,overlap);
+#endif
 #if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
     static unsigned samples[2];
     unsigned changed=overlap>.25 ? 1 : 0;
@@ -678,20 +1030,40 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     UIViewController *owner=[DYYYUtils firstAvailableViewControllerFromView:anchor];
     Class preview=NSClassFromString(@"AWELiveNewPreStreamViewController");
     if (!preview || ![owner isKindOfClass:preview]) return;
+#if defined(DYYY_LP_CAPTURE)
+    DYYYLPBegin(YES);
+    @try {
+        DYYYLPMark("hook",anchor,nil,CGRectZero,height,0);
+#endif
     Class feed=NSClassFromString(@"AWEFeedTableView");
     UIView *v=anchor;
     for (NSUInteger i=0;v && i<24;i++,v=v.superview) {
+#if defined(DYYY_LP_CAPTURE)
+        if (v.hidden || v.window!=anchor.window) { DYYYLPMark("feed_ancestor",v,anchor,CGRectZero,i,0); return; }
+#else
         if (v.hidden || v.window!=anchor.window) return;
+#endif
         if (!feed || ![v isKindOfClass:feed] || ![v isKindOfClass:[UIScrollView class]]) continue;
         DYYYFullscreenPlayerState *s=[self state:v];
         s.previewAnchor=anchor;
+#if defined(DYYY_LP_CAPTURE)
+        DYYYLPMark("feed",v,anchor,CGRectZero,i,height);
+#endif
         if (!s.applying && !s.homePending) [self layoutFeedTable:v bottomBarHeight:height];
         UIView *root=[self previewContentRoot:anchor controller:owner];
+#if defined(DYYY_LP_CAPTURE)
+        if (!root) { DYYYLPMark("missing_root",anchor,v,CGRectZero,0,0); return; }
+#else
         if (!root) return;
+#endif
         UIView *page=owner.viewIfLoaded;
         DYYYFullscreenPlayerState *batch=[self state:page];
         DYYYFullscreenPlayerState *r=[self state:root];
+#if defined(DYYY_LP_CAPTURE)
+        if (batch.previewBusy || r.applying) { DYYYLPMark("busy",root,page,CGRectZero,0,0); return; }
+#else
         if (batch.previewBusy || r.applying) return;
+#endif
         if (r.previewPage && r.previewPage!=page) [self leaveFeedPreview:root];
         if (!batch.previewRoots) batch.previewRoots=[NSHashTable weakObjectsHashTable];
         batch.previewController=owner;batch.previewList=v;
@@ -700,6 +1072,9 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             [batch.previewRoots addObject:root];
             [[self previewContents] addObject:page];
         }
+#if defined(DYYY_LP_CAPTURE)
+        DYYYLPMark("outer",root,root.superview,[root convertRect:root.bounds toView:page.window],0,0);
+#endif
         // Register known nested stacks in a bounded walk so a failed outer
         // wrapper cannot mask a safe inner foreground or entry stack.
         Class a=NSClassFromString(@"AWEElementStackView"), b=NSClassFromString(@"IESLiveStackView");
@@ -708,6 +1083,9 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             for (NSUInteger q=0;q<count;q++) {
                 UIView *node=queue[q];
                 if (node.window!=page.window || node.hidden || node.alpha<0.01) continue;
+#if defined(DYYY_LP_CAPTURE)
+                DYYYLPObserve(DYYYLPSurvey(node,q,page.window));
+#endif
                 if (node!=root && ((a && [node isKindOfClass:a]) || (b && [node isKindOfClass:b]))) {
                     BOOL valid=YES;UIView *p=node;
                     for (NSUInteger depth=0;p && p!=page && depth<24;p=p.superview,depth++) {
@@ -716,23 +1094,40 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
                             !isfinite(t.a)||!isfinite(t.d)||t.a<=0||t.d<=0||t.b!=0||t.c!=0||!isfinite(t.tx)||!isfinite(t.ty)) {valid=NO;break;}
                     }
                     if (p!=page) valid=NO;
+#if defined(DYYY_LP_CAPTURE)
+                    if (!valid) { DYYYLPMark("nested_path",node,p,CGRectZero,q,0); }
+#endif
                     if (valid) {
                         DYYYFullscreenPlayerState *ns=[self state:node];
                         if (ns.previewPage && ns.previewPage!=page) [self leaveFeedPreview:node];
                         ns.previewPage=page;ns.previewOuter=root;
                         [batch.previewRoots addObject:node];
+#if defined(DYYY_LP_CAPTURE)
+                        DYYYLPMark("nested",node,root,CGRectZero,q,0);
+#endif
                     }
                 }
                 for (UIView *child in node.subviews) {
                     if (count==64) break;
                     if (child.superview==node) queue[count++]=child;
                 }
+#if defined(DYYY_LP_CAPTURE)
+                if (count==64) { DYYYLPMark("scan_limit",node,root,CGRectZero,q,count); break; }
+#else
                 if (count==64) break;
+#endif
             }
         }
+#if defined(DYYY_LP_CAPTURE)
+        DYYYLPMark("registered",root,page,CGRectZero,batch.previewRoots.count,batch.previewQueued);
+#endif
         [self layoutPreviewContent:page];
         return;
     }
+#if defined(DYYY_LP_CAPTURE)
+    DYYYLPMark("missing_feed",anchor,nil,CGRectZero,0,0);
+    } @finally { DYYYLPEnd(); }
+#endif
 }
 + (BOOL)hasPreviewInFeed:(UIView *)table {
     UIView *a=((DYYYFullscreenPlayerState *)objc_getAssociatedObject(table,@selector(state:))).previewAnchor;
