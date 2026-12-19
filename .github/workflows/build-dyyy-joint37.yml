@@ -1,0 +1,150 @@
+name: DYYY 41.1.37 live preview + joint repair DEB once
+on:
+  push:
+    branches: [dyyy-deb-41.1.37-live-diag-20261219]
+permissions:
+  contents: read
+jobs:
+  apple:
+    name: Apple joint repair, full history and both DEBs
+    runs-on: macos-15-intel
+    timeout-minutes: 210
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout immutable build configuration
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refuse reruns and verify exact config commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = HGFdel-dav/theos-ci
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.37-live-diag-20261219
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          python3 -B -S ci/dyyy37/check_config.py > "$RUNNER_TEMP/dyyy37-config.json"
+          mkdir test-evidence
+          cp "$RUNNER_TEMP/dyyy37-config.json" test-evidence/CONFIG.json
+      - name: Checkout immutable 41.1.29 baseline for unchanged history gates
+        uses: actions/checkout@v4
+        with:
+          repository: HGFdel-dav/theos-ci
+          ref: 9445a1a9826a795604b76e59169085e9cabc7e04
+          fetch-depth: 0
+          persist-credentials: false
+          path: source
+      - name: Checkout exact 41.1.37 joint repair source
+        uses: actions/checkout@v4
+        with:
+          repository: HGFdel-dav/theos-ci
+          ref: 56fc007dc0bd5c257e935f35c09c77db065d39ed
+          fetch-depth: 0
+          persist-credentials: false
+          path: source37
+      - name: Verify baseline and joint repair source identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -S ci/dyyy29/identity.py "$GITHUB_WORKSPACE/source" > test-evidence/SOURCE-29.json
+          python3 -B -S ci/dyyy37/identity.py "$GITHUB_WORKSPACE/source37" > test-evidence/SOURCE-37.json
+      - name: Verify and prepare pinned Intel host package tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -S ci/dyyy37/test_host_tools.py > test-evidence/host-tools-unit.log 2>&1
+          python3 -B -S ci/dyyy37/prepare_host_tools.py
+      - name: Run exact 29 checker and both DEB regression suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -S ci/dyyy29/test_identity.py --source "$GITHUB_WORKSPACE/source" --output "$GITHUB_WORKSPACE/test-evidence/identity29" > test-evidence/identity29.log 2>&1
+          python3 -B -S ci/dyyy29/test_verify_deb.py > test-evidence/deb29-unit.log 2>&1
+          python3 -B -S ci/dyyy29/test_pipeline.py > test-evidence/pipeline29-unit.log 2>&1
+          python3 -B -S ci/dyyy37/test_identity.py --source "$GITHUB_WORKSPACE/source37" > test-evidence/identity37.log 2>&1
+          python3 -B -S ci/dyyy37/test_verify_deb.py > test-evidence/deb37-unit.log 2>&1
+          python3 -B -S ci/dyyy37/test_pipeline.py --source "$GITHUB_WORKSPACE/source37" > test-evidence/pipeline37-unit.log 2>&1
+          python3 -B -S ci/dyyy37/joint/test_protocol.py --source "$GITHUB_WORKSPACE/source37" > test-evidence/joint-protocol.log 2>&1
+      - name: Run Apple joint repair native and source gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -S ci/dyyy37/joint/run.py --source "$GITHUB_WORKSPACE/source37" --output "$GITHUB_WORKSPACE/test-evidence/joint37" --require-native > test-evidence/joint37.log 2>&1
+      - name: Complete Apple target and unchanged 27 historical full suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -S ci/dyyy29/regressions.py --source "$GITHUB_WORKSPACE/source" --output "$GITHUB_WORKSPACE/test-evidence/regressions" > test-evidence/regressions.log 2>&1
+      - name: Install pinned Theos and iPhoneOS15.5 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ci/dyyy37/setup.sh
+          python3 -B -S ci/dyyy37/test_dm.py "$RUNNER_TEMP/dyyy-theos/vendor/dm.pl/dm.pl" test-evidence/DM-OWNER-REGRESSION.json
+      - name: Build and verify both 41.1.37 DEBs
+        shell: bash
+        run: bash ci/dyyy37/build.sh
+      - name: Upload verified package-backed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.37-apple-packages
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload bounded raw tests and build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.37-apple-evidence
+          path: test-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+  verify:
+    name: Independent Linux DEB and code-page recheck
+    needs: apple
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout exact build configuration
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refuse reruns and verify config
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.37-live-diag-20261219
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          python3 -B -S ci/dyyy37/check_config.py > "$RUNNER_TEMP/dyyy37-config-linux.json"
+      - name: Checkout exact joint repair source
+        uses: actions/checkout@v4
+        with:
+          repository: HGFdel-dav/theos-ci
+          ref: 56fc007dc0bd5c257e935f35c09c77db065d39ed
+          fetch-depth: 0
+          persist-credentials: false
+          path: source37
+      - name: Download this run's Apple packages
+        uses: actions/download-artifact@v4
+        with:
+          name: DYYY-41.1.37-apple-packages
+          path: artifacts
+      - name: Independently verify both DEBs and dSYM identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -S ci/dyyy37/identity.py "$GITHUB_WORKSPACE/source37" > SOURCE-37.json
+          python3 -B -S ci/dyyy37/verify_delivery.py --source "$GITHUB_WORKSPACE/source37" --artifacts "$GITHUB_WORKSPACE/artifacts" --output "$GITHUB_WORKSPACE/final-verification"
+      - name: Upload independent final verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.37-linux-verification
+          path: final-verification/
+          if-no-files-found: error
+          retention-days: 30
