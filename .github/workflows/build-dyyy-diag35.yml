@@ -1,0 +1,60 @@
+name: DYYY 41.1.35 live preview diagnostic DEB once
+on:
+  push:
+    branches: [dyyy-deb-41.1.35-live-diag-20261219]
+permissions:
+  contents: read
+jobs:
+  apple:
+    name: Apple SDK 15.5 diagnostic build and package verify
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout build configuration
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify single-attempt push context
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = HGFdel-dav/theos-ci
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.35-live-diag-20261219
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          mkdir -p test-evidence
+      - name: Checkout exact 41.1.35 diagnostic source
+        uses: actions/checkout@v4
+        with:
+          repository: HGFdel-dav/theos-ci
+          ref: 41bf01ab7418f9e681a62c3823fd9244c91c3840
+          fetch-depth: 0
+          persist-credentials: false
+          path: source35
+      - name: Install dpkg and pinned Theos + iPhoneOS15.5 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install dpkg
+          bash ci/dyyy34/setup.sh
+      - name: Build and verify both 41.1.35 diagnostic DEBs
+        shell: bash
+        run: bash ci/dyyy35/build-diag35.sh
+      - name: Upload verified 41.1.35 diagnostic packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.35-diag-packages
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload build evidence and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYYY-41.1.35-diag-evidence
+          path: test-evidence/
+          if-no-files-found: warn
+          retention-days: 30
