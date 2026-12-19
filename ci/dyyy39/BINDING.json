@@ -1,0 +1,19 @@
+{
+  "approved_paths": [
+    "debs/DYYY/DYYYConstants.h",
+    "debs/DYYY/DYYYFullscreenCoordinator.m",
+    "debs/DYYY/control"
+  ],
+  "config_branch": "dyyy-deb-41.1.39-runtime-diag-20261220",
+  "config_parent": "50fffb1b7a09e00810f772666fa1a7fb37f777d9",
+  "history_base": "a9f7fce36d56922dd85ae15aeecc7587307aeb23",
+  "package": "com.huami.dyyy",
+  "repository": "HGFdel-dav/theos-ci",
+  "reviewed_29": "9445a1a9826a795604b76e59169085e9cabc7e04",
+  "source_branch": "dyyy-source-41.1.39-runtime-diag-20261220",
+  "source_commit": "597ff6b599595aea839da67483315ab4a026ba8f",
+  "source_entries": 1398,
+  "source_parent": "56f179de16ae7e667e8e2807e20189d90b28bc07",
+  "source_tree": "001d7c514a0cae3aa69d2bdd9b98f2cbce396547",
+  "version": "41.1.39"
+}
