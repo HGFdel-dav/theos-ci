@@ -5,6 +5,8 @@
 
 enum { PXWMDiagnosticRecentLimit=256, PXWMDiagnosticIncidentLimit=4,
        PXWMDiagnosticBeforeLimit=12, PXWMDiagnosticAfterLimit=12,
+       PXWMEdgeTraceSampleLimit=300, PXWMEdgeTraceDurationMs=2500,
+       PXWMEdgeTraceLogInterval=12, PXWMDiagnosticEdgeTraceLimit=4,
        PXWMDiagnosticReasonLimit=24, PXWMDiagnosticArchiveBytes=512*1024 };
 typedef enum {
     PXWMReasonNone=0, PXWMReasonInactive, PXWMReasonRestoring, PXWMReasonBinding,
@@ -30,10 +32,20 @@ static inline bool PXWMDiagnosticShouldRecord(PXWMDiagnosticGate *gate,
     if ((gate->seen[lane]&bit) || gate->count>=PXWMDiagnosticReasonLimit) return false;
     gate->seen[lane]|=bit; gate->count++; return true;
 }
-static inline bool PXWMDiagnosticMayAppendAfter(unsigned count, double started, double now) {
+static inline bool PXWMEdgeTraceMaySample(unsigned samples,double elapsedMs) {
+    return samples<PXWMEdgeTraceSampleLimit && isfinite(elapsedMs) && elapsedMs>=0 &&
+           elapsedMs<PXWMEdgeTraceDurationMs;
+}
+static inline bool PXWMEdgeTraceMismatch(double delta,double tolerance) {
+    return isfinite(delta) && isfinite(tolerance) && delta>=0 && tolerance>=0 && delta>tolerance;
+}
+static inline bool PXWMDiagnosticMayAppendAfter(unsigned count,double started,double now) {
     return count<PXWMDiagnosticAfterLimit && isfinite(started) && isfinite(now) &&
            now>=started && now-started<=120;
 }
+enum { PXWMEdgeTraceReasonDuration=1, PXWMEdgeTraceReasonSampleCap=2,
+       PXWMEdgeTraceReasonReplaced=3, PXWMEdgeTraceReasonWindowClosed=4,
+       PXWMEdgeTraceReasonDisabled=5, PXWMEdgeTraceReasonInvalidContext=6 };
 typedef enum { PXWMDiagnosticUnknown=0,PXWMDiagnosticVerified=1,
     PXWMDiagnosticLockFailed=2,PXWMDiagnosticRecentReadFailed=3,
     PXWMDiagnosticArchiveReadFailed=4,PXWMDiagnosticRecentWriteFailed=5,

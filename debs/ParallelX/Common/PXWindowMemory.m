@@ -16,6 +16,12 @@ typedef NS_ENUM(unsigned, PXWMGeometryGate) {
 };
 
 @class PXWMGesture;
+@class PXWMEdgeTrace;
+@class PXWMContext;
+@interface PXWMEdgeTrace : NSObject
+@property(nonatomic, weak) PXWMContext *context;
+- (void)cancelSilently;
+@end
 __attribute__((objc_direct_members))
 @interface PXWMContext : NSObject {
 @public
@@ -40,6 +46,7 @@ __attribute__((objc_direct_members))
 @property(nonatomic) BOOL deferredDockFrame;
 @property(nonatomic, copy) NSString *probeSignature;
 @property(nonatomic, strong) dispatch_source_t diagnosticProbeTimer;
+@property(nonatomic, strong) PXWMEdgeTrace *edgeExpansionTrace;
 @property(nonatomic) BOOL diagnosticProbeEligible;
 @property(nonatomic) NSUInteger diagnosticProbeNext;
 @property(nonatomic) CFTimeInterval diagnosticProbeTime;
@@ -81,6 +88,7 @@ __attribute__((objc_direct_members))
 @implementation PXWMContext
 - (void)dealloc {
     if (_diagnosticProbeTimer) dispatch_source_cancel(_diagnosticProbeTimer);
+    [_edgeExpansionTrace cancelSilently];
 }
 @end
 
@@ -107,6 +115,65 @@ __attribute__((objc_direct_members))
 @implementation PXWMExpansion
 @end
 
+@interface PXWMEdgeTrace ()
+@property(nonatomic, strong) CADisplayLink *displayLink;
+@property(nonatomic) unsigned phase;
+@property(nonatomic) NSUInteger generation;
+@property(nonatomic) uint64_t openSerial;
+@property(nonatomic) uint64_t traceID;
+@property(nonatomic) CFTimeInterval started;
+@property(nonatomic) CFTimeInterval lastTick;
+@property(nonatomic) NSUInteger sampleCount;
+@property(nonatomic) NSUInteger measuredSamples;
+@property(nonatomic) NSUInteger cardPresentationSamples;
+@property(nonatomic) NSUInteger cardPresentationMismatchSamples;
+@property(nonatomic) NSUInteger modelContentMismatchSamples;
+@property(nonatomic) NSUInteger presentedContentMismatchSamples;
+@property(nonatomic) NSUInteger clippedSamples;
+@property(nonatomic) NSUInteger canvasMismatchSamples;
+@property(nonatomic) NSUInteger unmeasuredSamples;
+@property(nonatomic) NSUInteger targetSamples;
+@property(nonatomic) NSUInteger targetMismatchSamples;
+@property(nonatomic) NSUInteger settledSamples;
+@property(nonatomic) NSUInteger mismatchSamples;
+@property(nonatomic) NSUInteger consecutiveMismatchSamples;
+@property(nonatomic) NSUInteger clippingSamples;
+@property(nonatomic) NSUInteger persistentMismatchSamples;
+@property(nonatomic) CGRect startModelCard;
+@property(nonatomic) CGRect startShownCard;
+@property(nonatomic) CGRect lastModelCard;
+@property(nonatomic) CGRect lastShownCard;
+@property(nonatomic) CGRect targetCard;
+@property(nonatomic) CGRect lastCardBounds;
+@property(nonatomic) CGSize lastWindowBounds;
+@property(nonatomic) CGSize lastScreenBounds;
+@property(nonatomic) CGAffineTransform lastCardTransform;
+@property(nonatomic) PXWMRect lastModelContent;
+@property(nonatomic) PXWMRect lastModelExpected;
+@property(nonatomic) PXWMRect lastPresentedContent;
+@property(nonatomic) PXWMRect lastPresentedExpected;
+@property(nonatomic) CGSize lastCanvas;
+@property(nonatomic) CGSize lastHost;
+@property(nonatomic) CGSize lastSource;
+@property(nonatomic) double maxFrameGapMs;
+@property(nonatomic) double maxCardPositionDelta;
+@property(nonatomic) double maxCardSizeDelta;
+@property(nonatomic) double maxModelContentPositionDelta;
+@property(nonatomic) double maxModelContentSizeDelta;
+@property(nonatomic) double maxPresentedContentPositionDelta;
+@property(nonatomic) double maxPresentedContentSizeDelta;
+@property(nonatomic) double maxTargetPositionDelta;
+@property(nonatomic) double maxTargetSizeDelta;
+@property(nonatomic) BOOL targetKnown;
+@property(nonatomic) BOOL targetApplied;
+@property(nonatomic) BOOL nativeReturned;
+@property(nonatomic) BOOL persistentFault;
+@property(nonatomic) BOOL activeCounted;
+- (void)sample:(CADisplayLink *)displayLink;
+- (void)stopWithReason:(unsigned)reason;
+- (void)setTargetFrame:(CGRect)frame applied:(BOOL)applied;
+@end
+
 static NSArray<PXWMExpansion *> *PXWMExpansionScope;
 static void (*PXWMOriginalRestoreDockTapped)(id, SEL, id);
 static void (*PXWMOriginalExternalOpen)(id, SEL, id, id);
@@ -120,6 +187,8 @@ static const void *PXWMContextKey = &PXWMContextKey;
 static const void *PXWMOpenTicketKey = &PXWMOpenTicketKey;
 static const void *PXWMGestureKey = &PXWMGestureKey;
 static uint64_t PXWMNextSerial;
+static uint64_t PXWMNextEdgeTraceID;
+static NSUInteger PXWMActiveEdgeTraceCount;
 static NSHashTable<PXWMContext *> *PXWMContexts;
 static Class PXWMCardClass;
 static BOOL PXWMForegroundNotifying;
@@ -136,6 +205,8 @@ static void (*PXWMOriginalSetSourceSize)(id, SEL, CGSize);
 static void PXWMScheduleRestore(PXWMContext *context);
 static void PXWMQueueContentSync(PXWMContext *context);
 static void PXWMProbeContentGeometry(PXWMContext *context, unsigned stage);
+static void PXWMScheduleExpansionProbe(PXWMContext *context, unsigned phase);
+static void PXWMStopExpansionProbe(PXWMContext *context, unsigned reason);
 static void PXWMScheduleInitialSettle(PXWMContext *context);
 static BOOL PXWMPrepareInitialLayoutWithNativeFrame(PXWMContext *context,
                                                    const PXWMRect *nativeFrameOverride,
@@ -522,8 +593,8 @@ static BOOL PXWMContinuityReady(PXWMContext *context) {
     return allowed;
 }
 
-static BOOL PXWMContentGeometry(PXWMContext *context, PXWMRect *shown,
-                                PXWMRect *expected, double *scale) {
+static BOOL PXWMContentGeometryDetailed(PXWMContext *context, PXWMRect *shown,
+                                       PXWMRect *expected, double *scale, CGSize *sourceOut) {
     UIView *canvas = context.canvas;
     UIView *host = PXWMObject(context.bridge,@"hostView");
     if (!canvas || ![host isKindOfClass:UIView.class] || host==canvas ||
@@ -543,12 +614,293 @@ static BOOL PXWMContentGeometry(PXWMContext *context, PXWMRect *shown,
     if (!PXWMContentFit(PXWMFromRect(canvas.bounds),source.width,source.height,expected,scale)) {
         PXWMDiagnosticReasonLog(context,PXWMLaneContent,PXWMReasonSourceSize,NO); return NO;
     }
+    if (sourceOut) *sourceOut=source;
     CGRect converted=[host convertRect:host.bounds toView:canvas];
     *shown=PXWMFromRect(converted);
     if (!PXWMValidRect(*shown)) PXWMDiagnosticReasonLog(context,PXWMLaneContent,PXWMReasonConvertedRect,YES);
     return PXWMValidRect(*shown);
 }
+static BOOL PXWMContentGeometry(PXWMContext *context, PXWMRect *shown,
+                                PXWMRect *expected, double *scale) {
+    return PXWMContentGeometryDetailed(context,shown,expected,scale,NULL);
+}
 
+static double PXWMEdgePositionError(PXWMRect a,PXWMRect b) {
+    return fmax(fabs(a.x-b.x),fabs(a.y-b.y));
+}
+static double PXWMEdgeSizeError(PXWMRect a,PXWMRect b) {
+    return fmax(fabs(a.width-b.width),fabs(a.height-b.height));
+}
+@implementation PXWMEdgeTrace
+- (void)cancelSilently {
+    CADisplayLink *link=self.displayLink; self.displayLink=nil; [link invalidate];
+    @synchronized([PXWMEdgeTrace class]) {
+        if (self.activeCounted) {
+            if (PXWMActiveEdgeTraceCount) PXWMActiveEdgeTraceCount--;
+            self.activeCounted=NO;
+        }
+    }
+}
+- (void)setTargetFrame:(CGRect)frame applied:(BOOL)applied {
+    if (CGRectIsNull(frame) || CGRectIsInfinite(frame) || !isfinite(frame.origin.x) ||
+        !isfinite(frame.origin.y) || !isfinite(frame.size.width) || !isfinite(frame.size.height) ||
+        frame.size.width<=0 || frame.size.height<=0) return;
+    self.targetCard=frame; self.targetKnown=YES; self.targetApplied=applied;
+}
+- (void)stopWithReason:(unsigned)reason {
+    if (!self.displayLink && !self.activeCounted) return;
+    PXWMContext *context=self.context;
+    [self cancelSilently];
+    if (context.edgeExpansionTrace==self) context.edgeExpansionTrace=nil;
+    if (!context || !self.sampleCount) return;
+    PXWMLog(context,@"edge_window_trace_summary",@{
+        @"edgeTraceSchema":@1,@"phase":@(self.phase),@"traceID":@(self.traceID),
+        @"traceGeneration":@(self.generation),@"traceOpenSerial":@(self.openSerial),
+        @"finishReason":@(reason),@"targetKnown":@(self.targetKnown),
+        @"targetApplied":@(self.targetApplied),@"nativeReturned":@(self.nativeReturned),
+        @"sampleCount":@(self.sampleCount),@"measuredSamples":@(self.measuredSamples),
+        @"unmeasuredSamples":@(self.unmeasuredSamples),
+        @"cardPresentationSamples":@(self.cardPresentationSamples),
+        @"cardPresentationMismatchSamples":@(self.cardPresentationMismatchSamples),
+        @"modelContentMismatchSamples":@(self.modelContentMismatchSamples),
+        @"presentedContentMismatchSamples":@(self.presentedContentMismatchSamples),
+        @"clippingSamples":@(self.clippingSamples),@"canvasMismatchSamples":@(self.canvasMismatchSamples),
+        @"targetSamples":@(self.targetSamples),@"targetMismatchSamples":@(self.targetMismatchSamples),
+        @"settledSamples":@(self.settledSamples),@"mismatchSamples":@(self.mismatchSamples),
+        @"durationMs":@(MAX(0,(CACurrentMediaTime()-self.started)*1000)),
+        @"maxFrameGapMs":@(self.maxFrameGapMs),@"maxCardPositionDelta":@(self.maxCardPositionDelta),
+        @"maxCardSizeDelta":@(self.maxCardSizeDelta),
+        @"maxModelContentPositionDelta":@(self.maxModelContentPositionDelta),
+        @"maxModelContentSizeDelta":@(self.maxModelContentSizeDelta),
+        @"maxPresentedContentPositionDelta":@(self.maxPresentedContentPositionDelta),
+        @"maxPresentedContentSizeDelta":@(self.maxPresentedContentSizeDelta),
+        @"maxTargetPositionDelta":@(self.maxTargetPositionDelta),@"maxTargetSizeDelta":@(self.maxTargetSizeDelta),
+        @"modelX":@(self.lastModelCard.origin.x),@"modelY":@(self.lastModelCard.origin.y),
+        @"modelW":@(self.lastModelCard.size.width),@"modelH":@(self.lastModelCard.size.height),
+        @"shownX":@(self.lastShownCard.origin.x),@"shownY":@(self.lastShownCard.origin.y),
+        @"shownW":@(self.lastShownCard.size.width),@"shownH":@(self.lastShownCard.size.height),
+        @"cardBoundsW":@(self.lastCardBounds.size.width),@"cardBoundsH":@(self.lastCardBounds.size.height),
+        @"windowBoundsW":@(self.lastWindowBounds.width),@"windowBoundsH":@(self.lastWindowBounds.height),
+        @"screenW":@(self.lastScreenBounds.width),@"screenH":@(self.lastScreenBounds.height),
+        @"cardTransformA":@(self.lastCardTransform.a),@"cardTransformB":@(self.lastCardTransform.b),
+        @"cardTransformC":@(self.lastCardTransform.c),@"cardTransformD":@(self.lastCardTransform.d),
+        @"cardTransformTX":@(self.lastCardTransform.tx),@"cardTransformTY":@(self.lastCardTransform.ty),
+        @"targetX":@(self.targetCard.origin.x),@"targetY":@(self.targetCard.origin.y),
+        @"targetW":@(self.targetCard.size.width),@"targetH":@(self.targetCard.size.height),
+        @"canvasW":@(self.lastCanvas.width),@"canvasH":@(self.lastCanvas.height),
+        @"hostW":@(self.lastHost.width),@"hostH":@(self.lastHost.height),
+        @"sourceW":@(self.lastSource.width),@"sourceH":@(self.lastSource.height),
+        @"contentX":@(self.lastModelContent.x),@"contentY":@(self.lastModelContent.y),
+        @"contentW":@(self.lastModelContent.width),@"contentH":@(self.lastModelContent.height),
+        @"expectedX":@(self.lastModelExpected.x),@"expectedY":@(self.lastModelExpected.y),
+        @"expectedW":@(self.lastModelExpected.width),@"expectedH":@(self.lastModelExpected.height),
+        @"presentedContentX":@(self.lastPresentedContent.x),@"presentedContentY":@(self.lastPresentedContent.y),
+        @"presentedContentW":@(self.lastPresentedContent.width),@"presentedContentH":@(self.lastPresentedContent.height),
+        @"presentedExpectedX":@(self.lastPresentedExpected.x),@"presentedExpectedY":@(self.lastPresentedExpected.y),
+        @"presentedExpectedW":@(self.lastPresentedExpected.width),@"presentedExpectedH":@(self.lastPresentedExpected.height),
+        @"persistentFault":@(self.persistentFault),@"traceCapture":@(self.phase>=2),
+        @"diagIncident":@NO});
+}
+- (void)sample:(CADisplayLink *)displayLink {
+    (void)displayLink;
+    PXWMContext *context=self.context;
+    if (!context) { [self cancelSilently]; return; }
+    if (!NSThread.isMainThread || ![PXWindowMemoryStore.shared.snapshot[@"diagnostics"] boolValue]) {
+        [self stopWithReason:PXWMEdgeTraceReasonDisabled]; return;
+    }
+    if (context.generation!=self.generation || context->native.serial!=self.openSerial ||
+        !PXWMBindingIsActive(context)) {
+        [self stopWithReason:PXWMEdgeTraceReasonInvalidContext]; return;
+    }
+    CFTimeInterval now=CACurrentMediaTime();
+    double elapsed=(now-self.started)*1000;
+    if (!PXWMEdgeTraceMaySample((unsigned)self.sampleCount,elapsed)) {
+        [self stopWithReason:self.sampleCount>=PXWMEdgeTraceSampleLimit ?
+            PXWMEdgeTraceReasonSampleCap : PXWMEdgeTraceReasonDuration]; return;
+    }
+    if (self.sampleCount) self.maxFrameGapMs=fmax(self.maxFrameGapMs,(now-self.lastTick)*1000);
+    self.lastTick=now; self.sampleCount++;
+    UIView *canvas=context.canvas,*card=context.card ?: PXWMFindCard(canvas);
+    UIView *host=PXWMObject(context.bridge,@"hostView");
+    if (!canvas || !card) { self.unmeasuredSamples++; return; }
+    CGRect model=card.layer.frame;
+    CALayer *presentation=card.layer.presentationLayer;
+    CGRect shown=presentation ? presentation.frame : model;
+    if (self.sampleCount==1) { self.startModelCard=model; self.startShownCard=shown; }
+    self.lastModelCard=model; self.lastShownCard=shown;
+    self.lastCardBounds=card.bounds;
+    self.lastCardTransform=card.transform;
+    self.lastScreenBounds=UIScreen.mainScreen.bounds.size;
+    self.lastWindowBounds=card.window ? card.window.bounds.size : CGSizeZero;
+    BOOL cardTween=NO;
+    if (presentation) {
+        self.cardPresentationSamples++;
+        double px=fmax(fabs(model.origin.x-shown.origin.x),fabs(model.origin.y-shown.origin.y));
+        double sz=fmax(fabs(model.size.width-shown.size.width),fabs(model.size.height-shown.size.height));
+        self.maxCardPositionDelta=fmax(self.maxCardPositionDelta,px);
+        self.maxCardSizeDelta=fmax(self.maxCardSizeDelta,sz);
+        cardTween=px>1 || sz>1;
+        if (cardTween) self.cardPresentationMismatchSamples++;
+    }
+    if (self.phase==1) {
+        if (self.sampleCount>=PXWMEdgeTraceSampleLimit)
+            [self stopWithReason:PXWMEdgeTraceReasonSampleCap];
+        return;
+    }
+    if (self.phase>=2 && self.targetKnown) {
+        self.targetSamples++;
+        double px=fmax(fabs(model.origin.x-self.targetCard.origin.x),fabs(model.origin.y-self.targetCard.origin.y));
+        double sz=fmax(fabs(model.size.width-self.targetCard.size.width),fabs(model.size.height-self.targetCard.size.height));
+        self.maxTargetPositionDelta=fmax(self.maxTargetPositionDelta,px);
+        self.maxTargetSizeDelta=fmax(self.maxTargetSizeDelta,sz);
+        if (px>1 || sz>1) self.targetMismatchSamples++;
+    }
+    PXWMRect content={0},expected={0}; CGSize source=CGSizeZero; double scale=0;
+    BOOL measured=PXWMContentGeometryDetailed(context,&content,&expected,&scale,&source);
+    PXWMRect shownContent={0},shownExpected={0}; BOOL shownMeasured=NO;
+    BOOL contentMismatch=NO,shownMismatch=NO,clipped=NO,canvasMismatch=NO;
+    double modelPX=0,modelSZ=0,presentedPX=0,presentedSZ=0;
+    if (measured) {
+        self.measuredSamples++; contentMismatch=!PXWMRectNear(content,expected,1);
+        self.lastModelContent=content; self.lastModelExpected=expected;
+        self.lastCanvas=canvas.bounds.size; self.lastSource=source;
+        if ([host isKindOfClass:UIView.class]) self.lastHost=host.bounds.size;
+        double px=PXWMEdgePositionError(content,expected),sz=PXWMEdgeSizeError(content,expected);
+        modelPX=px; modelSZ=sz;
+        self.maxModelContentPositionDelta=fmax(self.maxModelContentPositionDelta,px);
+        self.maxModelContentSizeDelta=fmax(self.maxModelContentSizeDelta,sz);
+        if (contentMismatch) self.modelContentMismatchSamples++;
+        CGRect bounds=canvas.bounds;
+        clipped=content.x<bounds.origin.x-1 || content.y<bounds.origin.y-1 ||
+            content.x+content.width>CGRectGetMaxX(bounds)+1 || content.y+content.height>CGRectGetMaxY(bounds)+1;
+        if (clipped) self.clippingSamples++;
+        canvasMismatch=fabs(canvas.bounds.size.width-card.bounds.size.width)>1 ||
+            fabs(canvas.bounds.size.height-card.bounds.size.height)>1;
+        if (canvasMismatch) self.canvasMismatchSamples++;
+        if ([host isKindOfClass:UIView.class] && host!=canvas && [host isDescendantOfView:canvas] &&
+            host.window && host.window==canvas.window) {
+            CALayer *canvasLayer=canvas.layer.presentationLayer ?: canvas.layer;
+            CALayer *hostLayer=host.layer.presentationLayer ?: host.layer;
+            CGRect rect=[hostLayer convertRect:hostLayer.bounds toLayer:canvasLayer];
+            shownContent=PXWMFromRect(rect); double fitScale=0;
+            shownMeasured=PXWMContentFit(PXWMFromRect(canvasLayer.bounds),source.width,source.height,
+                                           &shownExpected,&fitScale) && PXWMValidRect(shownContent);
+            if (shownMeasured) {
+                shownMismatch=!PXWMRectNear(shownContent,shownExpected,1);
+                self.lastPresentedContent=shownContent; self.lastPresentedExpected=shownExpected;
+            }
+        }
+        if (shownMeasured) {
+            double pxShown=PXWMEdgePositionError(shownContent,shownExpected);
+            double szShown=PXWMEdgeSizeError(shownContent,shownExpected);
+            presentedPX=pxShown; presentedSZ=szShown;
+            self.maxPresentedContentPositionDelta=fmax(self.maxPresentedContentPositionDelta,pxShown);
+            self.maxPresentedContentSizeDelta=fmax(self.maxPresentedContentSizeDelta,szShown);
+            if (shownMismatch) self.presentedContentMismatchSamples++;
+        }
+    } else self.unmeasuredSamples++;
+    BOOL targetMismatch=self.phase>=2 && self.targetApplied && self.targetKnown &&
+        !PXWMRectNear(PXWMFromRect(model),PXWMFromRect(self.targetCard),1);
+    BOOL mismatch=contentMismatch || shownMismatch || clipped || canvasMismatch || targetMismatch;
+    if (mismatch) self.mismatchSamples++;
+    BOOL settled=measured && !contentMismatch && (!shownMeasured || !shownMismatch) && !clipped &&
+        !canvasMismatch && !cardTween && !targetMismatch;
+    if (settled) self.settledSamples++;
+    if (mismatch && !cardTween) {
+        if (self.consecutiveMismatchSamples<NSUIntegerMax) self.consecutiveMismatchSamples++;
+    } else self.consecutiveMismatchSamples=0;
+    self.persistentFault=self.persistentFault || (self.phase>=3 &&
+        (clipped || canvasMismatch || (self.targetApplied && targetMismatch) ||
+         self.consecutiveMismatchSamples>=3));
+    if (self.phase>=2 && self.sampleCount%PXWMEdgeTraceLogInterval==0) {
+        PXWMLog(context,@"edge_window_trace_sample",@{
+            @"edgeTraceSchema":@1,@"phase":@(self.phase),@"traceID":@(self.traceID),
+            @"sampleIndex":@(self.sampleCount),@"elapsedMs":@(elapsed),
+            @"hasPresentation":@(presentation!=nil),@"cardTween":@(cardTween),
+            @"modelX":@(model.origin.x),@"modelY":@(model.origin.y),
+            @"modelW":@(model.size.width),@"modelH":@(model.size.height),
+            @"cardBoundsW":@(card.bounds.size.width),@"cardBoundsH":@(card.bounds.size.height),
+            @"cardTransformA":@(card.transform.a),@"cardTransformB":@(card.transform.b),
+            @"cardTransformC":@(card.transform.c),@"cardTransformD":@(card.transform.d),
+            @"cardTransformTX":@(card.transform.tx),@"cardTransformTY":@(card.transform.ty),
+            @"windowW":@(self.lastWindowBounds.width),@"windowH":@(self.lastWindowBounds.height),
+            @"screenW":@(self.lastScreenBounds.width),@"screenH":@(self.lastScreenBounds.height),
+            @"shownX":@(shown.origin.x),@"shownY":@(shown.origin.y),
+            @"shownW":@(shown.size.width),@"shownH":@(shown.size.height),
+            @"canvasW":@(canvas.bounds.size.width),@"canvasH":@(canvas.bounds.size.height),
+            @"hostW":@([host isKindOfClass:UIView.class] ? ((UIView *)host).bounds.size.width : 0),
+            @"hostH":@([host isKindOfClass:UIView.class] ? ((UIView *)host).bounds.size.height : 0),
+            @"sourceW":@(source.width),@"sourceH":@(source.height),@"modelContentPositionDelta":@(modelPX),
+            @"modelContentSizeDelta":@(modelSZ),@"presentedContentPositionDelta":@(presentedPX),
+            @"presentedContentSizeDelta":@(presentedSZ),@"contentMeasured":@(measured),
+            @"contentX":@(content.x),@"contentY":@(content.y),@"contentW":@(content.width),@"contentH":@(content.height),
+            @"expectedX":@(expected.x),@"expectedY":@(expected.y),@"expectedW":@(expected.width),@"expectedH":@(expected.height),
+            @"presentedMeasured":@(shownMeasured),@"presentedContentX":@(shownContent.x),
+            @"presentedContentY":@(shownContent.y),@"presentedContentW":@(shownContent.width),
+            @"presentedContentH":@(shownContent.height),@"presentedExpectedX":@(shownExpected.x),
+            @"presentedExpectedY":@(shownExpected.y),@"presentedExpectedW":@(shownExpected.width),
+            @"presentedExpectedH":@(shownExpected.height),@"targetKnown":@(self.targetKnown),
+            @"targetApplied":@(self.targetApplied),@"targetX":@(self.targetCard.origin.x),
+            @"targetY":@(self.targetCard.origin.y),@"targetW":@(self.targetCard.size.width),
+            @"targetH":@(self.targetCard.size.height),@"persistentFault":@(self.persistentFault),
+            @"diagIncident":@NO});
+    }
+    (void)scale;
+    if (self.sampleCount>=PXWMEdgeTraceSampleLimit)
+        [self stopWithReason:PXWMEdgeTraceReasonSampleCap];
+}
+@end
+static void PXWMScheduleExpansionProbe(PXWMContext *context,unsigned phase) {
+    if (!NSThread.isMainThread || !context ||
+        ![PXWindowMemoryStore.shared.snapshot[@"diagnostics"] boolValue]) return;
+    PXWMStopExpansionProbe(context,PXWMEdgeTraceReasonReplaced);
+    UIView *card=context.card ?: PXWMFindCard(context.canvas);
+    if (!card || !context.canvas) {
+        PXWMLog(context,@"edge_window_trace_unavailable",@{@"edgeTraceSchema":@1,@"phase":@(phase)});
+        return;
+    }
+    PXWMEdgeTrace *trace=[PXWMEdgeTrace new]; trace.context=context; trace.phase=phase;
+    trace.generation=context.generation; trace.openSerial=context->native.serial;
+    trace.started=CACurrentMediaTime(); trace.targetCard=CGRectZero;
+    if (++PXWMNextEdgeTraceID==0) ++PXWMNextEdgeTraceID;
+    trace.traceID=PXWMNextEdgeTraceID;
+    BOOL acquired=NO;
+    @synchronized([PXWMEdgeTrace class]) {
+        if (PXWMActiveEdgeTraceCount<PXWMDiagnosticEdgeTraceLimit) {
+            PXWMActiveEdgeTraceCount++; trace.activeCounted=YES; acquired=YES;
+        }
+    }
+    if (!acquired) {
+        PXWMLog(context,@"edge_window_trace_unavailable",@{@"edgeTraceSchema":@1,
+            @"phase":@(phase),@"reason":@1,@"activeLimit":@(PXWMDiagnosticEdgeTraceLimit)});
+        return;
+    }
+    context.edgeExpansionTrace=trace;
+    CALayer *p=card.layer.presentationLayer; CGRect model=card.layer.frame,shown=p ? p.frame : model;
+    UIWindow *window=card.window; CGAffineTransform transform=card.transform;
+    CGSize windowSize=window ? window.bounds.size : CGSizeZero;
+    PXWMLog(context,@"edge_window_trace_started",@{
+        @"edgeTraceSchema":@1,@"phase":@(phase),@"traceID":@(trace.traceID),
+        @"traceGeneration":@(trace.generation),@"traceOpenSerial":@(trace.openSerial),
+        @"sampleLimit":@(PXWMEdgeTraceSampleLimit),@"durationLimitMs":@(PXWMEdgeTraceDurationMs),
+        @"sampleInterval":@(PXWMEdgeTraceLogInterval),@"hasPresentation":@(p!=nil),
+        @"startModelX":@(model.origin.x),@"startModelY":@(model.origin.y),
+        @"startModelW":@(model.size.width),@"startModelH":@(model.size.height),
+        @"startShownX":@(shown.origin.x),@"startShownY":@(shown.origin.y),
+        @"startShownW":@(shown.size.width),@"startShownH":@(shown.size.height),
+        @"startCardBoundsW":@(card.bounds.size.width),@"startCardBoundsH":@(card.bounds.size.height),
+        @"startCardTransformA":@(transform.a),@"startCardTransformB":@(transform.b),
+        @"startCardTransformC":@(transform.c),@"startCardTransformD":@(transform.d),
+        @"startCardTransformTX":@(transform.tx),@"startCardTransformTY":@(transform.ty),
+        @"startCanvasW":@(context.canvas.bounds.size.width),@"startCanvasH":@(context.canvas.bounds.size.height),
+        @"startWindowW":@(windowSize.width),@"startWindowH":@(windowSize.height),
+        @"screenW":@(UIScreen.mainScreen.bounds.size.width),@"screenH":@(UIScreen.mainScreen.bounds.size.height)});
+    CADisplayLink *link=[CADisplayLink displayLinkWithTarget:trace selector:@selector(sample:)];
+    trace.displayLink=link; [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+static void PXWMStopExpansionProbe(PXWMContext *context,unsigned reason) {
+    PXWMEdgeTrace *trace=context.edgeExpansionTrace; if (trace) [trace stopWithReason:reason];
+}
 static BOOL PXWMReconcileRuntimeFrame(PXWMContext *context) {
     if (!PXWMContinuityReady(context) || context.interacting || context.savePending ||
         context.continuitySyncing) {
@@ -712,6 +1064,7 @@ static NSArray<PXWMExpansion *> *PXWMBeginExpansion(NSString *bundle, UIWindow *
         event.epoch = [snapshot[@"epoch"] unsignedLongLongValue];
         context.initialTargetActive = NO;
         [scope addObject:event];
+        PXWMScheduleExpansionProbe(context,2);
         PXWMLog(context, @"expansion_native_entry", @{@"epoch":@(event.epoch)});
     }
     } @catch (__unused NSException *exception) {
@@ -724,7 +1077,13 @@ static NSArray<PXWMExpansion *> *PXWMBeginExpansion(NSString *bundle, UIWindow *
 static void PXWMEndExpansion(NSArray<PXWMExpansion *> *scope) {
     for (PXWMExpansion *event in scope) {
         PXWMContext *context = event.context;
-        PXWMLog(context, @"expansion_native_returned", @{@"targetApplied":@(event.applied)});
+                PXWMEdgeTrace *trace=context.edgeExpansionTrace;
+        if (trace && trace.openSerial==context->native.serial && trace.generation==context.generation) {
+            trace.nativeReturned=YES;
+            trace.phase=3;
+            [trace setTargetFrame:context.card.layer.frame applied:event.applied];
+        }
+        PXWMLog(context, @"expansion_native_returned", @{ @"targetApplied":@(event.applied) });
     }
 }
 
@@ -758,6 +1117,9 @@ static BOOL PXWMExpansionTarget(PXWMContext *context, CGRect incoming, CGRect *r
     }
     context.key = key; context.keyKnown = YES; context.resolved = YES;
     *result = PXWMToRect(restored);
+    PXWMEdgeTrace *trace=context.edgeExpansionTrace;
+    if (trace && trace.openSerial==context->native.serial && trace.generation==context.generation)
+        [trace setTargetFrame:*result applied:YES];
     PXWMArmContinuity(context,(PXWMGeometry){restored,geometry.reference},key,event.epoch,NO);
     PXWMLog(context, @"expansion_remembered_target", @{@"fromW":@(incoming.size.width),
               @"fromH":@(incoming.size.height), @"toW":@(restored.width), @"toH":@(restored.height),
@@ -1705,6 +2067,7 @@ static void PXWMPrepareForNativePark(UIWindow *window) {
     context.savePending = NO; context.pendingGesture = nil;
     context.interacting = NO; context.initialTargetActive = NO;
     context.continuityActive=NO; context.continuityMove=NO;
+    PXWMScheduleExpansionProbe(context,1);
     PXWMLog(context, @"native_park_no_size_save", @{});
 }
 static void PXWMDockTapped(id self, SEL command, id sender) {
@@ -1730,6 +2093,7 @@ static PXWMContext *PXWMDetachBinding(id bridge) {
     PXWMContext *context = objc_getAssociatedObject(bridge, PXWMContextKey);
     if (context) {
         PXWMStopProbe(context);
+        PXWMStopExpansionProbe(context,PXWMEdgeTraceReasonWindowClosed);
         if (context.exitSource) {
             dispatch_source_cancel(context.exitSource);
             context.exitSource = nil;

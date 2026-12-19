@@ -100,6 +100,9 @@ static inline NSDictionary *PXWMDiagnosticMerge(NSDictionary *previous,NSArray *
         return next;
     }
     NSMutableArray *incidents=[previous[@"incidents"] mutableCopy] ?: [NSMutableArray array];
+    BOOL edgeTraceSummary=[event[@"event"] isEqual:@"edge_window_trace_summary"] &&
+        [event[@"state"][@"traceCapture"] boolValue] &&
+        [event[@"state"][@"phase"] unsignedIntegerValue]>=2;
     BOOL found=NO;
     for (NSUInteger cursor=incidents.count;cursor>0;cursor--) {
         NSUInteger i=cursor-1;
@@ -107,10 +110,10 @@ static inline NSDictionary *PXWMDiagnosticMerge(NSDictionary *previous,NSArray *
         if (!PXWMDiagnosticSameWindow(trigger,event)) continue;
         if (([trigger[@"state"][@"inputSchema"] unsignedIntegerValue]>0) !=
             ([event[@"state"][@"inputSchema"] unsignedIntegerValue]>0)) continue;
-        BOOL newFault=[event[@"state"][@"diagIncident"] boolValue] &&
+        BOOL newFault=edgeTraceSummary || ([event[@"state"][@"diagIncident"] boolValue] &&
             ![trigger[@"sequence"] isEqual:event[@"sequence"]] &&
             ([old[@"recovered"] boolValue] || [old[@"closed"] boolValue] ||
-             [event[@"time"] doubleValue]-[trigger[@"time"] doubleValue]>120);
+             [event[@"time"] doubleValue]-[trigger[@"time"] doubleValue]>120));
         if (newFault) break;
         found=YES;
         NSMutableArray *after=[old[@"after"] mutableCopy];
@@ -141,7 +144,7 @@ static inline NSDictionary *PXWMDiagnosticMerge(NSDictionary *previous,NSArray *
         }
         break;
     }
-    if (!found && [event[@"state"][@"diagIncident"] boolValue] &&
+    if (!found && ([event[@"state"][@"diagIncident"] boolValue] || edgeTraceSummary) &&
         event[@"state"][@"appHash"] && event[@"state"][@"openSerial"] && event[@"session"]) {
         NSMutableArray *before=[NSMutableArray array];
         for (NSDictionary *entry in recent) {

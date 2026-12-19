@@ -56,6 +56,10 @@ extern void dispatch_source_cancel(dispatch_source_t source);
 __attribute__((objc_root_class))
 @interface NSObject
 @end
+@class PXWMContext;
+@interface PXWMEdgeTrace : NSObject
+- (void)cancelSilently;
+@end
 @class UIView, NSString, PXWMGesture;
 '''
         unit = '\n'.join((prefix, interface, implementation, helper,

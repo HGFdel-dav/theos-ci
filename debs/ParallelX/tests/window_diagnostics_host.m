@@ -220,6 +220,24 @@ static int history(void) {
  inputArchive=PXWMDiagnosticMerge(inputArchive,@[],[input copy]);
  CHECK([inputArchive[@"incidents"][0][@"lastOutcome"][@"event"] isEqual:@"input_host_dispatch"]);
  CHECK(![inputArchive[@"incidents"][0][@"recovered"] boolValue]);
+  NSMutableDictionary *capture=[event(910,1,NO,session) mutableCopy];
+  capture[@"event"]=@"edge_window_trace_summary";
+  capture[@"state"]=@{@"appHash":@10,@"openSerial":@1,@"phase":@3,@"traceID":@77,
+      @"traceCapture":@YES,@"diagIncident":@NO};
+  archive=PXWMDiagnosticMerge(archive,recent,capture);
+  CHECK(PXWMDiagnosticValidArchive(archive));CHECK([archive[@"incidents"] count]==4);
+  NSArray *traceIncidents=archive[@"incidents"];
+  NSDictionary *lastTrace=traceIncidents.lastObject;
+  CHECK([lastTrace[@"trigger"][@"event"] isEqual:@"edge_window_trace_summary"]);
+  CHECK([lastTrace[@"trigger"][@"state"][@"traceID"] unsignedIntValue]==77);
+  NSMutableDictionary *nextCapture=[capture mutableCopy];nextCapture[@"sequence"]=@911;
+  NSMutableDictionary *captureState=[capture[@"state"] mutableCopy];captureState[@"traceID"]=@78;
+  nextCapture[@"state"]=captureState;
+  archive=PXWMDiagnosticMerge(archive,recent,nextCapture);
+  CHECK(PXWMDiagnosticValidArchive(archive));CHECK([archive[@"incidents"] count]==4);
+  traceIncidents=archive[@"incidents"];
+  lastTrace=traceIncidents.lastObject;
+  CHECK([lastTrace[@"trigger"][@"state"][@"traceID"] unsignedIntValue]==78);
  printf("PASS history checks=%u\n",checks);return 0;
 }
 static int archiveEncoding(PXWMDiagnosticTestStore *store,NSString *log,NSString *inc) {

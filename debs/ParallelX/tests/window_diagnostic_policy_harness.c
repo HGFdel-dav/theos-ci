@@ -18,6 +18,13 @@ int main(void) {
  CHECK(PXWMDiagnosticMayAppendAfter(0,100,100));CHECK(PXWMDiagnosticMayAppendAfter(11,100,220));
  CHECK(!PXWMDiagnosticMayAppendAfter(12,100,110));CHECK(!PXWMDiagnosticMayAppendAfter(11,100,221));
  CHECK(!PXWMDiagnosticMayAppendAfter(0,100,99));CHECK(!PXWMDiagnosticMayAppendAfter(0,NAN,100));
+ CHECK(!PXWMDiagnosticMayAppendAfter(0,100,99));CHECK(!PXWMDiagnosticMayAppendAfter(0,NAN,100));
+ CHECK(PXWMEdgeTraceMaySample(0,0));CHECK(PXWMEdgeTraceMaySample(PXWMEdgeTraceSampleLimit-1,PXWMEdgeTraceDurationMs-0.1));
+ CHECK(!PXWMEdgeTraceMaySample(PXWMEdgeTraceSampleLimit,0));
+ CHECK(!PXWMEdgeTraceMaySample(1,PXWMEdgeTraceDurationMs));CHECK(!PXWMEdgeTraceMaySample(1,NAN));
+ CHECK(!PXWMEdgeTraceMaySample(1,-1));
+ CHECK(PXWMEdgeTraceMismatch(1.01,1));CHECK(!PXWMEdgeTraceMismatch(1,1));
+ CHECK(!PXWMEdgeTraceMismatch(NAN,1));CHECK(!PXWMEdgeTraceMismatch(1,INFINITY));
  uint64_t state=PXWMDiagnosticPackStatus(8,8,5,70000);
  CHECK((state&255)==8);CHECK(((state>>8)&255)==8);CHECK(((state>>16)&65535)==5);CHECK(((state>>32)&65535)==65535);
  printf("DIAGNOSTIC_POLICY_PASS checks=%u\n",checks);return 0;

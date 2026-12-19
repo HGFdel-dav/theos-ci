@@ -36,6 +36,11 @@ def describe(event):
  if e.get('event')=='first_frame_boundary':
   e['boundaryPath']={1:'bind',2:'prepare',3:'settle'}.get(s.get('path'),'unknown')
   e['boundaryPhase']={0:'before',1:'after'}.get(s.get('phase'),'unknown')
+ if e.get('event') in ('edge_window_trace_started','edge_window_trace_sample','edge_window_trace_summary'):
+  e['tracePhase']={1:'park-transition',2:'native-expansion',3:'post-native-settle'}.get(s.get('phase'),'unknown')
+  e['interpretation']='content-free geometry sampling only; not screen pixels or proof of visual appearance'
+  if e.get('event')=='edge_window_trace_summary':
+   e['captureReason']='bounded transition record; persistentFault is a geometry heuristic, not a diagnosis'
  return e
 def summarize(recent,archive=None):
  if not isinstance(recent,list):raise ValueError('recent export must be an event array')
@@ -56,9 +61,12 @@ def summarize(recent,archive=None):
    for e in item[slot]:add(e,'incident_'+slot)
   add(item['trigger'],'incident_trigger')
   if item.get('lastOutcome'):add(item['lastOutcome'],'incident_outcome')
-  incidents.append({'window':key(item['trigger']),'triggerTime':item['trigger'].get('time'),
+  trigger=item['trigger'];state=trigger.get('state',{})
+  if state.get('traceCapture') and trigger.get('event')=='edge_window_trace_summary':kind='edge_window_trace_capture'
+  else:kind='input_observation' if state.get('inputSchema') else 'geometry'
+  incidents.append({'window':key(trigger),'triggerTime':trigger.get('time'),
    'beforeCount':len(item['before']),'afterCount':len(item['after']),
-   'kind':'input_observation' if item['trigger'].get('state',{}).get('inputSchema') else 'geometry',
+   'kind':kind,'persistentFault':bool(state.get('persistentFault',False)),
    'contentRecovered':bool(item.get('recovered',False)),'closed':bool(item.get('closed',False))})
  result=[]
  for k,events in groups.items():

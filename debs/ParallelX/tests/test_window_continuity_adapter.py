@@ -26,7 +26,7 @@ FUNCTIONS = (
     'PXWMBindingIsActive', 'PXWMCardInNormalSpace', 'PXWMDeferDockFrame',
     'PXWMReadGeometry', 'PXWMNormalGeometry',
     'PXWMDiagnosticReasonLog', 'PXWMFirstFrameSnapshot',
-    'PXWMArmContinuity', 'PXWMContinuityReady', 'PXWMContentGeometry',
+    'PXWMArmContinuity', 'PXWMContinuityReady', 'PXWMContentGeometryDetailed', 'PXWMContentGeometry',
     'PXWMReconcileRuntimeFrame', 'PXWMQueueContentSync',
     'PXWMCaptureGestureOrientation', 'PXWMCaptureGestureFrame',
     'PXWMContextForGesture', 'PXWMSettleSave', 'PXWMGestureAction',
@@ -71,6 +71,9 @@ def generate(destination):
         raise RuntimeError('missing production geometry gate')
     prelude = '''
 @class PXWMGesture;
+@interface PXWMEdgeTrace : NSObject
+- (void)cancelSilently;
+@end
 '''
     glue = '''
 static const void *PXWMContextKey = &PXWMContextKey;

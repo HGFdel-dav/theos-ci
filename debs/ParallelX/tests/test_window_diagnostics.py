@@ -18,8 +18,25 @@ class WindowDiagnostics(unittest.TestCase):
   r=self.portable();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('DIAGNOSTIC_POLICY_PASS',r.stdout)
  def test_compiled_diagnostic_mutations_rejected(self):
   for m in [('(gate->seen[lane]&bit) ||','false ||'),('gate->count>=PXWMDiagnosticReasonLimit','false'),
-            ('count<PXWMDiagnosticAfterLimit','count<999'),('now-started<=120','now-started<=999')]:
+            ('count<PXWMDiagnosticAfterLimit','count<999'),('now-started<=120','now-started<=999'),
+            ('samples<PXWMEdgeTraceSampleLimit','samples<999'),
+            ('elapsedMs<PXWMEdgeTraceDurationMs','elapsedMs<999999'),
+            ('delta>tolerance','delta>=tolerance')]:
    with self.subTest(m=m):self.assertNotEqual(self.portable(m).returncode,0)
+ def test_edge_window_trace_is_bounded_and_observation_only(self):
+  source=(ROOT/'Common/PXWindowMemory.m').read_text()
+  self.assertIn('CADisplayLink *link=[CADisplayLink displayLinkWithTarget:trace selector:@selector(sample:)]',source)
+  self.assertIn('forMode:NSRunLoopCommonModes',source)
+  self.assertIn('PXWMEdgeTraceMaySample((unsigned)self.sampleCount,elapsed)',source)
+  self.assertIn('PXWMScheduleExpansionProbe(context,1);',source)
+  self.assertIn('PXWMScheduleExpansionProbe(context,2);',source)
+  self.assertIn('PXWMStopExpansionProbe(context,PXWMEdgeTraceReasonWindowClosed)',source)
+  body=source.split('@implementation PXWMEdgeTrace',1)[1].split('static void PXWMScheduleExpansionProbe',1)[0]
+  for forbidden in ('card.frame=','canvas.frame=','setNeedsLayout','layoutIfNeeded','transform='):
+   self.assertNotIn(forbidden,body)
+  policy=(ROOT/'Common/PXWindowDiagnosticPolicy.h').read_text()
+  self.assertIn('PXWMEdgeTraceSampleLimit=300',policy)
+  self.assertIn('PXWMEdgeTraceDurationMs=2500',policy)
  def test_full_diagnostics_ios155_syntax(self):
   if sys.platform=='darwin':self.skipTest('Apple lane executes real Foundation below')
   clang=shutil.which('clang');sdk=Path('/opt/theos/sdks/iPhoneOS15.5.sdk');self.assertTrue(clang and sdk.exists())

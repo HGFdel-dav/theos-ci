@@ -28,6 +28,14 @@ class WindowDiagnosticReader(unittest.TestCase):
   self.assertEqual(len(events),2)
   self.assertEqual([a['evidenceSource'] for a in events if a['event']=='switcher_hook_status'],['quit_hook_status'])
   self.assertIn('quitEvents<=32',x['limits'])
+ def test_edge_trace_is_labeled_as_geometry_not_visual_proof(self):
+  e={'event':'edge_window_trace_summary','pid':1,'build':'clone-test','session':'a','time':3,'sequence':9,
+     'state':{'appHash':5,'openSerial':19,'phase':3,'traceID':8,'traceCapture':True,
+              'persistentFault':False,'modelW':312,'shownW':56}}
+  d=r.describe(e)
+  self.assertEqual(d['tracePhase'],'post-native-settle')
+  self.assertIn('not screen pixels',d['interpretation'])
+  self.assertIn('not a diagnosis',d['captureReason'])
  def test_host_dispatch_never_claims_remote_input_processed(self):
   e=self.event();e['event']='input_host_dispatch';e['state'].update(inputSchema=1,launchToken=0,phaseMask=10,receiverMask=2,dispatchReturned=True)
   x=r.describe(e)
