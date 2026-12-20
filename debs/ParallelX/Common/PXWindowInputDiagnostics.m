@@ -11,6 +11,7 @@
     PXInputRate rate;
     PXInputRate stateRate;
     PXInputRate transitionRate;
+    PXInputBoundary boundary;
 }
 @property(nonatomic,weak) id bridge;
 @property(nonatomic,weak) UIView *canvas;
@@ -27,6 +28,11 @@
 @property(nonatomic) unsigned sampled;
 @property(nonatomic) unsigned totalEvents;
 @property(nonatomic) unsigned exceptions;
+@property(nonatomic) BOOL lastInteractionKnown;
+@property(nonatomic) BOOL lastInteraction;
+@property(nonatomic) BOOL lastForegroundKnown;
+@property(nonatomic) BOOL lastForegroundResult;
+@property(nonatomic,weak) id lastForegroundScene;
 @end
 @implementation PXInputContext @end
 
@@ -46,10 +52,6 @@ static void (*PXInputOriginalSceneUpdate)(id,SEL,id,id,id,id);
 
 static BOOL PXInputEnabled(void) {
     return [PXWindowMemoryStore.shared.snapshot[@"diagnostics"] boolValue];
-}
-static BOOL PXInputTarget(NSString *bundle) {
-    return [bundle isEqual:@"com.tencent.xin"] || [bundle isEqual:@"com.tencent.mqq"] ||
-        [bundle isEqual:@"com.crossutility.quantumult-x"];
 }
 static id PXInputObject(id object,NSString *name) {
     SEL sel=NSSelectorFromString(name);
@@ -86,10 +88,14 @@ static void PXInputRecord(PXInputContext *c,NSString *event,NSDictionary *detail
     NSMutableDictionary *state=[details mutableCopy] ?: [NSMutableDictionary dictionary];
     state[@"appHash"]=@(PXWMIdentifierHash(c.bundle.UTF8String));state[@"openSerial"]=@(c.serial);
     state[@"launchToken"]=@(c.launchToken); // Zero means ordinary native open, not a missing plugin route.
-    state[@"inputSchema"]=@1;state[@"elapsedMs"]=@(PXInputMilliseconds(c.openedAt,CACurrentMediaTime()));
+    state[@"inputSchema"]=@2;state[@"elapsedMs"]=@(PXInputMilliseconds(c.openedAt,CACurrentMediaTime()));
+    state[@"hostDispatch"]=@(PXInputOriginalSendEvent!=NULL);
+    state[@"interaction"]=@(PXInputOriginalInteraction!=NULL);
+    state[@"foreground"]=@(PXInputOriginalForeground!=NULL);
+    state[@"sceneUpdate"]=@(PXInputOriginalSceneUpdate!=NULL);
     state[@"remoteReceiptKnown"]=@NO;state[@"appResponsivenessKnown"]=@NO;
     state[@"hostPhaseKnown"]=@NO; // Private Swift storage is never read via guessed offsets.
-    [PXWindowMemoryStore.shared diagnostic:event details:state];
+    [PXWindowMemoryStore.shared inputDiagnostic:event details:state];
 }
 static NSDictionary *PXInputReadState(PXInputContext *c) {
     id bridge=c.bridge,scene=PXInputObject(bridge,@"scene");
@@ -118,10 +124,10 @@ static void PXInputObserveContext(PXInputContext *c,unsigned stage,BOOL force) {
         PXInputObject(c.bridge,@"canvas")==c.canvas && [PXInputObject(c.bridge,@"bundleID") isEqual:c.bundle])
         c.window=c.canvas.window;
     double now=CACurrentMediaTime();
-    if(!force && now-c.lastSample<0.25)return;
+    if(!force && now-c.lastSample<1.0)return;
     c.lastSample=now;
     NSDictionary *state=PXInputReadState(c);
-    if(!force && [state isEqual:c.lastState])return;
+    if([state isEqual:c.lastState])return;
     if(!PXInputRateTake(&c->stateRate,now))return;
     if(c.sampled<UINT32_MAX)c.sampled++;c.lastState=state;
     NSMutableDictionary *details=[state mutableCopy];details[@"stage"]=@(stage);
@@ -136,8 +142,8 @@ void PXWindowInputDiagnosticsObserve(id bridge,unsigned stage) {
 
 void PXWindowInputDiagnosticsBind(id bridge,UIView *canvas,NSString *bundle,uint64_t serial,double openedAt) {
     @try {
-        if(!NSThread.isMainThread || !bridge || ![canvas isKindOfClass:UIView.class] ||
-            !PXInputTarget(bundle) || !serial)return;
+        if(!NSThread.isMainThread || !bridge || ![canvas isKindOfClass:UIView.class] || !serial ||
+            ![bundle isKindOfClass:NSString.class] || !bundle.length || bundle.length>255)return;
         PXInputContext *old=objc_getAssociatedObject(bridge,PXInputContextKey);
         if(old && old.serial==serial && old.canvas==canvas)return;
         if(old) {
@@ -153,16 +159,14 @@ void PXWindowInputDiagnosticsBind(id bridge,UIView *canvas,NSString *bundle,uint
         [PXInputContexts addObject:c];
         @try { PXInputObserveContext(c,1,YES); }
         @catch(__unused NSException *exception) { if(c.exceptions<65535)c.exceptions++; }
-        const double delays[]={0.25,1,3,8,15};
         __weak PXInputContext *weakContext=c;
-        for(unsigned i=0;i<5;i++) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(delays[i]*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
-                PXInputContext *current=weakContext;
-                if(!PXInputSameGeneration(serial,current.serial,current.registered))return;
-                @try { PXInputObserveContext(current,2,YES); }
-                @catch(__unused NSException *exception) { }
-            });
-        }
+        // One finite bind follow-up, not a timer or a background sampler.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            PXInputContext *current=weakContext;
+            if(!PXInputSameGeneration(serial,current.serial,current.registered))return;
+            @try { PXInputObserveContext(current,2,NO); }
+            @catch(__unused NSException *exception) { }
+        });
     } @catch(__unused NSException *exception) { }
 }
 void PXWindowInputDiagnosticsClose(id bridge) {
@@ -184,6 +188,11 @@ static PXInputContext *PXInputContextForWindow(id window) {
         found=c;
     }
     return found;
+}
+static BOOL PXInputHostGateClosed(NSDictionary *state) {
+    return [state[@"hostPresent"] boolValue] &&
+        ([state[@"canvasInteractive"] integerValue]==0 || [state[@"hostInteractive"] integerValue]==0 ||
+         [state[@"sceneAllowsSelection"] integerValue]==0 || [state[@"ignoredAncestors"] unsignedIntValue]>0);
 }
 static NSDictionary *PXInputTouchSnapshot(PXInputContext *c,UIEvent *event) {
     if(![event isKindOfClass:UIEvent.class] || event.type!=UIEventTypeTouches)return nil;
@@ -208,18 +217,37 @@ static NSDictionary *PXInputTouchSnapshot(PXInputContext *c,UIEvent *event) {
     }
     if(!phases)return nil;
     if(c.totalEvents<UINT32_MAX)c.totalEvents++;
-    if(!PXInputRateTake(&c->rate,CACurrentMediaTime()))return nil;
-    NSDictionary *state=PXInputReadState(c);NSMutableDictionary *note=[state mutableCopy];
+    BOOL began=(phases & (1u<<UITouchPhaseBegan))!=0;
+    BOOL terminal=(phases & ((1u<<UITouchPhaseEnded)|(1u<<UITouchPhaseCancelled)))!=0;
+    NSDictionary *state=PXInputReadState(c);
+    BOOL gate=PXInputHostGateClosed(state);
+    BOOL admitted=NO;
+    double now=CACurrentMediaTime();
+    if (began) {
+        c->boundary.open=!terminal;
+        c->boundary.selected=PXInputRateTake(&c->rate,now);
+        admitted=c->boundary.selected;
+        if (terminal) { c->boundary.open=NO; c->boundary.selected=NO; }
+    } else if (terminal) {
+        admitted=c->boundary.open ? c->boundary.selected : PXInputRateTake(&c->rate,now);
+        c->boundary.open=NO; c->boundary.selected=NO;
+    } else if (!c->boundary.open) {
+        // If binding began after the real touch began, keep one orphaned
+        // boundary sample; subsequent moved events are silent until terminal.
+        c->boundary.open=YES;
+        c->boundary.selected=PXInputRateTake(&c->rate,now);
+        admitted=c->boundary.selected;
+    } else if (phases & (1u<<UITouchPhaseMoved)) {
+        if(c->boundary.suppressedMoves<65535)c->boundary.suppressedMoves++;
+    }
+    if (!admitted)return nil;
+    NSMutableDictionary *note=[state mutableCopy];
     note[@"phaseMask"]=@(phases);note[@"receiverMask"]=@(categories);note[@"touchCount"]=@(MIN(count,8u));
     note[@"touchesTruncated"]=@(truncated);note[@"eventsObserved"]=@(c.totalEvents);note[@"suppressed"]=@(c->rate.suppressed);
-    c->rate.suppressed=0;
-    // This means a real host event met a CLOSED host-side input gate. It is
-    // not proof of app-thread deadlock, nor of a remote receipt.
-    note[@"hostGateClosed"]=@([state[@"hostPresent"] boolValue] &&
-        ([state[@"canvasInteractive"] integerValue]==0 || [state[@"hostInteractive"] integerValue]==0 ||
-         [state[@"sceneAllowsSelection"] integerValue]==0 || [state[@"ignoredAncestors"] unsignedIntValue]>0));
-    // Preserve a bounded input trace even when all host switches look healthy:
-    // the remote app may still be stalled. This is an observation, not a fault verdict.
+    note[@"movesSuppressed"]=@(c->boundary.suppressedMoves);
+    c->rate.suppressed=0;c->boundary.suppressedMoves=0;
+    note[@"hostGateClosed"]=@(gate);
+    // This is a bounded observation, not proof of app-thread responsiveness.
     note[@"diagIncident"]=@YES;note[@"observationOnly"]=@YES;
     return note;
 }

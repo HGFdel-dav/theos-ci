@@ -1,12 +1,30 @@
-# alpha504 + clone0.132｜边缘窗口几何诊断候选｜本次仅推送（跳过 CI），未出包/未安装
+# alpha511 + clone0.133｜CI provenance 本地修正，停在推送前；全量回归未闭合
+
+## 最新终态（2026-12-20）
+- 原 `build-parallelx.yml` 的验证步骤名和构建证据复制文件仍标 alpha504，已把这两处切到 alpha511，并将校验后的文件复制进独立候选 `source/.github/workflows/build-parallelx.yml`。YAML 结构核验确认触发器、权限、runner及其它所有步骤不变；`actionlint` 对 `macos-15-intel` 的未知runner标签警告与原 workflow 相同，不代表线上runner可用性。
+- 新 workflow SHA-256 `8d9d0374c017574d14497aedf829a45885b1268f88bc308d9fcf4e6b6d0ee1c2`，与独立审查副本逐字相同。alpha511 ABI 8项及停靠交接4项快速回归合计12/12通过。未提交或推送；之前取消的 clone 仅留下无HEAD空 `.git` 目录。
+- 关于边缘小窗：此前录屏证实双窗内容交叠；alpha511静态分析未见停靠/展开核心路径明确修复，Reynard展开日志显示目标未应用。候选仍未完整回归，且未装机；目前不能称问题已修或已验收。
+- 适配目录 `shared/ParallelX-alpha511-clone0133-local-20261220/source/debs/ParallelX` 独立；现包版本 `0.1.0~alpha511+clone0.133`。原 alpha511 DEB 为377624 B、SHA256 `7d7106d1672bb79af7432f7a7ebad2b193f969c8b367733896a1ead9bc19d94d`，16项vendor载荷及包字段精确匹配；alpha511原版签名结构/两镜像代码页hash通过静态核验。
+- 全量 `tools/validate.py` 前置核验通过：原包SHA与metadata、16项payload、Root plist、两scheme维护脚本路径/权限、结构检查、未用局部变量/函数lint探针、版本字面量。
+- 全量宿主套件第一次终态：387项，351通过、35平台跳过、1失败。唯一失败为 `test_dock_wake_handoff...input_passive` 仍断言旧Quantumult专属过滤；该测试文件和无过滤的输入运行实现与未动的alpha508候选逐字相同，证明为暂停候选已存在的陈旧测试。仅将该测试改为检查当前“有效bundle有界绑定且不使用旧target过滤”，运行实现没有改；该单项随后1/1通过。
+- 对修正后的全套回归曾启动第二次完整验证，用户再次取消。日志只记录验证器前置检查通过与取消前warning，无完整测试汇总；不能写成修正后全套通过。取消后按精确候选cwd/验证命令匹配0残留进程。
+- 本次完整输出、首次失败与基线复现、单项修正结果、精确补丁及逐文件scope/hash均已保存在 `checks/finish-local-01/`；封存是事实归档，不代表全套绿或真机验收。两个被委派子任务无有效最终报告，不计独审通过。
+- 总体状态 `LOCAL_ADAPTED_REPAIRED_TEST_STALE_ASSERTION_FIXED_FULL_RERUN_CANCELLED_STOP_BEFORE_PUSH`；未提交、推送、CI、正式包、安装或访问设备。双窗、返回、微信滑动均未验证/不能称已修。
+
+---
+## 以下为继承的 clone0.132 及更早历史，不代表本候选当前状态或授权
+
+# alpha504 + clone0.132｜边缘窗口诊断源码已推送；DEB 已云编验收，未安装
 
 ## 当前状态
 - 新原版：`0.1.0~alpha504`，DEB SHA-256 `932c1896fd48599b9233feac6892e36c1a5fbcecfcf5ead357535ea46d03a377`；候选 `0.1.0~alpha504+clone0.132`。16 项原版载荷逐文件匹配新基线。
 - ABI 核验：alpha504 仍保留 `externalOpenApplication:source:` 双对象类方法及原开窗/关闭接口；`PXSceneBridge` 的 preview selector 改名已记录，但现有适配未盲目挂接。新增 8 项针对新原版的 ABI/版本检查通过。
 - 生产边界：除两处 `clone0.130`→`clone0.132` 诊断版本标签外，本轮经用户批准增加被动边缘窗口几何观察；不改变布局、目标帧或原生手势转发。完整变更以当前源码为准。
 - 诊断候选只在现有诊断开关开启时，对停靠/展开转场做短期 `CADisplayLink` 几何采样：每段最多 2500 ms / 300 样本、每 12 样本记录一次、最多 4 段同时活动。记录 model/presentation frame、内容矩形、目标与画布几何；不录屏、不读取 App 内容、不主动写布局。尚未在设备运行验证。
-- 当前完整本地门禁 `checks/validate-alpha504-edge-trace-final2.log`：退出码 0；379 项中 344 项执行通过、35 项平台条件跳过、0 失败。诊断/读取器聚焦回归 11 项为 10 通过、1 项 Apple 原生存储跳过；窗口记忆/生命周期聚焦回归 42 项为 31 通过、11 项 Apple Foundation 存储测试跳过。完整 `PXWindowMemory.m` 与 iOS 15.5 SDK 目标语法检查通过；这不是 Apple 行为执行、Theos 签名构建、DEB 验包或真机验收。
-- 推送范围：本次只推送源码、不运行 CI，使用新分支 `parallelx-safe-mode-clone0132-edge-trace-20261219`；提交消息使用 GitHub 官方支持的 `[skip ci]` 标记。本次不出 DEB、不安装、不操作设备。
+- 本地完整宿主门禁：`validate-alpha504-edge-trace-final2.log`，379 项中 344 执行通过、35 平台跳过、0 失败。该结果不是 Apple 行为运行或真机验收。
+- GitHub Actions：唯一手动 workflow_dispatch run `50425206097` attempt 1，提交 `9f88ae05874df116edd0d15b27a6d9ba81a6d8fd`，roothide arm64e job `155584962302` success。DEB、签名页、PAC 静态检查及 vendor provenance 通过。
+- 交付目录：`/var/minis/attachments/ParallelX-0.132-edge-trace/`；DEB `com.moxuan.parallelx_0.1.0~alpha504+clone0.132_iphoneos-arm64e.deb`（569,740 B，SHA-256 `b71c389b8872af64c7930b49b389e6f0b7f06efc5facaa490cfd0f9669d2d607`），源码 ZIP 280 个文件（SHA-256 `0f44b166c56075ee35ff106a6a74e0722db84b872fffddfd1c59217d9a66cc3c`）。本地 DEB metadata、16 项 alpha504 vendor、Root.plist 旧行、维护脚本、CI 签名页、PAC 和交付 SHA256SUMS 独立核验通过。
+- 未安装、未写设备、未注销或重启。诊断源码仍未在真机加载；错位根因及诊断日志的真实落盘效果未验证。安装需单独批准。
 - 曾尝试独立只读审查，但未形成有效审查报告，不计为独审通过。
 - 首次完整门禁暴露源码抽取夹具没有包含新详细几何函数及轨迹接口声明；已修正夹具并重跑严格语法门和完整门禁。首次失败证据保留在 `checks/validate-alpha504-edge-trace-final.log`，最终结果记录在 `final2`。
 - alpha501 的原版快照、16 项 `vendor/alpha501` 与旧 manifest 均保留；旧 manifest SHA-256 `69529a28714bd3810be555b71dd17589ad690a96ec8f8b7e7258321d0f36a5e6`。构建活动基线指向 alpha504。旧 ZIP 中一个 `.pyc` 缓存未带入候选源码目录。
@@ -15,10 +33,10 @@
 ## 窗口日志结论（仍未解决）
 最新异常归档有 4 次 OpenMinis 贴边展开期间的 `content_sync_queued`。每次下一轮主线程都记录 `content_sync_already_matched`；约 0.25–0.27 秒后 `restore_postlayout_geometry_verified` 为 `matches=true`。触发瞬间卡片的展示帧仍是贴边小窗尺寸（约 56×121 点），而模型窗口已切到展开目标；同一条记录中的应用内容矩形尺寸与目标画布相符，位置/缩放/画布错配标记均为 false。日志因此更像捕捉到了展开动画期间“模型位置已变、屏幕展示帧尚未结束”的时序差，未显示持续的内容缩放错配；但没有截图或逐帧画面，不能证明用户所见错位只是动画，也不能排除真实显示问题。
 
-**结论：既有日志仍不足以确认贴边小窗视觉错位根因；新增诊断只是等待后续装入的源码候选，不是修复。** 本次限定为带 `[skip ci]` 的源码推送，不启动云编，不出 DEB、不写设备、不安装、不注销、不重启、不切换手机界面。
+**结论：DEB 已云端构建并通过独立静态验包；没有安装到设备，错位根因仍未确认，也没有证明真机诊断已生效。** 本轮未写设备、未安装、未注销、未重启。
 
 ## 下一步
-本次源码推送不触发构建，候选仍无可安装包。若希望后续产生 DEB 并让手机加载采样，需另行批准 CI 云编/验包及安装；Apple 原生行为和设备显示仍待验证。
+DEB 已生成并验收，但尚未装入设备；诊断是否真实启动、日志是否落盘及窗口错位是否改善均未验证。若要手机加载这版并安排下一次复现，安装需另行批准；本轮没有推送到应用更新通道。
 
 ## 历史记录：alpha501 + clone0.131（以下仅供追溯，不代表当前候选或授权）
 

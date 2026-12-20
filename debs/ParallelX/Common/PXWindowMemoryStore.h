@@ -43,6 +43,8 @@ FOUNDATION_EXPORT NSString *const PXWindowDiagnosticStatusNotification;
 - (void)clearMemoryWithCompletion:(void (^)(BOOL ok))completion;
 #endif
 - (void)diagnostic:(NSString *)event details:(NSDictionary *)details;
+/* Low-volume input trace: separate bounded ring from geometry diagnostics. */
+- (void)inputDiagnostic:(NSString *)event details:(NSDictionary *)details;
 @end
 
 #if !defined(PXWM_STORE_SETTINGS_ONLY)

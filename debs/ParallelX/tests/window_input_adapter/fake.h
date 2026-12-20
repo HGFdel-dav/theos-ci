@@ -94,6 +94,7 @@ static void PXIFakeAfter(dispatch_time_t time, dispatch_queue_t queue, dispatch_
 @property(nonatomic, copy) NSDictionary *snapshot;
 + (instancetype)shared;
 - (void)diagnostic:(NSString *)event details:(NSDictionary *)details;
+- (void)inputDiagnostic:(NSString *)event details:(NSDictionary *)details;
 @end
 
 static void PXIFakePoison(void) {
@@ -179,6 +180,9 @@ static void PXIFakePoison(void) {
 - (void)diagnostic:(NSString *)event details:(NSDictionary *)details {
     if (PXIFakeStoreThrows) @throw [NSException exceptionWithName:@"StoreFailure" reason:nil userInfo:nil];
     [PXIFakeEvents addObject:event]; [PXIFakeDetails addObject:[details copy]];
+}
+- (void)inputDiagnostic:(NSString *)event details:(NSDictionary *)details {
+    [self diagnostic:event details:details];
 }
 @end
 

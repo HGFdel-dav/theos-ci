@@ -67,7 +67,7 @@ static void PXIFakeValidateLogs(void) {
         @"currentBinding",@"stateSamples",@"stateSuppressed",@"eventsObserved",@"suppressed",@"observerExceptions",@"phaseMask",@"receiverMask",
         @"touchCount",@"touchesTruncated",@"diagIncident",@"dispatchReturned",@"dispatchMs",@"bindingCurrentAfter",
         @"requestedEnabled",@"nativeResult",@"hostDispatch",@"interaction",@"foreground",@"sceneUpdate",
-        @"hostPhaseKnown",@"hostGateClosed",@"observationOnly",@"launchToken",@"receiverAfterKnown",@"receiverAfterMask"]];
+        @"hostPhaseKnown",@"hostGateClosed",@"observationOnly",@"launchToken",@"movesSuppressed",@"receiverAfterKnown",@"receiverAfterMask"]];
     CHECK(PXIFakeDetails.count==PXIFakeEvents.count);
     for (NSDictionary *record in PXIFakeDetails) {
         CHECK([record[@"remoteReceiptKnown"] isEqual:@NO]);
@@ -85,13 +85,14 @@ static void PXIFakeCaseScope(void) {
     PXIFakeRig *other=PXIFakeMake(@"com.crossutility.quantumult-x.beta");
     PXIFakeEvent *event=PXIFakeEventFor(wx,wx.host,UITouchPhaseBegan);
     CHECK(PXIFakeSend(wx.window,event)==nil); CHECK(PXIFakeDetails.count==0); CHECK(event.reads==0);
-    PXIFakeBind(other,9); CHECK(PXIFakeJobs.count==0); CHECK(PXIFakeDetails.count==0);
-    PXIFakeBind(wx,11); PXIFakeBind(qq,12); CHECK(PXIFakeJobs.count==10);
+    PXIFakeBind(other,9); CHECK(PXIFakeJobs.count==1); CHECK(PXIFakeDetails.count==1);
+    PXIFakeClearLogs();
+    PXIFakeBind(wx,11); PXIFakeBind(qq,12); CHECK(PXIFakeJobs.count==3);
     CHECK(PXIFakeDetails.count==2); PXIFakeValidateLogs(); PXIFakeClearLogs();
     PXIFakeEvent *otherEvent=PXIFakeEventFor(other,other.host,UITouchPhaseBegan);
     CHECK(PXIFakeSend(other.window,otherEvent)==nil);
-    CHECK(PXIFakeDetails.count==0); CHECK(otherEvent.reads==0);
-    CHECK(PXIFakeSend(wx.window,event)==nil); CHECK(PXIFakeDetails.count==2);
+    CHECK(PXIFakeDetails.count==2); CHECK(otherEvent.reads>0);
+    CHECK(PXIFakeSend(wx.window,event)==nil); CHECK(PXIFakeDetails.count==4);
     CHECK([PXIFakeLastDispatch()[@"openSerial"] unsignedLongLongValue]==11);
     CHECK(PXIFakeSend(qq.window,PXIFakeEventFor(qq,qq.host,UITouchPhaseBegan))==nil);
     CHECK(PXIFakeDetails.count==4);
@@ -101,7 +102,7 @@ static void PXIFakeCaseScope(void) {
     PXIFakeRig *qx=PXIFakeMake(@"com.crossutility.quantumult-x");
     PXIFakeWrites=0;
     PXIFakeBind(qx,13); PXIFakeBind(qx,13);
-    CHECK(PXIFakeJobs.count==15); // Five per target; a same-generation rebind adds none.
+    CHECK(PXIFakeJobs.count==4); // One finite follow-up per new binding; same-generation rebind adds none.
     CHECK(([PXIFakeEvents isEqual:@[@"input_state"]]));
     CHECK([PXIFakeDetails.lastObject[@"currentBinding"] isEqual:@YES]);
     PXIFakeEvent *qxEvent=PXIFakeEventFor(qx,qx.host,UITouchPhaseBegan);
@@ -163,6 +164,8 @@ static void PXIFakeCasePhasesPrivacy(void) {
     PXIFakeRig *other=PXIFakeMake(@"other"); PXIFakeWrites=0;
     CHECK(PXIFakeSend(r.window,PXIFakeEventFor(other,other.host,UITouchPhaseBegan))==nil);
     CHECK(PXIFakeDetails.count==count);
+    PXIFakeSend(r.window,PXIFakeEventFor(r,r.host,UITouchPhaseCancelled));
+    PXIFakeNow+=60;
     NSMutableSet *touches=[NSMutableSet new];
     for (unsigned i=0;i<9;i++) [touches addObject:PXIFakeTouchAt(r,r.host,UITouchPhaseMoved)];
     mixed.allTouches=touches; CHECK(PXIFakeSend(r.window,mixed)==nil);
@@ -191,7 +194,7 @@ static void PXIFakeCaseDisabled(void) {
 
 static void PXIFakeCaseCloseGeneration(void) {
     PXIFakeRig *r=PXIFakeMake(@"com.tencent.xin"); PXIFakeBind(r,51);
-    CHECK(([PXIFakeDelays isEqual:@[@0.25,@1,@3,@8,@15]]));
+    CHECK(([PXIFakeDelays isEqual:@[@1]]));
     CHECK(PXIFakeOriginalCalls==0); CHECK(PXIFakeNow==100);
     PXInputContext *closed __attribute__((objc_precise_lifetime))=objc_getAssociatedObject(r.bridge,PXInputContextKey);
     NSArray *closedJobs=[PXIFakeJobs copy]; [PXIFakeJobs removeAllObjects];
@@ -209,7 +212,7 @@ static void PXIFakeCaseCloseGeneration(void) {
     next.bridge=r.bridge; next.bridge.canvas=next.canvas;
     next.bridge.hostView=next.host; next.bridge.keyboardOverlay=next.keyboard;
     PXIFakeBind(next,53); CHECK(!superseded.registered); CHECK(superseded.window==r.window);
-    CHECK(PXIFakeJobs.count==5); PXIFakeValidateLogs(); PXIFakeClearLogs();
+    CHECK(PXIFakeJobs.count==1); PXIFakeValidateLogs(); PXIFakeClearLogs();
     NSUInteger nextReads=next.window.reads, canvasReads=next.canvas.reads;
     bridgeReads=next.bridge.reads; oldReads=r.window.reads;
     PXIFakeDrain(oldJobs); PXIFakeDrain(closedJobs);
@@ -217,7 +220,7 @@ static void PXIFakeCaseCloseGeneration(void) {
     CHECK(next.bridge.reads==bridgeReads); CHECK(r.window.reads==oldReads); CHECK(PXIFakeDetails.count==0);
     CHECK(PXIFakeSend(r.window,PXIFakeEventFor(r,r.host,UITouchPhaseMoved))==nil); CHECK(PXIFakeDetails.count==0);
     unsigned calls=PXIFakeOriginalCalls; PXIFakeWrites=0;
-    PXIFakeDrain([PXIFakeJobs copy]); CHECK(PXIFakeDetails.count==5);
+    PXIFakeDrain([PXIFakeJobs copy]); CHECK(PXIFakeDetails.count==0);
     CHECK(PXIFakeOriginalCalls==calls); CHECK(PXIFakeWrites==0); CHECK(PXIFakeNow==100);
     for (NSDictionary *note in PXIFakeDetails) CHECK([note[@"openSerial"] unsignedLongLongValue]==53);
     CHECK(PXIFakeSend(next.window,PXIFakeEventFor(next,next.host,UITouchPhaseEnded))==nil);
@@ -233,13 +236,14 @@ static void PXIFakeCaseRateUnknownABI(void) {
     CHECK([state[@"hostInteractive"] integerValue]==1); CHECK([state[@"windowHidden"] integerValue]==0);
     PXIFakeValidateLogs(); PXIFakeClearLogs();
     for (unsigned i=0;i<10;i++) CHECK(PXIFakeSend(r.window,PXIFakeEventFor(r,r.host,UITouchPhaseMoved))==nil);
-    CHECK(PXIFakeDetails.count==16);
+    CHECK(PXIFakeDetails.count==2);
     PXInputContext *context=objc_getAssociatedObject(r.bridge,PXInputContextKey);
-    CHECK(context.totalEvents==10); CHECK(context->rate.suppressed==2);
+    CHECK(context.totalEvents==10); CHECK(context->rate.suppressed==0);
+    CHECK([PXIFakeDetails.lastObject[@"movesSuppressed"] unsignedIntValue]==0);
     PXIFakeNow+=10;
     CHECK(PXIFakeSend(r.window,PXIFakeEventFor(r,r.keyboard,UITouchPhaseCancelled))==nil);
-    NSDictionary *note=PXIFakeLastDispatch(); CHECK(PXIFakeDetails.count==18);
-    CHECK([note[@"suppressed"] unsignedIntValue]==2); CHECK([note[@"eventsObserved"] unsignedIntValue]==11);
+    NSDictionary *note=PXIFakeLastDispatch(); CHECK(PXIFakeDetails.count==4);
+    CHECK([note[@"suppressed"] unsignedIntValue]==0); CHECK([note[@"movesSuppressed"] unsignedIntValue]==9); CHECK([note[@"eventsObserved"] unsignedIntValue]==11);
     CHECK([note[@"observationOnly"] isEqual:@YES]); CHECK([note[@"hostGateClosed"] isEqual:@NO]);
     CHECK(context->rate.suppressed==0);
     // This observed, closed host gate is not an app-thread/remote receipt proof.

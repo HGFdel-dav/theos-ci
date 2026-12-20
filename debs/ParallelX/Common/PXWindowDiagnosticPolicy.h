@@ -4,6 +4,7 @@
 #include <math.h>
 
 enum { PXWMDiagnosticRecentLimit=256, PXWMDiagnosticIncidentLimit=4,
+       PXWMDiagnosticInputLimit=64, PXWMDiagnosticInputBytes=96*1024,
        PXWMDiagnosticBeforeLimit=12, PXWMDiagnosticAfterLimit=12,
        PXWMEdgeTraceSampleLimit=300, PXWMEdgeTraceDurationMs=2500,
        PXWMEdgeTraceLogInterval=12, PXWMDiagnosticEdgeTraceLimit=4,

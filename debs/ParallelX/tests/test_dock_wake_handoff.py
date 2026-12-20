@@ -52,5 +52,6 @@ class DockWakeHandoff(unittest.TestCase):
         for forbidden in ('setHostedInteractionEnabled:', 'sceneActivated:', 'foregroundScene:', 'layer.cornerRadius =', 'removeAllAnimations'):
             self.assertNotIn(forbidden, SRC)
         inp = (ROOT/'Common/PXWindowInputDiagnostics.m').read_text()
-        self.assertIn('[bundle isEqual:@"com.crossutility.quantumult-x"]',inp)
+        self.assertIn('!bundle.length || bundle.length>255',inp)
+        self.assertNotIn('PXInputTarget(bundle)',inp)
         self.assertEqual(inp.count('PXInputOriginalSendEvent(self,command,event)'),1)

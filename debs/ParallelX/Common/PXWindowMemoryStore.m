@@ -16,6 +16,7 @@ static const char *PXWMStateFile = "com.niubiprass.clonex.window-memory.plist";
 static const char *PXWMLockFile = "com.niubiprass.clonex.window-memory.lock";
 static const char *PXWMLogFile = "com.niubiprass.clonex.window-memory-diagnostics.plist";
 static const char *PXWMIncidentFile = "com.niubiprass.clonex.window-memory-incidents.plist";
+static const char *PXWMInputLogFile = "com.niubiprass.clonex.input-diagnostics.plist";
 NSString *const PXWindowDiagnosticStatusNotification = @"PXWindowDiagnosticStatusNotification";
 static const char *PXWMDiagnosticChannel = "com.niubiprass.parallelxclone/window-diagnostic-health";
 
@@ -125,6 +126,9 @@ static BOOL PXWMValidState(id value) {
     unsigned _diagnosticNotificationError;
     BOOL _loaded;
 }
+- (NSDictionary *)diagnosticEntryForEvent:(NSString *)event
+                                  details:(NSDictionary *)details
+                                observed:(NSTimeInterval)observed;
 @end
 
 @implementation PXWindowMemoryStore
@@ -295,14 +299,16 @@ static BOOL PXWMValidState(id value) {
 
 - (id)readDocument:(const char *)name absent:(BOOL *)absent error:(NSError **)error {
     if (absent) *absent = NO;
-    BOOL diagnostic=!strcmp(name,PXWMLogFile) || !strcmp(name,PXWMIncidentFile);
+    BOOL diagnostic=!strcmp(name,PXWMLogFile) || !strcmp(name,PXWMIncidentFile) ||
+        !strcmp(name,PXWMInputLogFile);
     int fd = openat(_directory, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | (diagnostic ? O_NONBLOCK : 0));
     if (fd < 0) {
         if (errno == ENOENT) { if (absent) *absent = YES; return nil; }
         if (error) *error = PXWMError(2, @"窗口记忆文件无法安全读取"); return nil;
     }
     struct stat st;
-    off_t limit=!strcmp(name,PXWMIncidentFile) ? PXWMDiagnosticArchiveBytes : 2*1024*1024;
+    off_t limit=!strcmp(name,PXWMIncidentFile) ? PXWMDiagnosticArchiveBytes :
+        (!strcmp(name,PXWMInputLogFile) ? PXWMDiagnosticInputBytes : 2*1024*1024);
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0 || st.st_size > limit) {
         close(fd); if (error) *error = PXWMError(2, @"窗口记忆文件类型或大小异常"); return nil;
     }
@@ -371,6 +377,12 @@ static BOOL PXWMValidState(id value) {
 - (void)reload {
     dispatch_async(_worker, ^{ [self loadOnWorker]; });
 }
+- (NSDictionary *)diagnosticEntryForEvent:(NSString *)name details:(NSDictionary *)safe
+                                observed:(NSTimeInterval)observed {
+    return @{@"time":@(observed),@"build":@"clone0.133",@"pid":@(getpid()),
+        @"session":_diagnosticSession,@"sequence":@(++_diagnosticSequence),
+        @"event":name.length && name.length<=96 ? name : @"invalid_event",@"state":safe ?: @{}};
+}
 - (void)diagnostic:(NSString *)event details:(NSDictionary *)details {
     if (![[self snapshot][@"diagnostics"] boolValue]) return;
     NSString *name=[event copy]; NSDictionary *values=[details copy];
@@ -383,9 +395,7 @@ static BOOL PXWMValidState(id value) {
             if ([key isKindOfClass:NSString.class] && key.length<=64 &&
                 [values[key] isKindOfClass:NSNumber.class] && isfinite([values[key] doubleValue])) safe[key]=values[key];
         }
-        NSDictionary *entry=@{@"time":@(observed),@"build":@"clone0.132",@"pid":@(getpid()),
-            @"session":self->_diagnosticSession,@"sequence":@(++self->_diagnosticSequence),
-            @"event":name.length && name.length<=96 ? name : @"invalid_event",@"state":safe};
+        NSDictionary *entry=[self diagnosticEntryForEvent:name details:safe observed:observed];
         NSError *error=nil;
         int lock=[self lockDocument:&error];
         if (lock<0) { [self reportDiagnosticState:PXWMDiagnosticLockFailed error:error]; return; }
@@ -431,9 +441,40 @@ static BOOL PXWMValidState(id value) {
         [self reportDiagnosticState:result error:error];
     });
 }
+- (void)inputDiagnostic:(NSString *)event details:(NSDictionary *)details {
+    if (![[self snapshot][@"diagnostics"] boolValue]) return;
+    NSString *name=[event copy]; NSDictionary *values=[details copy];
+    NSTimeInterval observed=NSDate.date.timeIntervalSince1970;
+    dispatch_async(_worker, ^{
+        if (![[self snapshot][@"diagnostics"] boolValue]) return;
+        NSMutableDictionary *safe=[NSMutableDictionary dictionary];
+        for (NSString *key in values) {
+            if (safe.count>=64) break;
+            if ([key isKindOfClass:NSString.class] && key.length<=64 &&
+                [values[key] isKindOfClass:NSNumber.class] && isfinite([values[key] doubleValue]))
+                safe[key]=values[key];
+        }
+        NSDictionary *entry=[self diagnosticEntryForEvent:name details:safe observed:observed];
+        NSError *error=nil; int lock=[self lockDocument:&error];
+        if (lock<0) return;
+        @try {
+            BOOL absent=NO; NSError *readError=nil;
+            id old=[self readDocument:PXWMInputLogFile absent:&absent error:&readError];
+            BOOL valid=absent || (old && PXWMDiagnosticValidRecent(old));
+            NSMutableArray *events=valid && !absent ? [old mutableCopy] : [NSMutableArray array];
+            [events addObject:entry];
+            while (events.count>PXWMDiagnosticInputLimit) [events removeObjectAtIndex:0];
+            NSData *encoded=[NSPropertyListSerialization dataWithPropertyList:events
+                format:NSPropertyListBinaryFormat_v1_0 options:0 error:&error];
+            if (encoded && encoded.length<=PXWMDiagnosticInputBytes)
+                [self writeEncodedDocument:encoded name:PXWMInputLogFile error:&error];
+        } @catch (__unused NSException *exception) { }
+        @finally { flock(lock,LOCK_UN); close(lock); }
+    });
+}
 - (void)change:(NSString *)operation bundle:(NSString *)bundle orientation:(unsigned)orientation
      geometry:(PXWMGeometry)geometry epoch:(uint64_t)epoch enabled:(BOOL)enabled
-   completion:(void (^)(BOOL))completion {
+     completion:(void (^)(BOOL))completion {
     NSString *action = [operation copy];
 #if defined(PXWM_STORE_SETTINGS_ONLY)
     (void)bundle; (void)geometry; (void)epoch;

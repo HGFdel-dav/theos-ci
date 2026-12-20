@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""Strict alpha504 signature-only adaptation. No trust/runtime claim or generic signer."""
+"""Strict alpha511 signature-only adaptation. No trust/runtime claim or generic signer."""
 import hashlib
 from pathlib import Path
 import struct
 
 ROOT = Path(__file__).resolve().parents[1]
 REL = 'Library/MobileSubstrate/DynamicLibraries/ParallelX.dylib'
-SOURCE = ROOT / 'vendor/alpha504' / REL
-SOURCE_SHA = '2c323ddc0f4de900775b74859e25e5ed5ced92e387389fd8294d74f9d3061307'
+SOURCE = ROOT / 'vendor/alpha511' / REL
+SOURCE_SHA = '743ab3f07cbb03f4797859eaae4e9d061aa9dabbe9b5b55e83490b812f6e5019'
 IDENTIFIER = b'ParallelX.dylib.804c181c.unsigned\0'
 REQUIREMENTS_SHA = 'a225b9969a6d74fa5725891a9d1f74ae987680398de0e4a3fe20489c4e126090'
-# Closed inventory derived from the exact user-supplied alpha504 DEB.
+# Closed inventory derived from the exact user-supplied alpha511 DEB.
 IMAGES = {
     'main': {'rel': REL, 'sha256': SOURCE_SHA, 'commands': (42, 6176),
              'signature_offset': 742384, 'pages': 182, 'exec_limit': 606208,
              'identifier': IDENTIFIER, 'requirements_bytes': 152,
              'requirements_sha256': REQUIREMENTS_SHA},
     'prefs': {'rel': 'Library/PreferenceBundles/ParallelXPrefs.bundle/ParallelXPrefs',
-              'sha256': '08dbff76a99fe9459ad1cc464640c4c76ea7b72819d718f2aaa34d4129ba9ebf',
+              'sha256': '66c3c3cbd4ad93cbe3663078532f9a618b90bc43f05eb93a853e0272f822a1ac',
               'commands': (53, 6904), 'signature_offset': 532592, 'pages': 131,
               'exec_limit': 376832, 'identifier': b'ParallelXPrefs.804c181c.unsigned\0',
               'requirements_bytes': 148,
@@ -101,14 +101,14 @@ def directories(raw, allow_original=False, image="main"):
             data = raw[page*4096:min((page+1)*4096,limit)]
             if cd[ho+page*hs:ho+(page+1)*hs] != digest(data).digest():
                 bad.append(page)
-        expected_bad = []  # alpha504's original pages are all hash-valid.
+        expected_bad = []  # alpha511's original pages are all hash-valid.
 
         require(bad == expected_bad, 'invalid code pages: '+str((slot,bad)))
         result.append({'slot':slot,'hash_type':ht,'pages':nc,'bad_pages':bad})
     return result, blobs[2]
 
 def original(raw, image="main"):
-    require(sha(raw) == profile(image)["sha256"], 'not exact alpha504 input')
+    require(sha(raw) == profile(image)["sha256"], 'not exact alpha511 input')
     return directories(raw, allow_original=True, image=image)
 
 def verify(source, staged, image="main"):

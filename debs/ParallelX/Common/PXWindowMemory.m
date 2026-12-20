@@ -139,8 +139,6 @@ __attribute__((objc_direct_members))
 @property(nonatomic) NSUInteger consecutiveMismatchSamples;
 @property(nonatomic) NSUInteger clippingSamples;
 @property(nonatomic) NSUInteger persistentMismatchSamples;
-@property(nonatomic) CGRect startModelCard;
-@property(nonatomic) CGRect startShownCard;
 @property(nonatomic) CGRect lastModelCard;
 @property(nonatomic) CGRect lastShownCard;
 @property(nonatomic) CGRect targetCard;
@@ -726,7 +724,6 @@ static double PXWMEdgeSizeError(PXWMRect a,PXWMRect b) {
     CGRect model=card.layer.frame;
     CALayer *presentation=card.layer.presentationLayer;
     CGRect shown=presentation ? presentation.frame : model;
-    if (self.sampleCount==1) { self.startModelCard=model; self.startShownCard=shown; }
     self.lastModelCard=model; self.lastShownCard=shown;
     self.lastCardBounds=card.bounds;
     self.lastCardTransform=card.transform;
@@ -759,14 +756,12 @@ static double PXWMEdgeSizeError(PXWMRect a,PXWMRect b) {
     BOOL measured=PXWMContentGeometryDetailed(context,&content,&expected,&scale,&source);
     PXWMRect shownContent={0},shownExpected={0}; BOOL shownMeasured=NO;
     BOOL contentMismatch=NO,shownMismatch=NO,clipped=NO,canvasMismatch=NO;
-    double modelPX=0,modelSZ=0,presentedPX=0,presentedSZ=0;
     if (measured) {
         self.measuredSamples++; contentMismatch=!PXWMRectNear(content,expected,1);
         self.lastModelContent=content; self.lastModelExpected=expected;
         self.lastCanvas=canvas.bounds.size; self.lastSource=source;
         if ([host isKindOfClass:UIView.class]) self.lastHost=host.bounds.size;
         double px=PXWMEdgePositionError(content,expected),sz=PXWMEdgeSizeError(content,expected);
-        modelPX=px; modelSZ=sz;
         self.maxModelContentPositionDelta=fmax(self.maxModelContentPositionDelta,px);
         self.maxModelContentSizeDelta=fmax(self.maxModelContentSizeDelta,sz);
         if (contentMismatch) self.modelContentMismatchSamples++;
@@ -793,7 +788,6 @@ static double PXWMEdgeSizeError(PXWMRect a,PXWMRect b) {
         if (shownMeasured) {
             double pxShown=PXWMEdgePositionError(shownContent,shownExpected);
             double szShown=PXWMEdgeSizeError(shownContent,shownExpected);
-            presentedPX=pxShown; presentedSZ=szShown;
             self.maxPresentedContentPositionDelta=fmax(self.maxPresentedContentPositionDelta,pxShown);
             self.maxPresentedContentSizeDelta=fmax(self.maxPresentedContentSizeDelta,szShown);
             if (shownMismatch) self.presentedContentMismatchSamples++;
@@ -812,39 +806,6 @@ static double PXWMEdgeSizeError(PXWMRect a,PXWMRect b) {
     self.persistentFault=self.persistentFault || (self.phase>=3 &&
         (clipped || canvasMismatch || (self.targetApplied && targetMismatch) ||
          self.consecutiveMismatchSamples>=3));
-    if (self.phase>=2 && self.sampleCount%PXWMEdgeTraceLogInterval==0) {
-        PXWMLog(context,@"edge_window_trace_sample",@{
-            @"edgeTraceSchema":@1,@"phase":@(self.phase),@"traceID":@(self.traceID),
-            @"sampleIndex":@(self.sampleCount),@"elapsedMs":@(elapsed),
-            @"hasPresentation":@(presentation!=nil),@"cardTween":@(cardTween),
-            @"modelX":@(model.origin.x),@"modelY":@(model.origin.y),
-            @"modelW":@(model.size.width),@"modelH":@(model.size.height),
-            @"cardBoundsW":@(card.bounds.size.width),@"cardBoundsH":@(card.bounds.size.height),
-            @"cardTransformA":@(card.transform.a),@"cardTransformB":@(card.transform.b),
-            @"cardTransformC":@(card.transform.c),@"cardTransformD":@(card.transform.d),
-            @"cardTransformTX":@(card.transform.tx),@"cardTransformTY":@(card.transform.ty),
-            @"windowW":@(self.lastWindowBounds.width),@"windowH":@(self.lastWindowBounds.height),
-            @"screenW":@(self.lastScreenBounds.width),@"screenH":@(self.lastScreenBounds.height),
-            @"shownX":@(shown.origin.x),@"shownY":@(shown.origin.y),
-            @"shownW":@(shown.size.width),@"shownH":@(shown.size.height),
-            @"canvasW":@(canvas.bounds.size.width),@"canvasH":@(canvas.bounds.size.height),
-            @"hostW":@([host isKindOfClass:UIView.class] ? ((UIView *)host).bounds.size.width : 0),
-            @"hostH":@([host isKindOfClass:UIView.class] ? ((UIView *)host).bounds.size.height : 0),
-            @"sourceW":@(source.width),@"sourceH":@(source.height),@"modelContentPositionDelta":@(modelPX),
-            @"modelContentSizeDelta":@(modelSZ),@"presentedContentPositionDelta":@(presentedPX),
-            @"presentedContentSizeDelta":@(presentedSZ),@"contentMeasured":@(measured),
-            @"contentX":@(content.x),@"contentY":@(content.y),@"contentW":@(content.width),@"contentH":@(content.height),
-            @"expectedX":@(expected.x),@"expectedY":@(expected.y),@"expectedW":@(expected.width),@"expectedH":@(expected.height),
-            @"presentedMeasured":@(shownMeasured),@"presentedContentX":@(shownContent.x),
-            @"presentedContentY":@(shownContent.y),@"presentedContentW":@(shownContent.width),
-            @"presentedContentH":@(shownContent.height),@"presentedExpectedX":@(shownExpected.x),
-            @"presentedExpectedY":@(shownExpected.y),@"presentedExpectedW":@(shownExpected.width),
-            @"presentedExpectedH":@(shownExpected.height),@"targetKnown":@(self.targetKnown),
-            @"targetApplied":@(self.targetApplied),@"targetX":@(self.targetCard.origin.x),
-            @"targetY":@(self.targetCard.origin.y),@"targetW":@(self.targetCard.size.width),
-            @"targetH":@(self.targetCard.size.height),@"persistentFault":@(self.persistentFault),
-            @"diagIncident":@NO});
-    }
     (void)scale;
     if (self.sampleCount>=PXWMEdgeTraceSampleLimit)
         [self stopWithReason:PXWMEdgeTraceReasonSampleCap];
@@ -883,7 +844,6 @@ static void PXWMScheduleExpansionProbe(PXWMContext *context,unsigned phase) {
         @"edgeTraceSchema":@1,@"phase":@(phase),@"traceID":@(trace.traceID),
         @"traceGeneration":@(trace.generation),@"traceOpenSerial":@(trace.openSerial),
         @"sampleLimit":@(PXWMEdgeTraceSampleLimit),@"durationLimitMs":@(PXWMEdgeTraceDurationMs),
-        @"sampleInterval":@(PXWMEdgeTraceLogInterval),@"hasPresentation":@(p!=nil),
         @"startModelX":@(model.origin.x),@"startModelY":@(model.origin.y),
         @"startModelW":@(model.size.width),@"startModelH":@(model.size.height),
         @"startShownX":@(shown.origin.x),@"startShownY":@(shown.origin.y),

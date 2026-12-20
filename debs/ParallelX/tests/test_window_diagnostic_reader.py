@@ -42,4 +42,73 @@ class WindowDiagnosticReader(unittest.TestCase):
   self.assertEqual(x['phases'],['moved','ended']);self.assertEqual(x['receivers'],['hosted_app_view'])
   self.assertTrue(x['ordinaryNativeOpen']);self.assertEqual(x['remoteReceipt'],'not_measured')
   self.assertEqual(x['applicationResponsiveness'],'not_measured')
+class IndependentInputRingReader(unittest.TestCase):
+ def event(self,event='input_host_arrived',sequence=1,**extra):
+  state={'inputSchema':2,'appHash':88,'openSerial':19,'launchToken':0,'appPID':420,
+         'phaseMask':1,'receiverMask':2,'scenePresent':1,'hostPresent':1,
+         'ignoredAncestors':0,'ancestorDepth':3,'hostInteractive':1,'canvasInteractive':1}
+  state.update(extra)
+  return {'event':event,'session':'input-session','build':'alpha508','pid':1,
+          'time':sequence,'sequence':sequence,'state':state}
+ def write(self,path,value):
+  import plistlib
+  path.write_bytes(plistlib.dumps(value,fmt=plistlib.FMT_BINARY))
+ def test_independent_plist_ring_survives_geometry_rollover_and_cli(self):
+  import json,subprocess,sys,tempfile
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp); recent=root/'recent.plist'; exported=root/'input.plist'
+   self.write(recent,[{'event':'content_geometry_probe','session':'geometry','pid':2,
+       'build':'alpha508','time':9,'sequence':9,'state':{'appHash':4,'openSerial':9}}])
+   older=self.event(sequence=1);latest=self.event('input_host_dispatch',sequence=2,receiverAfterKnown=1,receiverAfterMask=2)
+   self.write(exported,[older,latest])
+   loaded=r.load_input(exported)
+   summary=r.summarize(r.load(recent),None,loaded)
+   self.assertEqual(len(summary['groups']),1)
+   ring=summary['inputRing'];self.assertEqual(ring['recordCount'],2)
+   self.assertEqual(ring['groups'][0]['session'],'input-session')
+   self.assertEqual([e['evidenceSource'] for e in ring['groups'][0]['events']],['input_ring','input_ring'])
+   self.assertEqual(ring['source'],'input_ring')
+   run=subprocess.run([sys.executable,str(P),'--recent',str(recent),'--input',str(exported)],capture_output=True,text=True)
+   self.assertEqual(run.returncode,0,run.stderr)
+   self.assertEqual(json.loads(run.stdout)['inputRing']['recordCount'],2)
+ def test_input_limits_and_schema_are_refused(self):
+  import tempfile
+  with tempfile.TemporaryDirectory() as tmp:
+   p=Path(tmp)/'input.plist'
+   self.write(p,[self.event(sequence=i) for i in range(65)])
+   with self.assertRaisesRegex(ValueError,'64 records'):r.load_input(p)
+   p.write_bytes(b'x'*(r.INPUT_RING_BYTES+1))
+   with self.assertRaisesRegex(ValueError,'96 KiB'):r.load_input(p)
+   self.write(p,[{'event':'input_host_arrived','state':{'inputSchema':1}}])
+   with self.assertRaisesRegex(ValueError,'inputSchema 2'):r.load_input(p)
+   self.write(p,[{'event':'input_host_arrived','state':{'inputSchema':2,'private':['nested']}}])
+   with self.assertRaisesRegex(ValueError,'scalar numbers'):r.load_input(p)
+ def test_null_malformed_and_empty_exports(self):
+  import tempfile
+  with tempfile.TemporaryDirectory() as tmp:
+   p=Path(tmp)/'input.json'
+   p.write_text('null')
+   with self.assertRaisesRegex(ValueError,'event array'):r.load_input(p)
+   p.write_text('{not-json')
+   with self.assertRaisesRegex(ValueError,'malformed'):r.load_input(p)
+   p.write_text('[]')
+   self.assertEqual(r.load_input(p),[])
+ def test_old_summarize_call_is_unchanged_without_input(self):
+  out=r.summarize([{'event':'content_geometry_probe','session':'s','pid':1,'time':1,
+      'sequence':1,'state':{'appHash':2,'openSerial':3}}])
+  self.assertNotIn('inputRing',out)
+ def test_pre_without_post_or_binding_is_unknown(self):
+  ring=r.summarize_input([self.event()]);group=ring['groups'][0]
+  self.assertEqual(group['coverage'],{'binding':'UNKNOWN','hooks':'UNKNOWN',
+      'preDispatch':'observed','postDispatch':'UNKNOWN'})
+  event=group['events'][0]
+  self.assertEqual(event['phases'],['began'])
+  self.assertEqual(event['remoteReceipt'],'not_measured')
+  self.assertIn('scrolling are not proven',group['interpretation'])
+ def test_suppressed_and_dropped_counts_mark_incomplete_evidence(self):
+  group=r.summarize_input([self.event(suppressedMoves=4,droppedRecords=2)])["groups"][0]
+  self.assertTrue(group['incompleteEvidence'])
+  self.assertIn('rate_limited_or_dropped_records',group['incompleteEvidenceReasons'])
+  self.assertEqual({x['field'] for x in group['rateLimitOrDroppedFields']},{'suppressedMoves','droppedRecords'})
+
 if __name__=='__main__':unittest.main(verbosity=2)

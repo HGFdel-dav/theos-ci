@@ -16,7 +16,7 @@ class InputPolicy(unittest.TestCase):
  def test_real_policy(self):
   r=self.exercise();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('INPUT_POLICY_PASS',r.stdout)
  def test_compiled_policy_faults_rejected(self):
-  for a,b in [('r->used>=8','r->used>=999'),('!r->initialized','!r->start'),
+  for a,b in [('r->used>=PXInputRateLimit','r->used>=999'),('!r->initialized','!r->start'),
     ('registered && exactWindow && exactCanvas && exactBundle && observedSerial &&','registered && exactWindow && exactCanvas && observedSerial &&'),
     ('observedSerial==currentSerial','true'),('return registered && scheduled && scheduled==current;','return scheduled && scheduled==current;'),
     ('end>=start ?','true ?')]:
@@ -29,5 +29,8 @@ class InputPolicy(unittest.TestCase):
                    'state[@"remoteReceiptKnown"]=@NO','state[@"appResponsivenessKnown"]=@NO','state[@"hostPhaseKnown"]=@NO']:
    self.assertIn(required,s)
   self.assertEqual(s.count('PXInputOriginalSendEvent(self,command,event)'),1)
-  self.assertIn('PXInputTarget(bundle)',s)
+  self.assertNotIn('PXInputTarget(bundle)',s)
+  self.assertIn('inputDiagnostic:event details:state',s)
+  self.assertIn('state[@"inputSchema"]=@2',s)
+  self.assertIn('PXInputRateLimit=2', (ROOT/'Common/PXWindowInputPolicy.h').read_text())
 if __name__=='__main__':unittest.main(verbosity=2)

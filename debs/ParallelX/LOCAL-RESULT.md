@@ -1,20 +1,18 @@
-# alpha504 + clone0.132｜边缘窗口几何诊断｜仅源代码推送，跳过 CI（未出包/未安装）
+# alpha504 + clone0.132｜边缘窗口几何诊断｜已云编验包；未安装
 
 - 用户原包：`0.1.0~alpha504` / `iphoneos-arm64e`，DEB SHA-256 `932c1896fd48599b9233feac6892e36c1a5fbcecfcf5ead357535ea46d03a377`。候选：`0.1.0~alpha504+clone0.132`。
 - 16 个原版载荷与 alpha504 manifest 逐字节哈希一致；alpha501 原版 16 文件、历史 manifest 及交付基线均保留。
 - 生产范围：alpha504 接入继续保留 `externalOpenApplication:source:` 双对象类方法，未盲目挂接改名的 preview selector。沿用此前两处 `clone0.130`→`clone0.132` 诊断版本标签；本轮额外在 `Common/PXWindowMemory.m` 增加被动边缘窗口几何观察，不改变窗口布局、目标帧、保存与手势分发策略。
 - 新诊断只在现有诊断开关开启时对停靠/展开转场进行短期采样：最多 2500 ms、300 样本、每 12 样本写一次诊断事件、最多 4 段同时活动。使用 CADisplayLink 观察卡片 model/presentation frame、内容矩形、目标帧与画布几何；不截图、不读取 App 内容、不主动修改布局。候选代码尚未运行在手机上。
-- 本地验证：`checks/validate-alpha504-edge-trace-final2.log` 退出码 0，379 项中 344 项执行通过、35 项受平台条件跳过、0 失败；ABI 8 项检查、诊断/读取器定向测试及窗口记忆/生命周期定向测试通过（Apple 原生存储执行分别跳过）。完整 iOS 15.5 SDK 目标语法夹具通过；没有 Apple Foundation 原生执行、Theos arm64e 构建、签名、DEB 验包或真机验收。
-- 首次完整门禁发现连续性适配器的源码提取测试未纳入新详细几何函数及轨迹接口声明；加入真实函数提取和类接口后，单项严格语法测试及全量门禁均通过。第一次失败日志保留为 `checks/validate-alpha504-edge-trace-final.log`，最终成功为 `checks/validate-alpha504-edge-trace-final2.log`。
-- alpha501 快照、旧16项 vendor 和manifest均保留；活动打包基线仍为alpha504。
-
-## 贴边小窗日志复核（根因未定）
+- 云构建/DEB 验包：GitHub Actions 唯一 run `50425206097` attempt 1，success；源码提交 `9f88ae05874df116edd0d15b27a6d9ba81a6d8fd`；roothide arm64e job `155584962302` 成功。交付目录 `/var/minis/attachments/ParallelX-0.132-edge-trace/`：DEB 569,740 B，SHA-256 `b71c389b8872af64c7930b49b389e6f0b7f06efc5facaa490cfd0f9669d2d607`；源码 ZIP 280 文件，SHA-256 `0f44b166c56075ee35ff106a6a74e0722db84b872fffddfd1c59217d9a66cc3c`。GitHub artifact 1,238,224 B，SHA `a2bf738d6c5ff71a85a164c0bcf48e5356de46491f6e15233d0e59645e3d8cff` 与 digest 一致。
+- 验包：包名/版本/架构/依赖匹配；16项 alpha504 vendor 保真；Root.plist 仅新增两行、原行保留；RootHide postinst 路径、权限和不自动重启检查通过；CI与本机独立签名页核验一致，两个新 dylib 的 arm64e PAC 静态检查无问题。交付目录5文件 SHA256SUMS 全通过。
+- 未安装、未写设备、未注销或重启。真机加载、诊断落盘和窗口视觉效果尚未验证。
 最新只读归档 `device-logs/window-memory-incidents-latest.plist`（SHA-256 `12d323fa27b5a220a6739166442ecfcf4ef0bdb33dc3af1f0480dbad441033ea`）有 4 次 OpenMinis 贴边展开相关异常，均记为 `content_sync_queued`。接下来的主线程回调均为 `content_sync_already_matched`，约 0.25–0.27 秒后窗口几何复核 `matches=true`。异常瞬间的 `shownX/Y/W/H` 来自卡片 presentation frame（正在屏幕上显示的动画帧），不是 App 内容矩形；此时可见卡片还保持约 56×121 点贴边小窗尺寸，而模型窗口已在切回展开目标。内容矩形约 307×664 或 312×675 点，目标错配/裁剪标记为 false。
 
 这些记录支持“展开过渡帧被采样”的解释，没有证明稳定状态下 App 内容仍错位；但也没有屏幕录制、用户所指 App/手势或动画结束时的目视验收，不能排除真实视觉 bug。**未改布局、未宣称修好。**
 
 ## 边界与下一步
-本次授权仅覆盖源码推送，提交会跳过 push 工作流；完整 Apple 原生行为执行、Theos arm64e 构建、签名、DEB 验包、安装加载和 UIKit 真机效果仍未验证。单独确认后才可启动云编/验包；安装仍需另行确认。候选未装入手机，因此下一次复现暂时不会产生新增采样。旧日志中的错位根因仍未定，本地诊断不等于修复。
+完整 Apple/CI arm64e 构建及 DEB 静态验包已完成；Apple Foundation 原生行为执行、设备安装加载和 UIKit 真机显示效果仍未验证。DEB 尚未安装，下一次复现不会产生新增采样。错位根因仍未定，本地诊断不等于修复。
 
 ---
 

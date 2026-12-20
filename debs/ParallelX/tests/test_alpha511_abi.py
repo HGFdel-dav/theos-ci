@@ -1,12 +1,12 @@
-"""Pinned alpha504 Objective-C metadata checks; not runtime/UIKit acceptance."""
+"""Pinned alpha511 Objective-C metadata checks; not runtime/UIKit acceptance."""
 import hashlib
 import struct
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN = ROOT / "vendor/alpha504/Library/MobileSubstrate/DynamicLibraries/ParallelX.dylib"
-EXPECTED_SHA = "2c323ddc0f4de900775b74859e25e5ed5ced92e387389fd8294d74f9d3061307"
+MAIN = ROOT / "vendor/alpha511/Library/MobileSubstrate/DynamicLibraries/ParallelX.dylib"
+EXPECTED_SHA = "743ab3f07cbb03f4797859eaae4e9d061aa9dabbe9b5b55e83490b812f6e5019"
 
 
 class MachO:
@@ -88,13 +88,13 @@ class MachO:
         return found
 
 
-class Alpha504ABI(unittest.TestCase):
+class Alpha511ABI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.image = MachO(MAIN)
         cls.classes = cls.image.classes()
 
-    def test_original_image_is_exact_user_supplied_alpha504(self):
+    def test_original_image_is_exact_user_supplied_alpha511(self):
         self.assertEqual(hashlib.sha256(self.image.data).hexdigest(), EXPECTED_SHA)
         self.assertEqual(len(self.classes), 20)
 
@@ -105,7 +105,7 @@ class Alpha504ABI(unittest.TestCase):
                          self.image.methods(self.classes["PXPanelEntry"]))
         self.assertNotIn("externalOpenApplication:", methods)
 
-    def test_alpha504_launch_view_selector_replaces_launch_image_selector(self):
+    def test_alpha511_launch_view_selector_replaces_launch_image_selector(self):
         methods = self.image.methods(self.classes["PXSceneBridge"])
         self.assertEqual(methods.get("launchViewForApplication:size:"), "@40@0:8@16{CGSize=dd}24")
         self.assertNotIn("launchImageForApplication:size:", methods)
@@ -138,13 +138,24 @@ class Alpha504ABI(unittest.TestCase):
     def test_both_diagnostic_writers_match_the_package(self):
         import re
         version = (ROOT / 'control').read_text().split('Version: ')[1].splitlines()[0]
-        self.assertEqual(version, '0.1.0~alpha504+clone0.132')
+        self.assertEqual(version, '0.1.0~alpha511+clone0.133')
         for filename in ('PXWindowMemoryStore.m', 'PXCloneLaunch.m'):
             writer = (ROOT / 'Common' / filename).read_text()
             self.assertEqual(re.findall(r'@"build"\s*:\s*@"(clone[0-9.]+)"', writer),
                              [version.split('+')[-1]], filename)
 
-    def test_clone_adapter_uses_observed_alpha504_abi_not_renamed_preview_api(self):
+    def test_alpha511_input_observer_abi_and_new_warm_back_selector(self):
+        scene=self.image.methods(self.classes["PXSceneBridge"])
+        self.assertEqual(scene.get("setHostedInteractionEnabled:"), "v20@0:8B16")
+        self.assertEqual(scene.get("foregroundScene:"), "B24@0:8@16")
+        self.assertEqual(scene.get("scene:didUpdateClientSettingsWithDiff:oldClientSettings:transitionContext:"),
+                         "v48@0:8@16@24@32@40")
+        panel=self.image.methods(self.classes["PXSceneBridge"], class_methods=True)
+        self.assertEqual(panel.get("warmBackForBundleID:"), "v24@0:8@16")
+        self.assertEqual(panel.get("performBackForBundleID:completion:"), "v32@0:8@16@?24")
+        self.assertNotIn("performBackForBundleID:completion:", self.image.methods(self.classes["PXSceneBridge"]))
+
+
         source = "\n".join(p.read_text() for p in
                           [ROOT / "Tweak.xm", *(ROOT / "Common").glob("*.m")])
         self.assertIn('externalOpenApplication:source:', source)
