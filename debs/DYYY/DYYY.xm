@@ -7848,34 +7848,34 @@ static NSHashTable *processedParentViews = nil;
 
 - (void)didMoveToWindow {
     %orig;
-    DYYYPPLifecycle(self, "did-move-window");
+    DYYYPPLifecycle((UIView *)self, "did-move-window");
 }
 
 - (void)didMoveToSuperview {
     %orig;
-    DYYYPPLifecycle(self, "did-move-superview");
+    DYYYPPLifecycle((UIView *)self, "did-move-superview");
 }
 
 - (void)setHidden:(BOOL)hidden {
     %orig;
-    DYYYPPLifecycle(self, hidden ? "set-hidden-yes" : "set-hidden-no");
+    DYYYPPLifecycle((UIView *)self, hidden ? "set-hidden-yes" : "set-hidden-no");
 }
 
 - (void)setAlpha:(CGFloat)alpha {
     %orig;
-    DYYYPPLifecycle(self, "set-alpha");
+    DYYYPPLifecycle((UIView *)self, "set-alpha");
 }
 
 - (void)layoutSubviews {
-    DYYYPPLifecycle(self, "layout-before");
+    DYYYPPLifecycle((UIView *)self, "layout-before");
     %orig;
 
     if (DYYYGetBool(@"DYYYHideLiveView")) {
         self.hidden = YES;
-        DYYYPPLifecycle(self, "layout-after-plugin-hide");
+        DYYYPPLifecycle((UIView *)self, "layout-after-plugin-hide");
         return;
     }
-    DYYYPPLifecycle(self, "layout-after");
+    DYYYPPLifecycle((UIView *)self, "layout-after");
 }
 
 %end
@@ -12855,16 +12855,16 @@ static void findTargetViewInView(UIView *view) {
 %group DYYYPreviewPathEvents
 %hook UIControl
 - (void)sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event {
-    DYYYPPAction(self, action, target, "before");
+    DYYYPPAction((UIControl *)self, action, target, "before");
     %orig;
-    DYYYPPAction(self, action, target, "after");
+    DYYYPPAction((UIControl *)self, action, target, "after");
 }
 %end
 %hook UIWindow
 - (void)sendEvent:(UIEvent *)event {
-    DYYYPPTouch(self, event, "before");
+    DYYYPPTouch((UIWindow *)self, event, "before");
     %orig;
-    DYYYPPTouch(self, event, "after");
+    DYYYPPTouch((UIWindow *)self, event, "after");
 }
 %end
 %end
