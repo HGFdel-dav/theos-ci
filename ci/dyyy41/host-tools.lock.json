@@ -1,0 +1,198 @@
+{
+  "bottles": [
+    {
+      "bytes": 4874042,
+      "formula_sha256": "015fea44f53e89696a6f3fbd5ef26dd7dda6a3566d1f4d54744db471bf5f2f65",
+      "formula_url": "https://raw.githubusercontent.com/Homebrew/homebrew-core/44d2d53a83b639038c1806cc50f3b5cef2c5ac4a/Formula/d/dpkg.rb",
+      "macho": {
+        "cpu": "0x1000007",
+        "kind": 2,
+        "libraries": [
+          [
+            "0xc",
+            "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+          ],
+          [
+            "0xc",
+            "/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices"
+          ],
+          [
+            "0xc",
+            "/usr/lib/libz.1.dylib"
+          ],
+          [
+            "0xc",
+            "@@HOMEBREW_PREFIX@@/opt/xz/lib/liblzma.5.dylib"
+          ],
+          [
+            "0xc",
+            "/usr/lib/libbz2.1.0.dylib"
+          ],
+          [
+            "0xc",
+            "@@HOMEBREW_PREFIX@@/opt/libmd/lib/libmd.0.dylib"
+          ],
+          [
+            "0xc",
+            "@@HOMEBREW_PREFIX@@/opt/gettext/lib/libintl.8.dylib"
+          ],
+          [
+            "0xc",
+            "/usr/lib/libSystem.B.dylib"
+          ]
+        ],
+        "platform": [
+          [
+            "0x32",
+            [
+              1,
+              917504
+            ]
+          ]
+        ],
+        "rpaths": []
+      },
+      "member": "dpkg/1.23.7/libexec/bin/dpkg-deb",
+      "member_bytes": 166712,
+      "member_sha256": "0dc36ac992f000b0bcfd01e0557fa53f6d403659069db67fcf931d2ed5439bff",
+      "name": "dpkg",
+      "output": "bin/dpkg-deb",
+      "sha256": "895d9265c24b7011e3ed1f31ba8450b01a2310b41e3257d02bd871f7e290e151",
+      "target": "sonoma-x86_64",
+      "url": "https://ghcr.io/v2/homebrew/core/dpkg/blobs/sha256:895d9265c24b7011e3ed1f31ba8450b01a2310b41e3257d02bd871f7e290e151",
+      "version": "1.23.7"
+    },
+    {
+      "bytes": 101507,
+      "formula_sha256": "ff573836d5aee96b9bc2545dd88aeffa208dca26fd3872e8ada04e0a436ef1e4",
+      "formula_url": "https://raw.githubusercontent.com/Homebrew/homebrew-core/44d2d53a83b639038c1806cc50f3b5cef2c5ac4a/Formula/lib/libmd.rb",
+      "macho": {
+        "cpu": "0x1000007",
+        "kind": 6,
+        "libraries": [
+          [
+            "0xd",
+            "@@HOMEBREW_PREFIX@@/opt/libmd/lib/libmd.0.dylib"
+          ],
+          [
+            "0xc",
+            "/usr/lib/libSystem.B.dylib"
+          ]
+        ],
+        "platform": [
+          [
+            "0x32",
+            [
+              1,
+              917504
+            ]
+          ]
+        ],
+        "rpaths": []
+      },
+      "member": "libmd/1.2.0/lib/libmd.0.dylib",
+      "member_bytes": 65048,
+      "member_sha256": "c756c3e274cc76b3a2daff3050e2dff741be6f28c06199107609a0d6b593acbe",
+      "name": "libmd",
+      "output": "lib/libmd.0.dylib",
+      "sha256": "6197fba0dd8a2a9b32bb252e0fefcc2f5d1a981d17ba0e404075c3549d18e8d1",
+      "target": "sonoma-x86_64",
+      "url": "https://ghcr.io/v2/homebrew/core/libmd/blobs/sha256:6197fba0dd8a2a9b32bb252e0fefcc2f5d1a981d17ba0e404075c3549d18e8d1",
+      "version": "1.2.0"
+    },
+    {
+      "bytes": 751086,
+      "formula_sha256": "921db7ab1bdeb7b163d1167289602bc6a9ce36b6c36a1c6c41db725b70780514",
+      "formula_url": "https://raw.githubusercontent.com/Homebrew/homebrew-core/44d2d53a83b639038c1806cc50f3b5cef2c5ac4a/Formula/x/xz.rb",
+      "macho": {
+        "cpu": "0x1000007",
+        "kind": 6,
+        "libraries": [
+          [
+            "0xd",
+            "@@HOMEBREW_PREFIX@@/opt/xz/lib/liblzma.5.dylib"
+          ],
+          [
+            "0xc",
+            "/usr/lib/libSystem.B.dylib"
+          ]
+        ],
+        "platform": [
+          [
+            "0x32",
+            [
+              1,
+              917504
+            ]
+          ]
+        ],
+        "rpaths": []
+      },
+      "member": "xz/5.8.3/lib/liblzma.5.dylib",
+      "member_bytes": 145488,
+      "member_sha256": "baf89cf100b1a67bdbd238a1f94822795ee23741cb0c7a5c953dacf3f5b71bf3",
+      "name": "xz",
+      "output": "lib/liblzma.5.dylib",
+      "sha256": "fcd2df6962b5b94ef14232d02df71ee0b329482c2d8478942e07287f016ebe73",
+      "target": "sonoma-x86_64",
+      "url": "https://ghcr.io/v2/homebrew/core/xz/blobs/sha256:fcd2df6962b5b94ef14232d02df71ee0b329482c2d8478942e07287f016ebe73",
+      "version": "5.8.3"
+    },
+    {
+      "bytes": 10215254,
+      "formula_sha256": "755f50e469476b90c7174d386ff37dc59239dcc3dbfd792e3ec552c053b94154",
+      "formula_url": "https://raw.githubusercontent.com/Homebrew/homebrew-core/44d2d53a83b639038c1806cc50f3b5cef2c5ac4a/Formula/g/gettext.rb",
+      "macho": {
+        "cpu": "0x1000007",
+        "kind": 6,
+        "libraries": [
+          [
+            "0xd",
+            "@@HOMEBREW_PREFIX@@/opt/gettext/lib/libintl.8.dylib"
+          ],
+          [
+            "0xc",
+            "/usr/lib/libiconv.2.dylib"
+          ],
+          [
+            "0xc",
+            "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+          ],
+          [
+            "0xc",
+            "/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices"
+          ],
+          [
+            "0xc",
+            "/usr/lib/libSystem.B.dylib"
+          ]
+        ],
+        "platform": [
+          [
+            "0x32",
+            [
+              1,
+              917504
+            ]
+          ]
+        ],
+        "rpaths": []
+      },
+      "member": "gettext/1.0/lib/libintl.8.dylib",
+      "member_bytes": 189872,
+      "member_sha256": "ccc00178c4a03f3e9b1b515ae288db973ed872ca7ab967e25052f2c23aedceec",
+      "name": "gettext",
+      "output": "lib/libintl.8.dylib",
+      "sha256": "2cc112cce103be3beb13cc8ba67f521d4e972c4082fd69868d34920d63120c09",
+      "target": "sonoma-x86_64",
+      "url": "https://ghcr.io/v2/homebrew/core/gettext/blobs/sha256:2cc112cce103be3beb13cc8ba67f521d4e972c4082fd69868d34920d63120c09",
+      "version": "1.0"
+    }
+  ],
+  "formula_commit": "44d2d53a83b639038c1806cc50f3b5cef2c5ac4a",
+  "host": "macos-15-intel",
+  "purpose": "dpkg-deb validation only; no package installation or iOS compilation",
+  "schema": 1,
+  "system_tar": "/usr/local/opt/gnu-tar/bin/gtar",
+  "system_tar_version": "1.35"
+}
