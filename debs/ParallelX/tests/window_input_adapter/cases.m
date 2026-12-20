@@ -79,6 +79,35 @@ static void PXIFakeValidateLogs(void) {
     CHECK(PXIFakeForbiddenReads==0);
 }
 
+// Check each new pair, not just the tail: two records from different windows
+// must never satisfy one assertion. The expected end is the cumulative count.
+static void PXIFakeExpectHostPair(NSUInteger end, uint64_t serial, NSString *bundle, UITouchPhase phase) {
+    CHECK(end>=2);
+    if (PXIFakeEvents.count!=end || PXIFakeDetails.count!=end) {
+        fprintf(stderr,"pair serial=%llu expected=%lu events=%lu details=%lu\n",
+                (unsigned long long)serial,(unsigned long)end,
+                (unsigned long)PXIFakeEvents.count,(unsigned long)PXIFakeDetails.count);
+    }
+    CHECK(PXIFakeEvents.count==end); CHECK(PXIFakeDetails.count==end);
+    CHECK([PXIFakeEvents[end-2] isEqual:@"input_host_arrived"]);
+    CHECK([PXIFakeEvents[end-1] isEqual:@"input_host_dispatch"]);
+    for (NSUInteger i=end-2; i<end; ++i) {
+        NSDictionary *record=PXIFakeDetails[i];
+        CHECK([record[@"openSerial"] isEqual:@(serial)]);
+        CHECK([record[@"appHash"] isEqual:@(PXWMIdentifierHash(bundle.UTF8String))]);
+        CHECK([record[@"inputSchema"] isEqual:@2]);
+        CHECK([record[@"phaseMask"] isEqual:@(1u<<(unsigned)phase)]);
+        CHECK([record[@"receiverMask"] isEqual:@2]);
+        CHECK([record[@"touchCount"] isEqual:@1]);
+    }
+    CHECK(PXIFakeDetails[end-2][@"dispatchReturned"]==nil);
+    NSDictionary *done=PXIFakeLastDispatch();
+    CHECK([done[@"dispatchReturned"] isEqual:@YES]);
+    CHECK([done[@"bindingCurrentAfter"] isEqual:@YES]);
+    CHECK([done[@"receiverAfterKnown"] isEqual:@YES]);
+    CHECK([done[@"receiverAfterMask"] isEqual:@2]);
+}
+
 static void PXIFakeCaseScope(void) {
     PXIFakeRig *wx=PXIFakeMake(@"com.tencent.xin");
     PXIFakeRig *qq=PXIFakeMake(@"com.tencent.mqq");
@@ -89,15 +118,19 @@ static void PXIFakeCaseScope(void) {
     PXIFakeClearLogs();
     PXIFakeBind(wx,11); PXIFakeBind(qq,12); CHECK(PXIFakeJobs.count==3);
     CHECK(PXIFakeDetails.count==2); PXIFakeValidateLogs(); PXIFakeClearLogs();
+    // The beta bundle now participates too. All three windows share this log.
+    PXIFakeWrites=0;
     PXIFakeEvent *otherEvent=PXIFakeEventFor(other,other.host,UITouchPhaseBegan);
     CHECK(PXIFakeSend(other.window,otherEvent)==nil);
-    CHECK(PXIFakeDetails.count==2); CHECK(otherEvent.reads>0);
-    CHECK(PXIFakeSend(wx.window,event)==nil); CHECK(PXIFakeDetails.count==4);
+    PXIFakeExpectHostPair(2,9,other.bridge.bundleID,UITouchPhaseBegan);
+    CHECK(otherEvent.reads>0);
+    CHECK(PXIFakeSend(wx.window,event)==nil);
+    PXIFakeExpectHostPair(4,11,wx.bridge.bundleID,UITouchPhaseBegan);
     CHECK([PXIFakeLastDispatch()[@"openSerial"] unsignedLongLongValue]==11);
     CHECK(PXIFakeSend(qq.window,PXIFakeEventFor(qq,qq.host,UITouchPhaseBegan))==nil);
-    CHECK(PXIFakeDetails.count==4);
+    PXIFakeExpectHostPair(6,12,qq.bridge.bundleID,UITouchPhaseBegan);
     CHECK([PXIFakeLastDispatch()[@"openSerial"] unsignedLongLongValue]==12);
-    PXIFakeValidateLogs(); PXIFakeClearLogs();
+    CHECK(PXIFakeWrites==0); PXIFakeValidateLogs(); PXIFakeClearLogs();
 
     PXIFakeRig *qx=PXIFakeMake(@"com.crossutility.quantumult-x");
     PXIFakeWrites=0;
@@ -136,9 +169,15 @@ static void PXIFakeCaseForwardExceptions(void) {
     touch.throwReads=NO; r.host.throwReads=YES;
     PXIFakeOriginalException=[NSException exceptionWithName:@"OriginalAndObserverFailure" reason:nil userInfo:nil];
     CHECK(PXIFakeSend(r.window,event)==PXIFakeOriginalException); CHECK(context.exceptions==3);
-    r.host.throwReads=NO; PXIFakeStoreThrows=YES;
+    // Both slots were consumed by the first two sends. Advance the fake
+    // clock so that both of the following sends really reach the failing store.
+    r.host.throwReads=NO; PXIFakeNow+=60.0; PXIFakeStoreThrows=YES;
+    CHECK(PXIFakeStoreThrowCount==0);
     CHECK(PXIFakeSend(r.window,event)==PXIFakeOriginalException); CHECK(PXIFakeDetails.count==0);
+    CHECK(PXIFakeStoreThrowCount==1); CHECK(context.exceptions==4);
     PXIFakeOriginalException=nil; CHECK(PXIFakeSend(r.window,event)==nil);
+    CHECK(PXIFakeStoreThrowCount==2); CHECK(context.exceptions==5);
+    CHECK(PXIFakeEvents.count==0); CHECK(PXIFakeDetails.count==0);
     PXIFakeStoreThrows=NO; CHECK(PXIFakeWrites==0); PXIFakeValidateLogs();
 }
 
@@ -208,7 +247,9 @@ static void PXIFakeCaseCloseGeneration(void) {
     // rather than passing just because their weak reference became nil.
     PXIFakeBind(r,52); PXInputContext *superseded __attribute__((objc_precise_lifetime))=objc_getAssociatedObject(r.bridge,PXInputContextKey);
     NSArray *oldJobs=[PXIFakeJobs copy]; [PXIFakeJobs removeAllObjects];
-    PXIFakeRig *next=PXIFakeMake(@"com.tencent.xin");
+    // The production callback captures its context weakly. Keep the entire
+    // current rig alive until after the delayed assertions under ARC.
+    PXIFakeRig *next __attribute__((objc_precise_lifetime))=PXIFakeMake(@"com.tencent.xin");
     next.bridge=r.bridge; next.bridge.canvas=next.canvas;
     next.bridge.hostView=next.host; next.bridge.keyboardOverlay=next.keyboard;
     PXIFakeBind(next,53); CHECK(!superseded.registered); CHECK(superseded.window==r.window);
@@ -222,9 +263,34 @@ static void PXIFakeCaseCloseGeneration(void) {
     unsigned calls=PXIFakeOriginalCalls; PXIFakeWrites=0;
     PXIFakeDrain([PXIFakeJobs copy]); CHECK(PXIFakeDetails.count==0);
     CHECK(PXIFakeOriginalCalls==calls); CHECK(PXIFakeWrites==0); CHECK(PXIFakeNow==100);
-    for (NSDictionary *note in PXIFakeDetails) CHECK([note[@"openSerial"] unsignedLongLongValue]==53);
     CHECK(PXIFakeSend(next.window,PXIFakeEventFor(next,next.host,UITouchPhaseEnded))==nil);
+    PXIFakeExpectHostPair(2,53,next.bridge.bundleID,UITouchPhaseEnded);
     CHECK([PXIFakeLastDispatch()[@"phaseMask"] unsignedIntValue]==8);
+    CHECK(PXIFakeWrites==0); PXIFakeValidateLogs(); PXIFakeClearLogs();
+
+    // Independent transition: let the current callback become due, with one
+    // observable change. A stale job may not consume the new generation's sample.
+    [PXIFakeJobs removeAllObjects];
+    PXIFakeBind(next,54);
+    CHECK(PXIFakeJobs.count==1);
+    CHECK(([PXIFakeEvents isEqual:@[@"input_superseded",@"input_state"]]));
+    CHECK(PXIFakeDetails.count==2);
+    CHECK([PXIFakeDetails[0][@"openSerial"] isEqual:@53]);
+    CHECK([PXIFakeDetails[1][@"openSerial"] isEqual:@54]);
+    CHECK([PXIFakeDetails[1][@"windowKey"] isEqual:@0]);
+    PXIFakeValidateLogs(); PXIFakeClearLogs();
+    next.window.keyWindow=YES; PXIFakeNow+=1.0;
+    PXIFakeDrain(oldJobs); PXIFakeDrain(closedJobs);
+    CHECK(PXIFakeDetails.count==0);
+    PXIFakeDrain([PXIFakeJobs copy]);
+    CHECK(([PXIFakeEvents isEqual:@[@"input_state"]]));
+    CHECK(PXIFakeDetails.count==1);
+    NSDictionary *follow=PXIFakeDetails[0];
+    CHECK([follow[@"openSerial"] isEqual:@54]);
+    CHECK([follow[@"stage"] isEqual:@2]);
+    CHECK([follow[@"windowKey"] isEqual:@1]);
+    CHECK([follow[@"currentBinding"] isEqual:@YES]);
+    CHECK(PXIFakeOriginalCalls==calls+1); CHECK(PXIFakeWrites==0);
     PXIFakeValidateLogs();
 }
 

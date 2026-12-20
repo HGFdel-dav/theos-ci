@@ -25,6 +25,7 @@ typedef NS_ENUM(NSInteger, UIEventType) { UIEventTypeTouches, UIEventTypeMotion 
 static double PXIFakeNow = 100;
 static NSUInteger PXIFakeForbiddenReads, PXIFakeWrites, PXIFakeHookCalls;
 static BOOL PXIFakeRejectABI, PXIFakeStoreThrows;
+static NSUInteger PXIFakeStoreThrowCount;
 static NSMutableArray<dispatch_block_t> *PXIFakeJobs;
 static NSMutableArray<NSNumber *> *PXIFakeDelays;
 static NSMutableArray<NSString *> *PXIFakeEvents;
@@ -178,7 +179,10 @@ static void PXIFakePoison(void) {
 @implementation PXIFakeStore
 + (instancetype)shared { static PXIFakeStore *store; if (!store) store=[self new]; return store; }
 - (void)diagnostic:(NSString *)event details:(NSDictionary *)details {
-    if (PXIFakeStoreThrows) @throw [NSException exceptionWithName:@"StoreFailure" reason:nil userInfo:nil];
+    if (PXIFakeStoreThrows) {
+        PXIFakeStoreThrowCount++;
+        @throw [NSException exceptionWithName:@"StoreFailure" reason:nil userInfo:nil];
+    }
     [PXIFakeEvents addObject:event]; [PXIFakeDetails addObject:[details copy]];
 }
 - (void)inputDiagnostic:(NSString *)event details:(NSDictionary *)details {

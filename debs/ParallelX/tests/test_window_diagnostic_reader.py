@@ -105,6 +105,39 @@ class IndependentInputRingReader(unittest.TestCase):
   self.assertEqual(event['phases'],['began'])
   self.assertEqual(event['remoteReceipt'],'not_measured')
   self.assertIn('scrolling are not proven',group['interpretation'])
+ def test_current_input_fields_and_window_pairs_survive_plist(self):
+  import tempfile
+  rows=[]
+  for n,(app,serial) in enumerate(((101,9),(202,11),(303,12),(202,53))):
+   common=dict(appHash=app,openSerial=serial,hostDispatch=True,interaction=False,
+               foreground=True,sceneUpdate=False,suppressSelection=-1,movesSuppressed=0)
+   a=self.event('input_host_arrived',2*n+1,**common)
+   b=self.event('input_host_dispatch',2*n+2,bindingCurrentAfter=True,
+                receiverAfterKnown=True,receiverAfterMask=2,dispatchReturned=True,**common)
+   a['build']=b['build']='clone0.133'; rows.extend((a,b))
+  with tempfile.TemporaryDirectory() as tmp:
+   p=Path(tmp)/'ring.plist'; self.write(p,list(reversed(rows)))
+   ring=r.summarize_input(r.load_input(p))
+  self.assertEqual(ring['recordCount'],8); self.assertEqual(len(ring['groups']),4)
+  for i in range(0,8,2):
+   a,b=rows[i:i+2]; s=a['state']
+   group,=[g for g in ring['groups'] if (g['appHash'],g['openSerial'])==
+           (str(s['appHash']),str(s['openSerial']))]
+   self.assertEqual([v['event'] for v in group['events']],['input_host_arrived','input_host_dispatch'])
+   self.assertEqual([v['state'] for v in group['events']],[s,b['state']])
+   for key in ('binding','preDispatch','postDispatch'):
+    self.assertEqual(group['coverage'][key],'observed')
+   for row in group['events']:
+    self.assertEqual(row['remoteReceipt'],'not_measured')
+    self.assertEqual(row['applicationResponsiveness'],'not_measured')
+ def test_current_suppression_counters_are_not_lost(self):
+  for field in ('movesSuppressed','stateSuppressed','suppressed'):
+   for count in (0,3):
+    with self.subTest(field=field,count=count):
+     group,=r.summarize_input([self.event(**{field:count})])['groups']
+     self.assertEqual('rate_limited_or_dropped_records' in group['incompleteEvidenceReasons'],count>0)
+     if count:
+      self.assertIn((field,count),[(x['field'],x['value']) for x in group['rateLimitOrDroppedFields']])
  def test_suppressed_and_dropped_counts_mark_incomplete_evidence(self):
   group=r.summarize_input([self.event(suppressedMoves=4,droppedRecords=2)])["groups"][0]
   self.assertTrue(group['incompleteEvidence'])
