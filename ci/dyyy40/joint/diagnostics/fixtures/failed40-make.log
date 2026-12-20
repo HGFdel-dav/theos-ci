@@ -1,0 +1,47 @@
+[0;36m==> [1;36mNotice:[m Build may be slow as Theos isn’t using all available CPU cores on this computer. Consider upgrading GNU Make: https://theos.dev/docs/parallel-building
+[1;31m> [1;3;39mMaking all for tweak DYYY…[m
+[0;32m==> [1;39mCompiling DYYYFullscreenCoordinator.m (arm64)…[m
+[1mDYYYFullscreenCoordinator.m:32:17: [0m[0;1;31merror: [0m[1mcall to undeclared function 'object_getClass'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration][0m
+   32 |     Class cls = object_getClass(view);[0m
+      | [0;1;32m                ^
+[0m[1mDYYYFullscreenCoordinator.m:32:17: [0m[0;1;31merror: [0m[1mdeclaration of 'object_getClass' must be imported from module 'ObjectiveC.runtime' before it is required[0m
+[1m/Users/runner/work/_temp/dyyy-theos/sdks/iPhoneOS15.5.sdk/usr/include/objc/runtime.h:113:1: [0m[0;1;36mnote: [0mdeclaration here is not visible[0m
+  113 | object_getClass(id _Nullable obj) [0m
+      | [0;1;32m^
+[0m[1mDYYYFullscreenCoordinator.m:32:17: [0m[0;1;31merror: [0m[1mconflicting types for 'object_getClass'[0m
+   32 |     Class cls = object_getClass(view);[0m
+      | [0;1;32m                ^
+[0m[1m/Users/runner/work/_temp/dyyy-theos/sdks/iPhoneOS15.5.sdk/usr/include/objc/runtime.h:113:1: [0m[0;1;36mnote: [0mprevious declaration is here[0m
+  113 | object_getClass(id _Nullable obj) [0m
+      | [0;1;32m^
+[0m[1mDYYYFullscreenCoordinator.m:33:64: [0m[0;1;31merror: [0m[1mcall to undeclared function 'class_getSuperclass'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration][0m
+   33 |     for (unsigned depth = 0; cls && depth < 12; depth++, cls = class_getSuperclass(cls)) {[0m
+      | [0;1;32m                                                               ^
+[0m[1mDYYYFullscreenCoordinator.m:33:64: [0m[0;1;31merror: [0m[1mdeclaration of 'class_getSuperclass' must be imported from module 'ObjectiveC.runtime' before it is required[0m
+[1m/Users/runner/work/_temp/dyyy-theos/sdks/iPhoneOS15.5.sdk/usr/include/objc/runtime.h:395:1: [0m[0;1;36mnote: [0mdeclaration here is not visible[0m
+  395 | class_getSuperclass(Class _Nullable cls) [0m
+      | [0;1;32m^
+[0m[1mDYYYFullscreenCoordinator.m:33:64: [0m[0;1;31merror: [0m[1mconflicting types for 'class_getSuperclass'[0m
+   33 |     for (unsigned depth = 0; cls && depth < 12; depth++, cls = class_getSuperclass(cls)) {[0m
+      | [0;1;32m                                                               ^
+[0m[1m/Users/runner/work/_temp/dyyy-theos/sdks/iPhoneOS15.5.sdk/usr/include/objc/runtime.h:395:1: [0m[0;1;36mnote: [0mprevious declaration is here[0m
+  395 | class_getSuperclass(Class _Nullable cls) [0m
+      | [0;1;32m^
+[0m[1mDYYYFullscreenCoordinator.m:34:28: [0m[0;1;31merror: [0m[1mcall to undeclared function 'class_getName'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration][0m
+   34 |         const char *name = class_getName(cls);[0m
+      | [0;1;32m                           ^
+[0m[1mDYYYFullscreenCoordinator.m:34:28: [0m[0;1;31merror: [0m[1mdeclaration of 'class_getName' must be imported from module 'ObjectiveC.runtime' before it is required[0m
+[1m/Users/runner/work/_temp/dyyy-theos/sdks/iPhoneOS15.5.sdk/usr/include/objc/runtime.h:369:1: [0m[0;1;36mnote: [0mdeclaration here is not visible[0m
+  369 | class_getName(Class _Nullable cls) [0m
+      | [0;1;32m^
+[0m[1mDYYYFullscreenCoordinator.m:34:28: [0m[0;1;31merror: [0m[1mconflicting types for 'class_getName'[0m
+   34 |         const char *name = class_getName(cls);[0m
+      | [0;1;32m                           ^
+[0m[1m/Users/runner/work/_temp/dyyy-theos/sdks/iPhoneOS15.5.sdk/usr/include/objc/runtime.h:369:1: [0m[0;1;36mnote: [0mprevious declaration is here[0m
+  369 | class_getName(Class _Nullable cls) [0m
+      | [0;1;32m^
+[0m9 errors generated.
+make[3]: *** [/Users/runner/work/_temp/dyyy29-build-roothide/debs/DYYY/.theos/obj/arm64/DYYYFullscreenCoordinator.m.c7bcf702.o] Error 1
+make[2]: *** [/Users/runner/work/_temp/dyyy29-build-roothide/debs/DYYY/.theos/obj/arm64/DYYY.dylib] Error 2
+make[1]: *** [internal-library-all_] Error 2
+make: *** [DYYY.all.tweak.variables] Error 2
