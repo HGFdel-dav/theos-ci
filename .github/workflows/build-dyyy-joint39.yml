@@ -1,7 +1,7 @@
 name: DYYY 41.1.39 live preview + joint repair DEB once
 on:
   push:
-    branches: [dyyy-deb-41.1.39-live-diag-20261220]
+    branches: [dyyy-deb-41.1.39-runtime-diag-20261220]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = HGFdel-dav/theos-ci
           test "$GITHUB_EVENT_NAME" = push
-          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.39-live-diag-20261220
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.39-runtime-diag-20261220
           test "$GITHUB_RUN_ATTEMPT" = 1
           python3 -B -S ci/dyyy39/check_config.py > "$RUNNER_TEMP/dyyy39-config.json"
           mkdir test-evidence
@@ -40,7 +40,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: HGFdel-dav/theos-ci
-          ref: 56f179de16ae7e667e8e2807e20189d90b28bc07
+          ref: 597ff6b599595aea839da67483315ab4a026ba8f
           fetch-depth: 0
           persist-credentials: false
           path: source39
@@ -49,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B -S ci/dyyy29/identity.py "$GITHUB_WORKSPACE/source" > test-evidence/SOURCE-29.json
-          python3 -B -S ci/dyyy39/identity.py "$GITHUB_WORKSPACE/source39" > test-evidence/SOURCE-38.json
+          python3 -B -S ci/dyyy39/identity.py "$GITHUB_WORKSPACE/source39" > test-evidence/SOURCE-39.json
       - name: Verify and prepare pinned Intel host package tools
         shell: bash
         run: |
@@ -63,9 +63,9 @@ jobs:
           python3 -B -S ci/dyyy29/test_identity.py --source "$GITHUB_WORKSPACE/source" --output "$GITHUB_WORKSPACE/test-evidence/identity29" > test-evidence/identity29.log 2>&1
           python3 -B -S ci/dyyy29/test_verify_deb.py > test-evidence/deb29-unit.log 2>&1
           python3 -B -S ci/dyyy29/test_pipeline.py > test-evidence/pipeline29-unit.log 2>&1
-          python3 -B -S ci/dyyy39/test_identity.py --source "$GITHUB_WORKSPACE/source39" > test-evidence/identity38.log 2>&1
-          python3 -B -S ci/dyyy39/test_verify_deb.py > test-evidence/deb38-unit.log 2>&1
-          python3 -B -S ci/dyyy39/test_pipeline.py --source "$GITHUB_WORKSPACE/source39" > test-evidence/pipeline38-unit.log 2>&1
+          python3 -B -S ci/dyyy39/test_identity.py --source "$GITHUB_WORKSPACE/source39" > test-evidence/identity39.log 2>&1
+          python3 -B -S ci/dyyy39/test_verify_deb.py > test-evidence/deb39-unit.log 2>&1
+          python3 -B -S ci/dyyy39/test_pipeline.py --source "$GITHUB_WORKSPACE/source39" > test-evidence/pipeline39-unit.log 2>&1
           python3 -B -S ci/dyyy39/joint/test_protocol.py --source "$GITHUB_WORKSPACE/source39" > test-evidence/joint-protocol.log 2>&1
       - name: Run Apple joint repair native and source gates
         shell: bash
@@ -119,14 +119,14 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = push
-          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.39-live-diag-20261220
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.39-runtime-diag-20261220
           test "$GITHUB_RUN_ATTEMPT" = 1
           python3 -B -S ci/dyyy39/check_config.py > "$RUNNER_TEMP/dyyy39-config-linux.json"
       - name: Checkout exact joint repair source
         uses: actions/checkout@v4
         with:
           repository: HGFdel-dav/theos-ci
-          ref: 56f179de16ae7e667e8e2807e20189d90b28bc07
+          ref: 597ff6b599595aea839da67483315ab4a026ba8f
           fetch-depth: 0
           persist-credentials: false
           path: source39
@@ -139,7 +139,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -B -S ci/dyyy39/identity.py "$GITHUB_WORKSPACE/source39" > SOURCE-38.json
+          python3 -B -S ci/dyyy39/identity.py "$GITHUB_WORKSPACE/source39" > SOURCE-39.json
           python3 -B -S ci/dyyy39/verify_delivery.py --source "$GITHUB_WORKSPACE/source39" --artifacts "$GITHUB_WORKSPACE/artifacts" --output "$GITHUB_WORKSPACE/final-verification"
       - name: Upload independent final verification
         uses: actions/upload-artifact@v4

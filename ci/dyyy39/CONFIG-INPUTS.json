@@ -1,21 +1,21 @@
 {
   "branch": "dyyy-deb-41.1.39-runtime-diag-20261220",
-  "config_parent": "50fffb1b7a09e00810f772666fa1a7fb37f777d9",
+  "config_parent": "e9018a1d5f6603b334cae4c8e36512c948f1cf56",
   "files": {
     ".github/workflows/build-dyyy-joint39.yml": {
-      "bytes": 6556,
+      "bytes": 6565,
       "mode": 420,
-      "sha256": "4b175aba63c798bb69b6c23514ee7f48096e398635b306936318eb8a4a335a9c"
+      "sha256": "440d54cffb343f139f44b1e766b37c202449652eb1d505767c1c4489e7965559"
     },
     "ci/dyyy39/BINDING.json": {
       "bytes": 750,
       "mode": 420,
-      "sha256": "534d1bb23b96baa614df37025d6542d803626cc7f1c9092e9fbb0050bdadf8d6"
+      "sha256": "24e5e908a9be51a94d32fb04141e918ec219c0ef737fd34c4e20fbf528c021e4"
     },
     "ci/dyyy39/README.md": {
-      "bytes": 792,
+      "bytes": 819,
       "mode": 420,
-      "sha256": "d078fdf6ab06927c65c808afd501bd8abf8480cc1665d5443f993b2d39c8ebeb"
+      "sha256": "e73855de83af70949f6f401e13a6064e0d1c8958c5d64006ca8594f61c030930"
     },
     "ci/dyyy39/SOURCE-INPUTS.json": {
       "bytes": 270514,
@@ -28,14 +28,14 @@
       "sha256": "3a7e9fd02607777a6adc57c1f95a20622c6c32b3250d3190183cf78e2f089031"
     },
     "ci/dyyy39/build.sh": {
-      "bytes": 4106,
+      "bytes": 4109,
       "mode": 420,
-      "sha256": "2397cc0eccce76c4c968385a362f44251c6eb6b3126283ddb84fce6644dd2d64"
+      "sha256": "d977a07f0a139372070cc731eb3438e57c88bcc3aa674298fc39b6834e89bd05"
     },
     "ci/dyyy39/check_config.py": {
-      "bytes": 6477,
+      "bytes": 6722,
       "mode": 420,
-      "sha256": "e396f4937912a7b5c847ad2d4f3946df1d3fefc0689b30f13c2c673b161413d6"
+      "sha256": "eec6400af3643f18164b2c3f98c1c2103e68b6bbd0ec6beaa15f10fff39d0dba"
     },
     "ci/dyyy39/host-tools.lock.json": {
       "bytes": 6239,
@@ -195,7 +195,7 @@
     "ci/dyyy39/verify_delivery.py": {
       "bytes": 5297,
       "mode": 420,
-      "sha256": "48338693aec81b61882d572fdbabac6e58dade6a165106213347975947be6b8e"
+      "sha256": "7f3c79c2f887cec777d200e9ac8d0bb98a3884a8a6048f5e6d1ca1742e9cdbd1"
     },
     "ci/dyyy39/verify_symbols.py": {
       "bytes": 4292,

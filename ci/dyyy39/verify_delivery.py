@@ -73,7 +73,7 @@ def main():
    v.write_output(out/scheme,source/'debs/DYYY',debs[0],report,image,filtering)
    result['schemes'][scheme]=dict(status='INDEPENDENT_DEB_AND_DSYM_PASS',deb_sha256=report['deb_sha256'],image_sha256=v.sha(image),checksums=checks,dsym=symbols)
   v.require(identity.verify(source)==result['source'],'source changed during independent check')
-  result['status']='BOTH_38_DEBS_INDEPENDENTLY_VERIFIED'
+  result['status']='BOTH_39_DEBS_INDEPENDENTLY_VERIFIED'
  except BaseException as e:
   result.update(status='FAILED_OR_INTERRUPTED',reason=repr(e));raise
  finally:(out/'RESULT.json').write_text(json.dumps(result,indent=2)+'\n')

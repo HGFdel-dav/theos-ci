@@ -5,7 +5,7 @@
     "debs/DYYY/control"
   ],
   "config_branch": "dyyy-deb-41.1.39-runtime-diag-20261220",
-  "config_parent": "50fffb1b7a09e00810f772666fa1a7fb37f777d9",
+  "config_parent": "e9018a1d5f6603b334cae4c8e36512c948f1cf56",
   "history_base": "a9f7fce36d56922dd85ae15aeecc7587307aeb23",
   "package": "com.huami.dyyy",
   "repository": "HGFdel-dav/theos-ci",

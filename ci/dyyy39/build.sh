@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && $(uname -s) == Darwin && $(uname -m) == x86_64 ]]
 [[ ${GITHUB_REPOSITORY:-} == HGFdel-dav/theos-ci && ${GITHUB_EVENT_NAME:-} == push && ${GITHUB_RUN_ATTEMPT:-} == 1 ]]
-[[ ${GITHUB_REF:-} == refs/heads/dyyy-deb-41.1.39-live-diag-20261220 ]]
+[[ ${GITHUB_REF:-} == refs/heads/dyyy-deb-41.1.39-runtime-diag-20261220 ]]
 : "${GITHUB_WORKSPACE:?}" "${RUNNER_TEMP:?}" "${THEOS:?}" "${LDID:?}"
 ROOT="$GITHUB_WORKSPACE"
 CI="$ROOT/ci/dyyy39"
@@ -14,8 +14,8 @@ python3 -B -S -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["sta
 python3 -B -S -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="APPLE_JOINT39_REQUIRED_PASS" and r["native_executed"] and r["source_before_after_exact"]' "$ROOT/test-evidence/joint39/RESULT.json"
 python3 -B -S "$CI/identity.py" "$ROOT/source39" > "$ROOT/test-evidence/SOURCE-BEFORE-BUILD.json"
 # Compile the complete enabled diagnostic helper with the pinned iOS15.5 SDK.
-python3 -B -S "$CI/joint/diagnostics/test_runner.py" --source "$ROOT/source39/debs/DYYY" > "$ROOT/test-evidence/diagnostics38-protocol.log" 2>&1
-python3 -B -S "$CI/joint/diagnostics/run.py" --source "$ROOT/source39/debs/DYYY" --output "$ROOT/test-evidence/diagnostics38" > "$ROOT/test-evidence/diagnostics38.log" 2>&1
+python3 -B -S "$CI/joint/diagnostics/test_runner.py" --source "$ROOT/source39/debs/DYYY" > "$ROOT/test-evidence/diagnostics39-protocol.log" 2>&1
+python3 -B -S "$CI/joint/diagnostics/run.py" --source "$ROOT/source39/debs/DYYY" --output "$ROOT/test-evidence/diagnostics39" > "$ROOT/test-evidence/diagnostics39.log" 2>&1
 # Reuse the previously validated dm.pl owner adaptation, without weakening DEB checks.
 DM="$RUNNER_TEMP/dyyy29-root-owner.pl"
 python3 -B -S "$CI/prepare_dm.py" "$THEOS/vendor/dm.pl/dm.pl" "$DM" "$ROOT/test-evidence/DM-OWNER.json"
