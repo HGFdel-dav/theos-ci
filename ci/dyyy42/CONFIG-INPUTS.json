@@ -1,0 +1,207 @@
+{
+  "branch": "dyyy-deb-41.1.42-carrier-evidence-diag-20261221",
+  "config_parent": "5e6a60faf395ee8daf211efbb5545580dcd6984d",
+  "files": {
+    ".github/workflows/build-dyyy-joint42.yml": {
+      "bytes": 6592,
+      "mode": 420,
+      "sha256": "a386400b6aef0a0fd47ee73c3aa4eadd73d6fe00fce0a0a4feeabf0a81fcca5b"
+    },
+    "ci/dyyy42/BINDING.json": {
+      "bytes": 873,
+      "mode": 420,
+      "sha256": "170ef943b8670a721750c73f033c885b891b56100bff74650fa97b77ba1e630c"
+    },
+    "ci/dyyy42/README.md": {
+      "bytes": 1286,
+      "mode": 420,
+      "sha256": "079428938e1ec5b914d2a28103cd9443b380d9cf771dc5fff19ec6d1811d504f"
+    },
+    "ci/dyyy42/SOURCE-INPUTS.json": {
+      "bytes": 271204,
+      "mode": 420,
+      "sha256": "f5daffe8d3afc9dfdfdf87bf5182ff41f911a4dc70e1977aea985c21a9add5be"
+    },
+    "ci/dyyy42/SOURCE-TREE.json": {
+      "bytes": 381938,
+      "mode": 420,
+      "sha256": "3be180ef6f42827151c2842f7c987de812b8e69dcf7810404abde2d01914e377"
+    },
+    "ci/dyyy42/build.sh": {
+      "bytes": 4118,
+      "mode": 420,
+      "sha256": "efe6de66f19cdbe28b413f8609a4c74f5c7ffa0f404415daef4015d0e79b3bfa"
+    },
+    "ci/dyyy42/check_config.py": {
+      "bytes": 9319,
+      "mode": 420,
+      "sha256": "e2f7ae63367f2f259b8114b2551974b66c6aad7e4b7252addac856bb94d63ae3"
+    },
+    "ci/dyyy42/host-tools.lock.json": {
+      "bytes": 6239,
+      "mode": 420,
+      "sha256": "ec7e985fb8af8acd28decc4facf730283f1316d3573affe1e414e900e0f2fbab"
+    },
+    "ci/dyyy42/identity.py": {
+      "bytes": 6454,
+      "mode": 420,
+      "sha256": "846a593d0ea81e223af6e1a9212c0d041faee6a40e322f873d202ab611272b5e"
+    },
+    "ci/dyyy42/joint/common.py": {
+      "bytes": 1058,
+      "mode": 420,
+      "sha256": "a3f70f5f9f1b1a31d2356e26ace7836de984e808a6f7d40abdfdc0b2292dfa63"
+    },
+    "ci/dyyy42/joint/diagnostics/fixtures/failed42-make.log": {
+      "bytes": 4304,
+      "mode": 420,
+      "sha256": "4e16da46e1c423900e7d5fe6c245353bea3ad73ce78b79e7acdab088d5bb3c5b"
+    },
+    "ci/dyyy42/joint/diagnostics/run.py": {
+      "bytes": 10480,
+      "mode": 420,
+      "sha256": "92befa5233f7ce4c3147c19777d351e22027da53996d174e237e0fa40a9cb20e"
+    },
+    "ci/dyyy42/joint/diagnostics/test_runner.py": {
+      "bytes": 12321,
+      "mode": 420,
+      "sha256": "464cafcd157631cd9a0f5c8364c7f6c0f827c4fb7c1404eb4b8ee575ad8a0b09"
+    },
+    "ci/dyyy42/joint/layout/guard_cases.m": {
+      "bytes": 3603,
+      "mode": 420,
+      "sha256": "61bd15d87a7c7f7a9873b1d38e0a35044c1a5a26297744d3348b711e033cd46d"
+    },
+    "ci/dyyy42/joint/layout/layout_cases.m": {
+      "bytes": 18276,
+      "mode": 420,
+      "sha256": "18648fd4b6fc7d01940e5817e0d05e5a19e12e1a8c774a4e356207b0d2b48ad9"
+    },
+    "ci/dyyy42/joint/layout/native_extra.inc": {
+      "bytes": 3186,
+      "mode": 420,
+      "sha256": "0f5754e53f8fa3a865283017c958fe6deb0f9c83b1b7c93796340adda55218eb"
+    },
+    "ci/dyyy42/joint/layout/preview_cases.m": {
+      "bytes": 5190,
+      "mode": 420,
+      "sha256": "492c409e80f1df5bf7cd99903d11fd592cc729d919c5f5ff63a377651bbd6aa0"
+    },
+    "ci/dyyy42/joint/layout/run.py": {
+      "bytes": 18601,
+      "mode": 420,
+      "sha256": "fd9055e551fa50753325b2a39e9be8f5f916dcdd8354d786e21c52b4012ea3ac"
+    },
+    "ci/dyyy42/joint/release/run.py": {
+      "bytes": 4786,
+      "mode": 420,
+      "sha256": "ea74849278e67fd8cf308a2dc97073a8ba386131ec34d70379ee3e7e1ab45102"
+    },
+    "ci/dyyy42/joint/resources/audit.py": {
+      "bytes": 4264,
+      "mode": 420,
+      "sha256": "2f7a3362c84e74cd33291844f9a90137bb7894509556861067d4a675d6a5426b"
+    },
+    "ci/dyyy42/joint/resources/cases.m": {
+      "bytes": 3825,
+      "mode": 420,
+      "sha256": "24eaebf9eb6097c5c2e380d47e5926f6118000a7efd80a500bae52a51c510953"
+    },
+    "ci/dyyy42/joint/resources/host-native.h": {
+      "bytes": 2114,
+      "mode": 420,
+      "sha256": "292a75e39b042f7c0535124f9806be86056485468a04283fc270baf765dab339"
+    },
+    "ci/dyyy42/joint/resources/host.h": {
+      "bytes": 3097,
+      "mode": 420,
+      "sha256": "0a446a861ad2b0b9e42fbe77f424cc89bca8ba998872c568ba5dbdf6174de817"
+    },
+    "ci/dyyy42/joint/resources/run.py": {
+      "bytes": 12235,
+      "mode": 420,
+      "sha256": "a5c3d760e54b9b14cacc391270f10b019e3dd29bf2f7bc6fa6c021c1ffbdc341"
+    },
+    "ci/dyyy42/joint/run.py": {
+      "bytes": 3981,
+      "mode": 420,
+      "sha256": "1fafb60323dbf8dc8c5a446ffd1edd0535ca28ca37b08ee78edc1cc5469cfbf5"
+    },
+    "ci/dyyy42/joint/settings/audit.py": {
+      "bytes": 7491,
+      "mode": 420,
+      "sha256": "d1e2db538703fde184d6e406728917ff07cf557b57d6f963a86606e07805138b"
+    },
+    "ci/dyyy42/joint/test_protocol.py": {
+      "bytes": 15465,
+      "mode": 420,
+      "sha256": "08c67d2b2efb5a0271a9fc32dd3eba2a0a358f7e2f376656069b96493213c18a"
+    },
+    "ci/dyyy42/prepare_dm.py": {
+      "bytes": 1777,
+      "mode": 420,
+      "sha256": "7dcfbde40d6eb85a2d601070d31ad3de36908d29013cfb69890f5a5b6cb0c013"
+    },
+    "ci/dyyy42/prepare_host_tools.py": {
+      "bytes": 16690,
+      "mode": 420,
+      "sha256": "9f37b3079df6d70d71db121cd64fe1a9e1284d3d6e4d9163a9ee7a9f959f19f0"
+    },
+    "ci/dyyy42/resolve_xcrun_tools.sh": {
+      "bytes": 719,
+      "mode": 493,
+      "sha256": "27f20d320822db37883b1ca6cd373ad77d88a8be1a0d6dd2011ecd5631a64839"
+    },
+    "ci/dyyy42/select_dsym.py": {
+      "bytes": 3718,
+      "mode": 420,
+      "sha256": "9f85663456d679faba58d2bafb6810dfe203b428053405f14185f0a1a91f8f8b"
+    },
+    "ci/dyyy42/setup.sh": {
+      "bytes": 3339,
+      "mode": 493,
+      "sha256": "c73a5c07eb48fcef2c62012a933e03a5f8a0bdb1d8fb0834a80636c59d36c46e"
+    },
+    "ci/dyyy42/test_dm.py": {
+      "bytes": 2190,
+      "mode": 420,
+      "sha256": "b6577b241bd65ec3c2ca8e72189d93c5e10b6b7afaca6c5afb40cc2f844e4c47"
+    },
+    "ci/dyyy42/test_host_tools.py": {
+      "bytes": 13074,
+      "mode": 420,
+      "sha256": "993f952155c0ae5329cb922fcbb23b59b284b0b4c1e5616fa97170cecbbd943a"
+    },
+    "ci/dyyy42/test_identity.py": {
+      "bytes": 2647,
+      "mode": 420,
+      "sha256": "cf57765c8db3d77a7aaf481eabb0b24c0757fa146a674d07f3844f22594f4a91"
+    },
+    "ci/dyyy42/test_pipeline.py": {
+      "bytes": 6218,
+      "mode": 420,
+      "sha256": "34eb4e1dc0749730bd5752ca93bc3fbc10fba9a0047f4357b233dc9df52f6e49"
+    },
+    "ci/dyyy42/test_verify_deb.py": {
+      "bytes": 42617,
+      "mode": 420,
+      "sha256": "28b50063cc7a25755e2e8cf1395a09a7221116cc725d478e598c9e03133b71b7"
+    },
+    "ci/dyyy42/verify_deb.py": {
+      "bytes": 21123,
+      "mode": 420,
+      "sha256": "6167e427b8de71f189a8cb55f2807fc5ffc19869ec2634d64600c32366185aec"
+    },
+    "ci/dyyy42/verify_delivery.py": {
+      "bytes": 5297,
+      "mode": 420,
+      "sha256": "b61e238c5facf3f2de0f561d5ba1c06b6e4ea302c8a6d4b0dbffac4a14c6ff7a"
+    },
+    "ci/dyyy42/verify_symbols.py": {
+      "bytes": 4292,
+      "mode": 420,
+      "sha256": "80c5b1307fbd40e5bdfab6fa82e87b427da21e28ec088a3f6f63a3cf0c58c1c8"
+    }
+  },
+  "source_commit": "add8d9c2fc35abd905acb461d04b4fdb130b1642"
+}
