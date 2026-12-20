@@ -12856,15 +12856,49 @@ static void findTargetViewInView(UIView *view) {
 %hook UIControl
 - (void)sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event {
     DYYYPPAction((UIControl *)self, action, target, "before");
+    DYYYCarrierEvidenceAction((UIControl *)self, action, target, "before");
     %orig;
+    DYYYCarrierEvidenceAction((UIControl *)self, action, target, "after");
     DYYYPPAction((UIControl *)self, action, target, "after");
 }
 %end
 %hook UIWindow
 - (void)sendEvent:(UIEvent *)event {
     DYYYPPTouch((UIWindow *)self, event, "before");
+    DYYYCarrierEvidenceTouchBegin((UIWindow *)self, event);
     %orig;
+    DYYYCarrierEvidenceTouchEnd((UIWindow *)self, event);
     DYYYPPTouch((UIWindow *)self, event, "after");
+}
+%end
+%end
+
+%group DYYYCarrierEvidenceForwardingHitGroup
+%hook HTSEventForwardingView
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = %orig;
+    DYYYCarrierEvidenceHitTest((UIView *)self, point, event, hit);
+    return hit;
+}
+%end
+%end
+
+%group DYYYCarrierEvidenceLayoutHitGroup
+%hook IESLiveLayoutContainerView
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = %orig;
+    DYYYCarrierEvidenceHitTest((UIView *)self, point, event, hit);
+    return hit;
+}
+%end
+%end
+
+%group DYYYCarrierEvidenceStackHitGroup
+%hook IESLiveStackView
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = %orig;
+    DYYYCarrierEvidenceHitTest((UIView *)self, point, event, hit);
+    return hit;
 }
 %end
 %end
@@ -12872,6 +12906,18 @@ static void findTargetViewInView(UIView *view) {
 %ctor {
 #if DYYY_PP_ENABLED
     %init(DYYYPreviewPathEvents);
+    Class forwardingHitClass = objc_getClass("HTSEventForwardingView");
+    if (forwardingHitClass && [forwardingHitClass isSubclassOfClass:[UIView class]]) {
+        %init(DYYYCarrierEvidenceForwardingHitGroup);
+    }
+    Class layoutHitClass = objc_getClass("IESLiveLayoutContainerView");
+    if (layoutHitClass && [layoutHitClass isSubclassOfClass:[UIView class]]) {
+        %init(DYYYCarrierEvidenceLayoutHitGroup);
+    }
+    Class stackHitClass = objc_getClass("IESLiveStackView");
+    if (stackHitClass && [stackHitClass isSubclassOfClass:[UIView class]]) {
+        %init(DYYYCarrierEvidenceStackHitGroup);
+    }
 #endif
     Class fullscreenCommentClass = objc_getClass("AWECommentPanelContainerSwiftImpl.CommentContainerInnerViewController");
     if (fullscreenCommentClass && [fullscreenCommentClass isSubclassOfClass:[UIViewController class]]) {

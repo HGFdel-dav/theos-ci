@@ -8,7 +8,7 @@
 #import "DYYYFloatingButtonCoordinator.h"
 #import "AwemeHeaders.h"
 #if defined(DYYY_LIVE_PREVIEW_DIAGNOSTICS) && DYYY_LIVE_PREVIEW_DIAGNOSTICS
-// 41.1.41 local-only diagnostic helper. Fixed labels and numeric geometry only.
+// 41.1.42 local-only diagnostic helper. Fixed labels and numeric geometry only.
 #import <QuartzCore/QuartzCore.h>
 #import <dispatch/dispatch.h>
 #include <errno.h>
@@ -16,13 +16,13 @@
 #include <string.h>
 #include <unistd.h>
 
-typedef struct { const char *code, *kind, *parent; CGRect box; double a, b; } DYYYLP41Event;
-typedef struct { unsigned sequence, count, omitted; BOOL active; BOOL update; double captured; DYYYLP41Event events[64], last; } DYYYLP41Batch;
-static DYYYLP41Batch gDYYYLP41;
-static unsigned gDYYYLP41Depth;
-static BOOL gDYYYLP41Active;
+typedef struct { const char *code, *kind, *parent; CGRect box; double a, b; } DYYYLP42Event;
+typedef struct { unsigned sequence, count, omitted; BOOL active; BOOL update; double captured; DYYYLP42Event events[64], last; } DYYYLP42Batch;
+static DYYYLP42Batch gDYYYLP42;
+static unsigned gDYYYLP42Depth;
+static BOOL gDYYYLP42Active;
 
-static const char *DYYYLP41Kind(UIView *view) {
+static const char *DYYYLP42Kind(UIView *view) {
     if (!view) return "none";
     static const char *const names[] = {
         "AWEElementStackView", "IESLiveStackView", "AWELivePrestreamGuideView",
@@ -39,33 +39,33 @@ static const char *DYYYLP41Kind(UIView *view) {
     }
     return "other";
 }
-static double DYYYLP41Value(double value) {
+static double DYYYLP42Value(double value) {
     return isfinite(value) && fabs(value) < 1000000.0 ? round(value * 10.0) / 10.0 : -1000000.0;
 }
-static NSArray *DYYYLP41Fields(DYYYLP41Event event) {
+static NSArray *DYYYLP42Fields(DYYYLP42Event event) {
     return @[[NSString stringWithUTF8String:event.code], [NSString stringWithUTF8String:event.kind],
-             [NSString stringWithUTF8String:event.parent], @(DYYYLP41Value(event.box.origin.x)),
-             @(DYYYLP41Value(event.box.origin.y)), @(DYYYLP41Value(event.box.size.width)),
-             @(DYYYLP41Value(event.box.size.height)), @(DYYYLP41Value(event.a)), @(DYYYLP41Value(event.b))];
+             [NSString stringWithUTF8String:event.parent], @(DYYYLP42Value(event.box.origin.x)),
+             @(DYYYLP42Value(event.box.origin.y)), @(DYYYLP42Value(event.box.size.width)),
+             @(DYYYLP42Value(event.box.size.height)), @(DYYYLP42Value(event.a)), @(DYYYLP42Value(event.b))];
 }
-static void DYYYLP41Save(DYYYLP41Batch sample) {
+static void DYYYLP42Save(DYYYLP42Batch sample) {
     NSMutableArray *events = [NSMutableArray arrayWithCapacity:sample.count];
-    for (unsigned i = 0; i < sample.count; i++) [events addObject:DYYYLP41Fields(sample.events[i])];
-    NSDictionary *record = @{ @"schema": @"live-preview-41-diagnostic-1", @"version": DYYY_VERSION,
+    for (unsigned i = 0; i < sample.count; i++) [events addObject:DYYYLP42Fields(sample.events[i])];
+    NSDictionary *record = @{ @"schema": @"live-preview-42-diagnostic-1", @"version": DYYY_VERSION,
         @"pid": @(getpid()), @"phase": sample.update ? @"update" : @"registration",
         @"sequence": @(sample.sequence), @"captured": @(sample.captured),
-        @"omitted": @(sample.omitted), @"events": events, @"last": DYYYLP41Fields(sample.last) };
+        @"omitted": @(sample.omitted), @"events": events, @"last": DYYYLP42Fields(sample.last) };
     NSData *data = [NSJSONSerialization dataWithJSONObject:record options:0 error:NULL];
     NSString *dir = NSTemporaryDirectory();
     if (!dir.length || !data.length || data.length > 16384) return;
     unsigned slot = (sample.sequence - 1) % (sample.update ? 8u : 4u);
-    NSString *name = [NSString stringWithFormat:@"DYYY-live-preview-41-%c-%u.json", sample.update ? 'u' : 'r', slot];
+    NSString *name = [NSString stringWithFormat:@"DYYY-live-preview-42-%c-%u.json", sample.update ? 'u' : 'r', slot];
     [data writeToFile:[dir stringByAppendingPathComponent:name]
               options:(NSDataWritingAtomic | NSDataWritingFileProtectionComplete) error:NULL];
 }
-static void DYYYLP41Begin(BOOL update) {
-    if (++gDYYYLP41Depth != 1) return;
-    int saved = errno; gDYYYLP41Active = NO;
+static void DYYYLP42Begin(BOOL update) {
+    if (++gDYYYLP42Depth != 1) return;
+    int saved = errno; gDYYYLP42Active = NO;
     @try {
         static double next[2]; static unsigned sequence[2];
         unsigned lane = update ? 1u : 0u; double now = CACurrentMediaTime();
@@ -75,35 +75,35 @@ static void DYYYLP41Begin(BOOL update) {
         if (![defaults boolForKey:@"DYYYUserAgreementAccepted"] || ![defaults boolForKey:@"DYYYEnableFullScreen"]) return;
         id opt = [defaults objectForKey:@"DYYYRotationDiagnosticsEnabled"];
         if (opt && ![opt boolValue]) return;
-        memset(&gDYYYLP41, 0, sizeof(gDYYYLP41));
-        gDYYYLP41.update = update; gDYYYLP41.captured = [[NSDate date] timeIntervalSince1970];
-        gDYYYLP41.sequence = ++sequence[lane]; gDYYYLP41Active = YES;
-    } @catch (__unused NSException *exception) { gDYYYLP41Active = NO; }
+        memset(&gDYYYLP42, 0, sizeof(gDYYYLP42));
+        gDYYYLP42.update = update; gDYYYLP42.captured = [[NSDate date] timeIntervalSince1970];
+        gDYYYLP42.sequence = ++sequence[lane]; gDYYYLP42Active = YES;
+    } @catch (__unused NSException *exception) { gDYYYLP42Active = NO; }
     @finally { errno = saved; }
 }
-static void DYYYLP41End(void) {
-    if (!gDYYYLP41Depth || --gDYYYLP41Depth || !gDYYYLP41Active) return;
-    gDYYYLP41Active = NO; if (!gDYYYLP41.count) return;
+static void DYYYLP42End(void) {
+    if (!gDYYYLP42Depth || --gDYYYLP42Depth || !gDYYYLP42Active) return;
+    gDYYYLP42Active = NO; if (!gDYYYLP42.count) return;
     int saved = errno;
     @try {
-        DYYYLP41Batch sample = gDYYYLP41;
+        DYYYLP42Batch sample = gDYYYLP42;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-            @autoreleasepool { @try { DYYYLP41Save(sample); } @catch (__unused NSException *e) {} }
+            @autoreleasepool { @try { DYYYLP42Save(sample); } @catch (__unused NSException *e) {} }
         });
     } @catch (__unused NSException *exception) {}
     @finally { errno = saved; }
 }
-static void DYYYLP41Mark(const char *code, UIView *node, UIView *parent, CGRect box, double a, double b) {
+static void DYYYLP42Mark(const char *code, UIView *node, UIView *parent, CGRect box, double a, double b) {
     DYYYPPMark(code, node, parent, box, a, b);
-    if (!gDYYYLP41Active) return;
-    DYYYLP41Event event = { code, DYYYLP41Kind(node), DYYYLP41Kind(parent), box, a, b };
-    gDYYYLP41.last = event;
-    if (gDYYYLP41.count < 64) gDYYYLP41.events[gDYYYLP41.count++] = event; else gDYYYLP41.omitted++;
+    if (!gDYYYLP42Active) return;
+    DYYYLP42Event event = { code, DYYYLP42Kind(node), DYYYLP42Kind(parent), box, a, b };
+    gDYYYLP42.last = event;
+    if (gDYYYLP42.count < 64) gDYYYLP42.events[gDYYYLP42.count++] = event; else gDYYYLP42.omitted++;
 }
 #else
-#define DYYYLP41Begin(update) do {} while (0)
-#define DYYYLP41End() do {} while (0)
-#define DYYYLP41Mark(...) do {} while (0)
+#define DYYYLP42Begin(update) do {} while (0)
+#define DYYYLP42End() do {} while (0)
+#define DYYYLP42Mark(...) do {} while (0)
 #endif
 
 #import <math.h>
@@ -264,7 +264,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 @end
 
 @implementation DYYYFullscreenCoordinator
-+ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.41"; }
++ (NSString *)buildIdentifier { return @"fullscreen-native-rotation-41.1.42"; }
 + (BOOL)isLiveTransitionActiveForController:(UIViewController *)controller {
     for (NSUInteger depth=0;controller&&depth<16;depth++,controller=controller.parentViewController) {
         UIView *root=controller.viewIfLoaded;
@@ -432,7 +432,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
                           [p.superview convertPoint:p.center toView:window].y;
             }
         }
-        if (p!=page) { DYYYLP41Mark("lost_page",root,p,CGRectZero,depth,0); return CGRectNull; }
+        if (p!=page) { DYYYLP42Mark("lost_page",root,p,CGRectZero,depth,0); return CGRectNull; }
     }
     UIView *queue[32]={root}; NSUInteger count=1;
     CGFloat left=INFINITY,top=INFINITY,right=-INFINITY,bottom=-INFINITY;
@@ -441,7 +441,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         CGFloat dy=delta[i];
         if ((player && [v isKindOfClass:player]) || (live && [v isKindOfClass:live]) ||
             [v isKindOfClass:[UIScrollView class]] || v.window!=window) {
-            DYYYLP41Mark("measure_reject_node",v,root,CGRectZero,i,count);
+            DYYYLP42Mark("measure_reject_node",v,root,CGRectZero,i,count);
             return CGRectNull;
         }
         if (page) {
@@ -451,7 +451,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
                 dy+=[v.superview convertPoint:s.previewNativeCenter toView:window].y-
                     [v.superview convertPoint:v.center toView:window].y;
             }
-            if (!isfinite(dy)) { DYYYLP41Mark("invalid_offset",v,root,CGRectZero,i,dy); return CGRectNull; }
+            if (!isfinite(dy)) { DYYYLP42Mark("invalid_offset",v,root,CGRectZero,i,dy); return CGRectNull; }
         }
         if (v.hidden || v.alpha<0.01) continue;
         if (v!=root && ([v isKindOfClass:[UILabel class]] || [v isKindOfClass:[UIControl class]] ||
@@ -467,14 +467,17 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         }
         for (UIView *child in v.subviews) {
             if (count==32 || child.superview!=v) {
-                DYYYLP41Mark(count==32 ? "measure_limit" : "child_changed",v,root,CGRectZero,i,count);
+                DYYYLP42Mark(count==32 ? "measure_limit" : "child_changed",v,root,CGRectZero,i,count);
+#if defined(DYYY_LIVE_PREVIEW_DIAGNOSTICS) && DYYY_LIVE_PREVIEW_DIAGNOSTICS
+                if (count==32 && page) DYYYCarrierEvidenceTree(root, page, "measure_limit");
+#endif
                 return CGRectNull;
             }
             delta[count]=dy;
             queue[count++]=child;
         }
     }
-    if (right<=left || bottom<=top) { DYYYLP41Mark("no_foreground",root,nil,CGRectZero,count,0); return CGRectNull; }
+    if (right<=left || bottom<=top) { DYYYLP42Mark("no_foreground",root,nil,CGRectZero,count,0); return CGRectNull; }
     return CGRectMake(left,top,right-left,bottom-top);
 }
 + (BOOL)previewFeedFitsWindow:(UIView *)table target:(CGRect)target {
@@ -518,7 +521,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         s.previewShifted=NO;
         if (ours) {
             s.applying=YES;
-            DYYYLP41Mark("restore_native",root,root.superview,root.bounds,s.previewAppliedCenter.y,s.previewNativeCenter.y);
+            DYYYLP42Mark("restore_native",root,root.superview,root.bounds,s.previewAppliedCenter.y,s.previewNativeCenter.y);
             @try { root.center=s.previewNativeCenter; }
             @catch (__unused NSException *exception) { s.previewShifted=YES; }
             @finally { s.applying=NO; }
@@ -578,7 +581,8 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 }
 + (void)updatePreviewContent:(UIView *)page {
 #if defined(DYYY_LIVE_PREVIEW_DIAGNOSTICS) && DYYY_LIVE_PREVIEW_DIAGNOSTICS
-    DYYYLP41Begin(YES);
+    DYYYLP42Begin(YES);
+    DYYYCarrierEvidenceSetPage(page);
     DYYYPPStageEvent("preview-update-begin", page, nil, CGRectZero, 0, 0);
     @try {
 #endif
@@ -587,25 +591,25 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     UIView *table=batch.previewList;
     UIWindow *w=page.window;
     NSArray *roots=batch.previewRoots.allObjects;
-    if (!roots.count) { DYYYLP41Mark("no_roots",page,nil,CGRectZero,0,0); return; }
+    if (!roots.count) { DYYYLP42Mark("no_roots",page,nil,CGRectZero,0,0); return; }
     if (!DYYYGetBool(@"DYYYEnableFullScreen") || !w || !owner || owner.viewIfLoaded!=page ||
         table.window!=w || [DYYYUtils firstAvailableViewControllerFromView:page]!=owner) {
-        DYYYLP41Mark("page_gate",page,table,CGRectZero,roots.count,0);
+        DYYYLP42Mark("page_gate",page,table,CGRectZero,roots.count,0);
         for (UIView *root in roots) [self restorePreviewContent:root state:objc_getAssociatedObject(root,@selector(state:))];
         return;
     }
-    if ([self shouldYieldNativeGeometryForView:table controller:owner]) { DYYYLP41Mark("native_yield",page,table,CGRectZero,0,0); return; }
-    if ([self hasCommentInWindow:w]) { DYYYLP41Mark("comment",page,table,CGRectZero,0,0); return; }
+    if ([self shouldYieldNativeGeometryForView:table controller:owner]) { DYYYLP42Mark("native_yield",page,table,CGRectZero,0,0); return; }
+    if ([self hasCommentInWindow:w]) { DYYYLP42Mark("comment",page,table,CGRectZero,0,0); return; }
     CGRect guide=[self previewContentViewport:page table:table controller:owner];
-    if (CGRectIsNull(guide)) { DYYYLP41Mark("viewport_rejected",page,table,CGRectZero,0,0); return; }
+    if (CGRectIsNull(guide)) { DYYYLP42Mark("viewport_rejected",page,table,CGRectZero,0,0); return; }
     CGFloat edge=CGRectGetMaxY(guide), bottom=CGRectGetMaxY(w.bounds);
     CGFloat strip=bottom-edge;
-    DYYYLP41Mark("usable_rect",page,table,guide,edge,strip);
+    DYYYLP42Mark("usable_rect",page,table,guide,edge,strip);
     // Sort registered stacks from outer to inner so a valid parent wins over
     // its children, and a rejected parent falls through to safe nested stacks.
     UIView *ordered[32];NSUInteger orderedCount=0;
     for (UIView *root in roots) {
-        if (orderedCount==32) { DYYYLP41Mark("root_limit",root,nil,CGRectZero,orderedCount,orderedCount); return; }
+        if (orderedCount==32) { DYYYLP42Mark("root_limit",root,nil,CGRectZero,orderedCount,orderedCount); return; }
         NSUInteger depth=0;for (UIView *v=root;v&&v!=page&&depth<24;v=v.superview) depth++;
         NSUInteger j=orderedCount;
         while (j>0) {
@@ -624,8 +628,8 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         UIView *root=ordered[idx];
         DYYYFullscreenPlayerState *s=objc_getAssociatedObject(root,@selector(state:));
         UIView *parent=root.superview;
-        DYYYLP41Mark("candidate",root,parent,CGRectZero,idx,s ? (s.previewOuter ? 1 : 0) : 0);
-        if (!s || s.applying || s.previewPage!=page) { DYYYLP41Mark("candidate_state",root,parent,CGRectZero,idx,0); continue; }
+        DYYYLP42Mark("candidate",root,parent,CGRectZero,idx,s ? (s.previewOuter ? 1 : 0) : 0);
+        if (!s || s.applying || s.previewPage!=page) { DYYYLP42Mark("candidate_state",root,parent,CGRectZero,idx,0); continue; }
         BOOL covered=NO;
         for (NSUInteger i=0;i<n;i++) if ([root isDescendantOfView:group[i]]) { covered=YES;break; }
         if (covered) continue;
@@ -647,14 +651,14 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             }
         }
         if (!validRoot) {
-            DYYYLP41Mark("invalid_root",root,parent,CGRectZero,idx,0);
+            DYYYLP42Mark("invalid_root",root,parent,CGRectZero,idx,0);
             [self restorePreviewContent:root state:s];continue;
         }
-        if (n==8) { DYYYLP41Mark("group_limit",root,parent,CGRectZero,n,0); return; }
+        if (n==8) { DYYYLP42Mark("group_limit",root,parent,CGRectZero,n,0); return; }
         CGPoint c=root.center;
-        if (!isfinite(c.x)||!isfinite(c.y)) { DYYYLP41Mark("invalid_center",root,parent,CGRectZero,c.x,c.y); return; }
+        if (!isfinite(c.x)||!isfinite(c.y)) { DYYYLP42Mark("invalid_center",root,parent,CGRectZero,c.x,c.y); return; }
         if (s.previewShifted && (s.previewParent!=parent || !CGPointEqualToPoint(c,s.previewAppliedCenter))) {
-            DYYYLP41Mark("native_relayout",root,parent,CGRectZero,s.previewAppliedCenter.y,c.y);
+            DYYYLP42Mark("native_relayout",root,parent,CGRectZero,s.previewAppliedCenter.y,c.y);
             s.previewShifted=NO;
         }
         CGPoint original=s.previewShifted?s.previewNativeCenter:c;
@@ -665,9 +669,9 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             BOOL hasChild=NO;
             for (NSUInteger k=idx+1;k<orderedCount;k++)
                 if ([ordered[k] isDescendantOfView:root]) { hasChild=YES;break; }
-            DYYYLP41Mark("measure_rejected",root,parent,rect,idx,hasChild);
+            DYYYLP42Mark("measure_rejected",root,parent,rect,idx,hasChild);
             if (hasChild) {
-                if (rejectedCount==8) { DYYYLP41Mark("rejected_parent_limit",root,parent,rect,idx,0); return; }
+                if (rejectedCount==8) { DYYYLP42Mark("rejected_parent_limit",root,parent,rect,idx,0); return; }
                 rejectedParents[rejectedCount++]=root;
                 continue;
             }
@@ -675,10 +679,10 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         }
         group[n]=root;boxes[n]=rect;native[n]=original;guides[n]=entry;tags[n]=hasTag;entries[n]=entry;
         overlap=MAX(overlap,CGRectGetMaxY(rect)-edge);
-        DYYYLP41Mark("accepted",root,parent,rect,n,(entry?1:0)+(hasTag?2:0));
+        DYYYLP42Mark("accepted",root,parent,rect,n,(entry?1:0)+(hasTag?2:0));
         n++;
     }
-    if (!isfinite(overlap) || overlap>strip+1) { DYYYLP41Mark("lift_out_of_range",page,table,guide,overlap,strip); return; }
+    if (!isfinite(overlap) || overlap>strip+1) { DYYYLP42Mark("lift_out_of_range",page,table,guide,overlap,strip); return; }
     // Mark the entry and the rows touching the navigation. If a separate title
     // lies in a moving row's path, carry it too. Only the small, measured
     // foreground group participates. The order of weak-set enumeration is arbitrary.
@@ -701,17 +705,17 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             if (tags[i] || CGRectGetMaxY(boxes[i])>edge) rowMoved=YES;
             if (entries[i]) guideMoved=YES;
         }
-        DYYYLP41Mark(rowMoved && !guideMoved ? "hold_pair" : "pair_ok",page,table,guide,overlap,n);
+        DYYYLP42Mark(rowMoved && !guideMoved ? "hold_pair" : "pair_ok",page,table,guide,overlap,n);
         if (rowMoved && !guideMoved) return;
     }
     for (NSUInteger i=0;i<n;i++) {
         UIView *parent=group[i].superview;
         CGFloat lift=guides[i] ? overlap : 0;
-        DYYYLP41Mark("plan",group[i],parent,boxes[i],i,lift);
+        DYYYLP42Mark("plan",group[i],parent,boxes[i],i,lift);
         CGPoint p=[parent convertPoint:native[i] toView:w];
         p.y-=lift;
         CGPoint local=[parent convertPoint:p fromView:w];
-        if (!isfinite(local.y) || !isfinite(local.x) || fabs(local.x-native[i].x)>.25) { DYYYLP41Mark("conversion_failed",group[i],parent,boxes[i],i,lift); return; }
+        if (!isfinite(local.y) || !isfinite(local.x) || fabs(local.x-native[i].x)>.25) { DYYYLP42Mark("conversion_failed",group[i],parent,boxes[i],i,lift); return; }
         target[i]=CGPointMake(native[i].x,local.y);
         // A drawn control outside a small ancestor may no longer accept touches.
         // Never solve this by disabling clipping or changing hit-testing.
@@ -719,11 +723,11 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
             CGRect moved=boxes[i];moved.origin.y-=lift;
             for (UIView *v=parent;v && v!=table;v=v.superview) {
                 CGRect host=[v convertRect:v.bounds toView:w];
-                if (![DYYYFullscreenGeometry isFiniteLayoutRect:host]) { DYYYLP41Mark("invalid_ancestor",group[i],v,host,moved.origin.y,CGRectGetMaxY(moved)); return; }
-                DYYYLP41Mark(v==page ? "ancestor_page" : (v.clipsToBounds ? "ancestor_clip_yes" : "ancestor_clip_no"),group[i],v,host,moved.origin.y,CGRectGetMaxY(moved));
+                if (![DYYYFullscreenGeometry isFiniteLayoutRect:host]) { DYYYLP42Mark("invalid_ancestor",group[i],v,host,moved.origin.y,CGRectGetMaxY(moved)); return; }
+                DYYYLP42Mark(v==page ? "ancestor_page" : (v.clipsToBounds ? "ancestor_clip_yes" : "ancestor_clip_no"),group[i],v,host,moved.origin.y,CGRectGetMaxY(moved));
                 if ((v.clipsToBounds || v==page) &&
                     (moved.origin.y<host.origin.y-1 || CGRectGetMaxY(moved)>CGRectGetMaxY(host)+1)) {
-                    DYYYLP41Mark("ancestor_capacity",group[i],v,host,moved.origin.y,CGRectGetMaxY(moved));
+                    DYYYLP42Mark("ancestor_capacity",group[i],v,host,moved.origin.y,CGRectGetMaxY(moved));
                     return;
                 }
             }
@@ -751,15 +755,15 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
                 if (child!=root) [self restorePreviewContent:child state:objc_getAssociatedObject(child,@selector(state:))];
             s.previewChildren=nil;
         }
-        if (s.previewPage!=page || root.window!=w || s.applying || !root.superview) { DYYYLP41Mark("before_write_changed",root,nil,boxes[i],i,0); continue; }
-        if (fabs(target[i].y-native[i].y)<=.25) { DYYYLP41Mark("no_shift",root,nil,boxes[i],i,s.previewShifted); [self restorePreviewContent:root state:s];continue; }
-        if (s.previewShifted && fabs(root.center.y-target[i].y)<=.25) { DYYYLP41Mark("already_applied",root,nil,boxes[i],i,target[i].y); continue; }
-        DYYYLP41Mark("write_intent",root,nil,boxes[i],native[i].y,target[i].y);
+        if (s.previewPage!=page || root.window!=w || s.applying || !root.superview) { DYYYLP42Mark("before_write_changed",root,nil,boxes[i],i,0); continue; }
+        if (fabs(target[i].y-native[i].y)<=.25) { DYYYLP42Mark("no_shift",root,nil,boxes[i],i,s.previewShifted); [self restorePreviewContent:root state:s];continue; }
+        if (s.previewShifted && fabs(root.center.y-target[i].y)<=.25) { DYYYLP42Mark("already_applied",root,nil,boxes[i],i,target[i].y); continue; }
+        DYYYLP42Mark("write_intent",root,nil,boxes[i],native[i].y,target[i].y);
         s.applying=YES;
         @try {
             root.center=target[i];
             if (CGPointEqualToPoint(root.center,target[i])) {
-                DYYYLP41Mark("applied",root,nil,boxes[i],i,target[i].y);
+                DYYYLP42Mark("applied",root,nil,boxes[i],i,target[i].y);
                 s.previewParent=root.superview;s.previewNativeCenter=native[i];
                 s.previewAppliedCenter=target[i];s.previewShifted=YES;
                 if (s.previewOuter && s.previewOuter!=root) {
@@ -768,11 +772,11 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
                     [outer.previewChildren addObject:root];
                 }
             } else {
-                DYYYLP41Mark("readback_mismatch",root,nil,boxes[i],i,target[i].y);
+                DYYYLP42Mark("readback_mismatch",root,nil,boxes[i],i,target[i].y);
             }
         } @finally { s.applying=NO; }
     }
-    DYYYLP41Mark(n==0 ? "no_groups" : (overlap>.25 ? "finished" : "no_overlap"),page,table,guide,n,overlap);
+    DYYYLP42Mark(n==0 ? "no_groups" : (overlap>.25 ? "finished" : "no_overlap"),page,table,guide,n,overlap);
 #if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
     static unsigned samples[2];
     unsigned changed=overlap>.25 ? 1 : 0;
@@ -795,7 +799,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     }
     @finally {
         DYYYPPStageEvent("preview-update-end", page, nil, CGRectZero, 0, 0);
-        DYYYLP41End();
+        DYYYLP42End();
     }
 #endif
 }
@@ -810,12 +814,12 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
 // Use the actual pre-stream subtree, never infer it from a live video aspect ratio.
 + (void)layoutFeedPreview:(UIView *)anchor bottomBarHeight:(CGFloat)height {
 #if defined(DYYY_LIVE_PREVIEW_DIAGNOSTICS) && DYYY_LIVE_PREVIEW_DIAGNOSTICS
-    DYYYLP41Begin(NO);
+    DYYYLP42Begin(NO);
     DYYYPPStageEvent("preview-layout-begin", anchor, nil, CGRectZero, 0, 0);
     @try {
 #endif
     if (![NSThread isMainThread] || !anchor) return;
-    DYYYLP41Mark("layout_entry",anchor,anchor.superview,anchor.bounds,height,0);
+    DYYYLP42Mark("layout_entry",anchor,anchor.superview,anchor.bounds,height,0);
     DYYYFullscreenPlayerState *last=objc_getAssociatedObject(anchor,@selector(state:));
     if (last.applying) return;
     if (!anchor.window || anchor.hidden || !DYYYGetBool(@"DYYYEnableFullScreen")) {
@@ -834,7 +838,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         s.previewAnchor=anchor;
         if (!s.applying && !s.homePending) [self layoutFeedTable:v bottomBarHeight:height];
         UIView *root=[self previewContentRoot:anchor controller:owner];
-        if (!root) { DYYYLP41Mark("missing_root",anchor,v,CGRectZero,i,0); return; }
+        if (!root) { DYYYLP42Mark("missing_root",anchor,v,CGRectZero,i,0); return; }
         UIView *page=owner.viewIfLoaded;
         DYYYFullscreenPlayerState *batch=[self state:page];
         DYYYFullscreenPlayerState *r=[self state:root];
@@ -877,7 +881,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
                 if (count==64) break;
             }
         }
-        DYYYLP41Mark("registered",root,page,CGRectZero,batch.previewRoots.count,batch.previewQueued);
+        DYYYLP42Mark("registered",root,page,CGRectZero,batch.previewRoots.count,batch.previewQueued);
         [self layoutPreviewContent:page];
         return;
     }
@@ -885,7 +889,7 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
     }
     @finally {
         DYYYPPStageEvent("preview-layout-end", anchor, nil, CGRectZero, 0, 0);
-        DYYYLP41End();
+        DYYYLP42End();
     }
 #endif
 }

@@ -15,6 +15,12 @@ FOUNDATION_EXPORT void DYYYPPMark(const char *event,UIView *view,UIView *other,C
 FOUNDATION_EXPORT void DYYYPPAction(UIControl *control,SEL action,id target,const char *stage);
 FOUNDATION_EXPORT void DYYYPPTouch(UIWindow *window,UIEvent *event,const char *stage);
 FOUNDATION_EXPORT void DYYYPPLifecycle(UIView *view,const char *stage);
+FOUNDATION_EXPORT void DYYYCarrierEvidenceSetPage(UIView *page);
+FOUNDATION_EXPORT void DYYYCarrierEvidenceTree(UIView *root,UIView *page,const char *reason);
+FOUNDATION_EXPORT void DYYYCarrierEvidenceTouchBegin(UIWindow *window,UIEvent *event);
+FOUNDATION_EXPORT void DYYYCarrierEvidenceTouchEnd(UIWindow *window,UIEvent *event);
+FOUNDATION_EXPORT void DYYYCarrierEvidenceHitTest(UIView *view,CGPoint point,UIEvent *event,UIView *hit);
+FOUNDATION_EXPORT void DYYYCarrierEvidenceAction(UIControl *control,SEL action,id target,const char *stage);
 #ifdef __cplusplus
 }
 #endif
@@ -37,4 +43,10 @@ FOUNDATION_EXPORT void DYYYPPLifecycle(UIView *view,const char *stage);
 static inline void DYYYPPAction(UIControl *control,SEL action,id target,const char *stage) {(void)control;(void)action;(void)target;(void)stage;}
 static inline void DYYYPPTouch(UIWindow *window,UIEvent *event,const char *stage) {(void)window;(void)event;(void)stage;}
 static inline void DYYYPPLifecycle(UIView *view,const char *stage) {(void)view;(void)stage;}
+static inline void DYYYCarrierEvidenceSetPage(UIView *page) {(void)page;}
+static inline void DYYYCarrierEvidenceTree(UIView *root,UIView *page,const char *reason) {(void)root;(void)page;(void)reason;}
+static inline void DYYYCarrierEvidenceTouchBegin(UIWindow *window,UIEvent *event) {(void)window;(void)event;}
+static inline void DYYYCarrierEvidenceTouchEnd(UIWindow *window,UIEvent *event) {(void)window;(void)event;}
+static inline void DYYYCarrierEvidenceHitTest(UIView *view,CGPoint point,UIEvent *event,UIView *hit) {(void)view;(void)point;(void)event;(void)hit;}
+static inline void DYYYCarrierEvidenceAction(UIControl *control,SEL action,id target,const char *stage) {(void)control;(void)action;(void)target;(void)stage;}
 #endif
