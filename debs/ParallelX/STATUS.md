@@ -1,4 +1,4 @@
-# alpha511 + clone0.133｜CI provenance 本地修正，停在推送前；全量回归未闭合
+# alpha511 + clone0.133｜获准单次源码推送，不启动 CI；全量回归未闭合
 
 ## 最新终态（2026-12-20）
 - 原 `build-parallelx.yml` 的验证步骤名和构建证据复制文件仍标 alpha504，已把这两处切到 alpha511，并将校验后的文件复制进独立候选 `source/.github/workflows/build-parallelx.yml`。YAML 结构核验确认触发器、权限、runner及其它所有步骤不变；`actionlint` 对 `macos-15-intel` 的未知runner标签警告与原 workflow 相同，不代表线上runner可用性。
