@@ -33,6 +33,7 @@
 #import "DYYYUtils.h"
 #import "DYYYFullscreenCoordinator.h"
 #import "DYYYRotationTrace.h"
+#import "DYYYPreviewPathTrace.h"
 #import "DYYYCommentBlurCoordinator.h"
 #import "DYYYFloatingButtonCoordinator.h"
 
@@ -7845,13 +7846,36 @@ static NSHashTable *processedParentViews = nil;
 
 %hook AWELiveAutoEnterStyleAView
 
+- (void)didMoveToWindow {
+    %orig;
+    DYYYPPLifecycle(self, "did-move-window");
+}
+
+- (void)didMoveToSuperview {
+    %orig;
+    DYYYPPLifecycle(self, "did-move-superview");
+}
+
+- (void)setHidden:(BOOL)hidden {
+    %orig;
+    DYYYPPLifecycle(self, hidden ? "set-hidden-yes" : "set-hidden-no");
+}
+
+- (void)setAlpha:(CGFloat)alpha {
+    %orig;
+    DYYYPPLifecycle(self, "set-alpha");
+}
+
 - (void)layoutSubviews {
+    DYYYPPLifecycle(self, "layout-before");
     %orig;
 
     if (DYYYGetBool(@"DYYYHideLiveView")) {
         self.hidden = YES;
+        DYYYPPLifecycle(self, "layout-after-plugin-hide");
         return;
     }
+    DYYYPPLifecycle(self, "layout-after");
 }
 
 %end
@@ -11650,13 +11674,17 @@ static Class tabBarButtonClass = nil;
 
 %hook AWEFeedTableView
 - (void)layoutSubviews {
+    DYYY_PP_BEGIN(self,"feed-table-layout");
     %orig;
+    DYYY_PP_NATIVE(self);
     [DYYYFullscreenCoordinator layoutFeedTable:self bottomBarHeight:gCurrentTabBarHeight];
+    DYYY_PP_END(self);
 }
 %end
 
 %hook AWEFeedTableViewCell
 - (void)prepareForReuse {
+    DYYY_PP_BIND_STAGE(self,nil,YES,"reuse");
     if (hideButton && hideButton.isElementsHidden) {
         [hideButton hideUIElements];
     }
@@ -11664,26 +11692,34 @@ static Class tabBarButtonClass = nil;
 }
 
 - (void)layoutSubviews {
+    DYYY_PP_BEGIN(self,"feed-table-cell-layout");
     %orig;
+    DYYY_PP_NATIVE(self);
     if (hideButton && hideButton.isElementsHidden) {
         [hideButton hideUIElements];
     }
+    DYYY_PP_END(self);
 }
 %end
 
 %hook AWEFeedViewCell
 - (void)layoutSubviews {
+    DYYY_PP_BEGIN(self,"feed-view-cell-layout");
     if (hideButton && hideButton.isElementsHidden) {
         [hideButton hideUIElements];
     }
     %orig;
+    DYYY_PP_NATIVE(self);
+    DYYY_PP_END(self);
 }
 
 - (void)setModel:(id)model {
+    DYYY_PP_BIND_STAGE(self,model,NO,"before");
     if (hideButton && hideButton.isElementsHidden) {
         [hideButton hideUIElements];
     }
     %orig;
+    DYYY_PP_BIND_STAGE(self,model,NO,"after");
 }
 %end
 
@@ -11910,7 +11946,9 @@ static Class TagViewClass = nil;
 }
 
 - (void)layoutSubviews {
+    DYYY_PP_BEGIN(self,"AWEElementStackView-layout");
     %orig;
+    DYYY_PP_NATIVE(self);
 
     UIViewController *viewController = [DYYYUtils firstAvailableViewControllerFromView:self];
 
@@ -12028,6 +12066,7 @@ static Class TagViewClass = nil;
             }
         }
     }
+    DYYY_PP_END(self);
 }
 
 - (NSArray<__kindof UIView *> *)arrangedSubviews {
@@ -12105,13 +12144,16 @@ static Class TagViewClass = nil;
 }
 
 - (void)layoutSubviews {
+    DYYY_PP_BEGIN(self,"IESLiveStackView-layout");
     %orig;
+    DYYY_PP_NATIVE(self);
 
     UIViewController *viewController = [DYYYUtils firstAvailableViewControllerFromView:self];
 
     if ([viewController isKindOfClass:%c(AWELiveNewPreStreamViewController)]) {
         [DYYYFullscreenCoordinator layoutFeedPreview:self bottomBarHeight:gCurrentTabBarHeight];
     }
+    DYYY_PP_END(self);
 }
 
 %end
@@ -12810,7 +12852,27 @@ static void findTargetViewInView(UIView *view) {
 %end
 %end
 
+%group DYYYPreviewPathEvents
+%hook UIControl
+- (void)sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event {
+    DYYYPPAction(self, action, target, "before");
+    %orig;
+    DYYYPPAction(self, action, target, "after");
+}
+%end
+%hook UIWindow
+- (void)sendEvent:(UIEvent *)event {
+    DYYYPPTouch(self, event, "before");
+    %orig;
+    DYYYPPTouch(self, event, "after");
+}
+%end
+%end
+
 %ctor {
+#if DYYY_PP_ENABLED
+    %init(DYYYPreviewPathEvents);
+#endif
     Class fullscreenCommentClass = objc_getClass("AWECommentPanelContainerSwiftImpl.CommentContainerInnerViewController");
     if (fullscreenCommentClass && [fullscreenCommentClass isSubclassOfClass:[UIViewController class]]) {
         %init(DYYYFullscreenCommentGroup, AWECommentPanelContainerSwiftImpl_CommentContainerInnerViewController = fullscreenCommentClass);
