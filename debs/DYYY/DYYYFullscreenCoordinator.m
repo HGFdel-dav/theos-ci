@@ -721,9 +721,22 @@ static NSUInteger gDYYYLiveLayoutDiagnosticAttempts;
         // Never solve this by disabling clipping or changing hit-testing.
         if (lift>.25) {
             CGRect moved=boxes[i];moved.origin.y-=lift;
+            Class collapsedLayout=NSClassFromString(@"IESLiveLayoutContainerView");
             for (UIView *v=parent;v && v!=table;v=v.superview) {
                 CGRect host=[v convertRect:v.bounds toView:w];
-                if (![DYYYFullscreenGeometry isFiniteLayoutRect:host]) { DYYYLP43Mark("invalid_ancestor",group[i],v,host,moved.origin.y,CGRectGetMaxY(moved)); return; }
+                BOOL finite=isfinite(host.origin.x)&&isfinite(host.origin.y)&&
+                    isfinite(host.size.width)&&isfinite(host.size.height)&&
+                    isfinite(CGRectGetMaxX(host))&&isfinite(CGRectGetMaxY(host))&&
+                    host.size.width>=0&&host.size.height>=0;
+                // Live prestream stacks sometimes put an overflow-visible row in a
+                // zero-height IESLiveLayoutContainerView. It cannot clip, and its
+                // child already lies outside it natively. Treat only that known
+                // collapsed layout wrapper as non-constraining; other malformed
+                // ancestors and every clipping/page bound remain enforced.
+                BOOL collapsed=finite && host.size.width>0 && host.size.height==0 &&
+                    !v.clipsToBounds && v!=page && collapsedLayout && [v isKindOfClass:collapsedLayout];
+                if (!finite || host.size.width<=0 || (host.size.height==0 && !collapsed)) { DYYYLP43Mark("invalid_ancestor",group[i],v,host,moved.origin.y,CGRectGetMaxY(moved)); return; }
+                if (collapsed) { DYYYLP43Mark("ancestor_collapsed",group[i],v,host,moved.origin.y,CGRectGetMaxY(moved)); continue; }
                 DYYYLP43Mark(v==page ? "ancestor_page" : (v.clipsToBounds ? "ancestor_clip_yes" : "ancestor_clip_no"),group[i],v,host,moved.origin.y,CGRectGetMaxY(moved));
                 if ((v.clipsToBounds || v==page) &&
                     (moved.origin.y<host.origin.y-1 || CGRectGetMaxY(moved)>CGRectGetMaxY(host)+1)) {
