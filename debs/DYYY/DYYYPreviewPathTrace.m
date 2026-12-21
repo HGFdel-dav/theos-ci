@@ -1,6 +1,9 @@
 #import "DYYYPreviewPathTrace.h"
 #if DYYY_PP_ENABLED
 #import "DYYYPreviewPathStore.h"
+#import "DYYYCarrierEvidenceStore.h"
+#import "DYYYCarrierEvidencePolicy.h"
+#include <errno.h>
 #import "DYYYUtils.h"
 #import "DYYYConstants.h"
 #import <QuartzCore/QuartzCore.h>
@@ -22,11 +25,18 @@ static NSTimer *gDYYYPPHeartbeat;
 static NSHashTable<UIView *> *gDYYYPPPpages;
 static unsigned gDYYYPPCount[4]; /* snapshots, bindings, actions, lifecycle */
 static __weak UIView *gDYYYCEPage;
-static uint64_t gDYYYCESequence, gDYYYCEGestureID;
-static unsigned gDYYYCEHitCount, gDYYYCEHitPerGesture, gDYYYCEActionCount, gDYYYCEGestureCount;
-static BOOL gDYYYCEInTouch, gDYYYCEInHit, gDYYYCETreeDone;
-static double gDYYYCEStart, gDYYYCEGestureStart;
-static uint64_t gDYYYCETreeRootID;
+static uint64_t gDYYYCESequence, gDYYYCEGestureID, gDYYYCEGestureEventID;
+static uint64_t gDYYYCEHitEventID, gDYYYCEHitPageID, gDYYYCEHitEpoch;
+static unsigned gDYYYCEHitCount, gDYYYCEHitPerGesture, gDYYYCEGestureCount;
+static unsigned gDYYYCEStatusCount, gDYYYCEStatusInfoCount, gDYYYCEStatusDrops;
+static BOOL gDYYYCEInTouch, gDYYYCEInHit, gDYYYCETouchRecorded;
+static double gDYYYCEStart, gDYYYCEGestureStart, gDYYYCEGestureStamp, gDYYYCEHitStamp;
+static __weak UIView *gDYYYCEGesturePage;
+static __weak UITouch *gDYYYCETouch;
+static DYYYCEBudget gDYYYCEBudget;
+static dispatch_queue_t gDYYYCEWriter;
+static NSString *gDYYYCESession;
+static NSMutableSet *gDYYYCETreeRoots, *gDYYYCEReported;
 static NSMutableArray *gDYYYCEGestureHits;
 
 @interface DYYYPPBinding : NSObject
@@ -103,10 +113,20 @@ static BOOL DYYYPPStartStore(void) {
                                                            name.UTF8String, NULL);
     return gDYYYPPStoreStarted;
 }
+static size_t gDYYYPPOrdinaryBytes, gDYYYCEReceiptBytes;
+static unsigned gDYYYPPBudgetDrops;
+static BOOL DYYYPPBoundedEnqueue(NSData *data, BOOL receipt) {
+    if (!NSThread.isMainThread || !data.length || data.length > DYYY_PP_TRACE_LINE_MAX) return NO;
+    size_t *used = receipt ? &gDYYYCEReceiptBytes : &gDYYYPPOrdinaryBytes;
+    size_t cap = receipt ? (256u * 1024u) : (DYYY_PP_TRACE_FILE_MAX - 256u * 1024u);
+    if (*used > cap || data.length + 1 > cap - *used) { ++gDYYYPPBudgetDrops; return NO; }
+    BOOL accepted = DYYYPreviewPathStoreEnqueue(data.bytes,data.length);
+    if (accepted) *used += data.length + 1;
+    return accepted;
+}
 static void DYYYPPEnqueueDictionary(NSDictionary *record) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:record options:0 error:NULL];
-    if (data.length && data.length <= DYYY_PP_TRACE_LINE_MAX)
-        (void)DYYYPreviewPathStoreEnqueue((const char *)data.bytes, data.length);
+    (void)DYYYPPBoundedEnqueue(data,NO);
 }
 static void DYYYPPEmit(NSString *event, NSDictionary *fields) {
     if (!DYYYPPStartStore() || gDYYYPPSequence >= 1500 ||
@@ -126,7 +146,7 @@ static void DYYYPPEmit(NSString *event, NSDictionary *fields) {
     d[@"worker_done"] = @(s.worker_done);
     NSData *data = [NSJSONSerialization dataWithJSONObject:d options:0 error:NULL];
     if (data.length && data.length <= DYYY_PP_TRACE_LINE_MAX) {
-        (void)DYYYPreviewPathStoreEnqueue((const char *)data.bytes, data.length);
+        (void)DYYYPPBoundedEnqueue(data,NO);
     } else {
         DYYYPPEnqueueDictionary(@{@"schema": @"preview-path-1", @"version": DYYY_VERSION, @"pid": @(getpid()),
             @"seq": @(gDYYYPPSequence), @"event": @"oversize_record", @"original_event": event,
@@ -409,7 +429,8 @@ static BOOL DYYYPPWantedMark(const char *event) {
         "invalid_ancestor", "ancestor_capacity", "write_intent", "applied", "readback_mismatch", "restore_native",
         "native_relayout", "before_write_changed", "finished", "no_overlap", "no_groups", "measure_rejected",
         "page_gate", "native_yield", "viewport_rejected", "no_roots", "invalid_root", "invalid_center",
-        "conversion_failed", "root_limit", "group_limit", "no_foreground", "no_roots"};
+        "conversion_failed", "root_limit", "group_limit", "no_foreground", "no_roots",
+        "measure_limit", "measure_reject_node", "child_changed", "invalid_offset", "lost_page"};
     for (unsigned i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++)
         if (!strcmp(event, allowed[i])) return YES;
     return NO;
@@ -512,248 +533,8 @@ void DYYYPPTouch(UIWindow *window, UIEvent *event, const char *stage) {
         }
     }
 }
-static BOOL DYYYCEEnabled(void) {
-    if (![NSThread isMainThread] || gDYYYPPReading || gDYYYCEInHit) return NO;
-    if (!DYYYGetBool(@"DYYYUserAgreementAccepted") || !DYYYGetBool(@"DYYYEnableFullScreen")) return NO;
-    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-    id opt = [d objectForKey:@"DYYYPreviewPathDiagnosticsEnabled"];
-    if (opt && ![opt boolValue]) return NO;
-    if (!gDYYYCEStart) gDYYYCEStart = CACurrentMediaTime();
-    if (!isfinite(gDYYYCEStart) || CACurrentMediaTime() - gDYYYCEStart > 240.0 || gDYYYCESequence >= 32) return NO;
-    return YES;
-}
-static void DYYYCESaveRecord(NSString *kind, NSDictionary *payload) {
-    if (!payload.count) return;
-    NSMutableDictionary *d = [payload mutableCopy];
-    d[@"schema"] = @"live-preview-carrier-evidence-1";
-    d[@"version"] = DYYY_VERSION;
-    d[@"pid"] = @(getpid());
-    d[@"seq"] = @(++gDYYYCESequence);
-    d[@"kind"] = kind ?: @"unknown";
-    d[@"captured"] = @([[NSDate date] timeIntervalSince1970]);
-    d[@"mono"] = @(CACurrentMediaTime());
-    NSData *data = [NSJSONSerialization dataWithJSONObject:d options:0 error:NULL];
-    if (!data.length || data.length > 65536) return;
-    NSString *dir = NSTemporaryDirectory();
-    if (!dir.length) return;
-    NSString *name = [NSString stringWithFormat:@"DYYY-carrier-evidence-%@-%llu.json",
-                      kind ?: @"x", (unsigned long long)((gDYYYCESequence - 1) % 12u)];
-    NSString *path = [dir stringByAppendingPathComponent:name];
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        @autoreleasepool {
-            @try {
-                [data writeToFile:path options:(NSDataWritingAtomic | NSDataWritingFileProtectionComplete) error:NULL];
-            } @catch (__unused NSException *e) {}
-        }
-    });
-}
-static BOOL DYYYCEViewInActivePage(UIView *v, UIView *page) {
-    return v && page && v.window && page.window && v.window == page.window && (v == page || [v isDescendantOfView:page]);
-}
-static NSString *DYYYCEGestureState(UIView *v) {
-    return [NSString stringWithFormat:@"g=%lu", (unsigned long)v.gestureRecognizers.count];
-}
-void DYYYCarrierEvidenceSetPage(UIView *page) {
-    if (!DYYYCEEnabled() || !page || !page.window) return;
-    if (gDYYYCEPage != page) {
-        gDYYYCEPage = page;
-        gDYYYCETreeDone = NO;
-        gDYYYCETreeRootID = 0;
-    }
-}
-void DYYYCarrierEvidenceTree(UIView *root, UIView *page, const char *reason) {
-    if (!DYYYCEEnabled() || !root || !page || !DYYYCEViewInActivePage(root, page)) return;
-    uint64_t rootID = DYYYPPID(root);
-    if (gDYYYCETreeDone && gDYYYCETreeRootID == rootID) return;
-    gDYYYCEPage = page;
-    gDYYYCETreeDone = YES;
-    gDYYYCETreeRootID = rootID;
-    UIView *queue[256];
-    unsigned depth[256];
-    unsigned head = 0, tail = 0;
-    queue[tail] = root; depth[tail] = 0; tail++;
-    NSMutableArray *nodes = [NSMutableArray arrayWithCapacity:128];
-    BOOL truncated = NO;
-    unsigned visibleCount = 0, hiddenCount = 0, zeroAreaCount = 0, scrollCount = 0, playerLikeCount = 0, controlCount = 0;
-    gDYYYPPReading = YES;
-    @try {
-        while (head < tail) {
-            UIView *v = queue[head];
-            unsigned d = depth[head];
-            head++;
-            CGRect w = v.window ? [v convertRect:v.bounds toView:v.window] : CGRectNull;
-            BOOL vis = DYYYPPCandidateVisible(v, page);
-            BOOL zeroArea = !isfinite(w.size.width) || !isfinite(w.size.height) || w.size.width <= 0.5 || w.size.height <= 0.5;
-            if (vis) visibleCount++; else hiddenCount++;
-            if (zeroArea) zeroAreaCount++;
-            if ([v isKindOfClass:UIScrollView.class]) scrollCount++;
-            if ([v isKindOfClass:UIControl.class]) controlCount++;
-            NSString *clsName = DYYYPPType(v);
-            if ([clsName containsString:@"Player"] || [clsName containsString:@"Video"] || [clsName containsString:@"Media"] || [clsName containsString:@"Render"])
-                playerLikeCount++;
-            [nodes addObject:@{
-                @"id": @(DYYYPPID(v)), @"parent": @(DYYYPPID(v.superview)), @"depth": @(d),
-                @"type": clsName, @"frame": DYYYPPRect(v.frame), @"bounds": DYYYPPRect(v.bounds),
-                @"wrect": DYYYPPRect(w), @"vis": @(vis), @"hidden": @(v.hidden),
-                @"alpha": @(DYYYPPNumber(v.alpha)), @"clip": @(v.clipsToBounds),
-                @"input": @(v.userInteractionEnabled), @"sub": @(v.subviews.count),
-                @"gest": DYYYCEGestureState(v)
-            }];
-            if (d >= 18) { truncated = YES; continue; }
-            for (UIView *sub in v.subviews) {
-                if (tail >= 256) { truncated = YES; break; }
-                queue[tail] = sub; depth[tail] = d + 1; tail++;
-            }
-        }
-        NSMutableArray *ancestors = [NSMutableArray arrayWithCapacity:12];
-        for (UIView *a = root.superview; a && ancestors.count < 12; a = a.superview) {
-            CGRect aw = a.window ? [a convertRect:a.bounds toView:a.window] : CGRectNull;
-            [ancestors addObject:@{
-                @"id": @(DYYYPPID(a)), @"parent": @(DYYYPPID(a.superview)), @"type": DYYYPPType(a),
-                @"bounds": DYYYPPRect(a.bounds), @"wrect": DYYYPPRect(aw),
-                @"clip": @(a.clipsToBounds), @"input": @(a.userInteractionEnabled),
-                @"sub": @(a.subviews.count), @"gest": DYYYCEGestureState(a)
-            }];
-            if (a == page) break;
-        }
-        DYYYCESaveRecord(@"tree", @{
-            @"reason": DYYYPPText(reason), @"page_id": @(DYYYPPID(page)), @"root_id": @(rootID),
-            @"root_type": DYYYPPType(root), @"node_count": @(nodes.count), @"limit": @256,
-            @"truncated": @(truncated), @"visible_count": @(visibleCount), @"hidden_count": @(hiddenCount),
-            @"zero_area_count": @(zeroAreaCount), @"scroll_count": @(scrollCount),
-            @"player_like_count": @(playerLikeCount), @"control_count": @(controlCount),
-            @"ancestors": ancestors, @"nodes": nodes
-        });
-    } @catch (__unused NSException *e) {
-    } @finally { gDYYYPPReading = NO; }
-}
-void DYYYCarrierEvidenceTouchBegin(UIWindow *window, UIEvent *event) {
-    if (!DYYYCEEnabled() || !window || event.type != UIEventTypeTouches || gDYYYCEGestureCount >= 16) return;
-    UIView *page = gDYYYCEPage;
-    if (!page || page.window != window) return;
-    BOOL hasBegan = NO;
-    CGPoint pt = CGPointZero;
-    UIView *touchView = nil;
-    for (UITouch *u in event.allTouches) {
-        if (u.window == window && u.phase == UITouchPhaseBegan) {
-            hasBegan = YES; pt = [u locationInView:window]; touchView = u.view; break;
-        }
-    }
-    if (!hasBegan) return;
-    if (!touchView || !DYYYCEViewInActivePage(touchView, page)) return;
-    gDYYYCEInTouch = YES;
-    gDYYYCEGestureID++;
-    gDYYYCEGestureCount++;
-    gDYYYCEHitPerGesture = 0;
-    gDYYYCEGestureStart = CACurrentMediaTime();
-    gDYYYCEGestureHits = [NSMutableArray arrayWithCapacity:16];
-    NSMutableArray *chain = [NSMutableArray arrayWithCapacity:16];
-    gDYYYPPReading = YES;
-    @try {
-        for (UIView *v = touchView; v && chain.count < 16; v = v.superview) {
-            CGRect vw = v.window ? [v convertRect:v.bounds toView:v.window] : CGRectNull;
-            [chain addObject:@{
-                @"id": @(DYYYPPID(v)), @"parent": @(DYYYPPID(v.superview)), @"type": DYYYPPType(v),
-                @"wrect": DYYYPPRect(vw), @"clip": @(v.clipsToBounds), @"input": @(v.userInteractionEnabled),
-                @"inside_wrect": @(CGRectContainsPoint(vw, pt)), @"gest": DYYYCEGestureState(v)
-            }];
-            if (v == page) break;
-        }
-        DYYYCESaveRecord(@"touch", @{
-            @"gesture_id": @(gDYYYCEGestureID), @"page_id": @(DYYYPPID(page)),
-            @"point_window": @[@(DYYYPPNumber(pt.x)), @(DYYYPPNumber(pt.y))],
-            @"touch_view_id": @(DYYYPPID(touchView)), @"touch_view_type": DYYYPPType(touchView),
-            @"chain": chain
-        });
-    } @catch (__unused NSException *e) {
-    } @finally { gDYYYPPReading = NO; }
-}
-void DYYYCarrierEvidenceTouchEnd(UIWindow *window, UIEvent *event) {
-    if (!gDYYYCEInTouch || !window || event.type != UIEventTypeTouches) return;
-    BOOL ended = NO;
-    for (UITouch *u in event.allTouches) {
-        if (u.window == window && (u.phase == UITouchPhaseEnded || u.phase == UITouchPhaseCancelled)) { ended = YES; break; }
-    }
-    if (ended || (gDYYYCEGestureStart && CACurrentMediaTime() - gDYYYCEGestureStart > 1.5)) {
-        if (gDYYYCEGestureHits.count) {
-            DYYYCESaveRecord(@"hits", @{
-                @"gesture_id": @(gDYYYCEGestureID), @"page_id": @(DYYYPPID(gDYYYCEPage)),
-                @"count": @(gDYYYCEGestureHits.count), @"entries": [gDYYYCEGestureHits copy]
-            });
-        }
-        gDYYYCEInTouch = NO;
-        gDYYYCEGestureHits = nil;
-    }
-}
-void DYYYCarrierEvidenceHitTest(UIView *view, CGPoint point, UIEvent *event, UIView *hit) {
-    if (!DYYYCEEnabled() || !view) return;
-    if (event && event.type != UIEventTypeTouches) return;
-    UIView *page = gDYYYCEPage;
-    if (!page || !DYYYCEViewInActivePage(view, page)) return;
-    if (gDYYYCEHitCount >= 160) return;
-    if (gDYYYCEInTouch && gDYYYCEHitPerGesture >= 24) return;
-    gDYYYCEInHit = YES;
-    gDYYYPPReading = YES;
-    @try {
-        gDYYYCEHitCount++;
-        if (gDYYYCEInTouch) gDYYYCEHitPerGesture++;
-        CGPoint wp = view.window ? [view convertPoint:point toView:view.window] : CGPointZero;
-        CGRect vw = view.window ? [view convertRect:view.bounds toView:view.window] : CGRectNull;
-        CGRect hw = (hit && hit.window) ? [hit convertRect:hit.bounds toView:hit.window] : CGRectNull;
-        BOOL localInside = CGRectContainsPoint(view.bounds, point);
-        NSDictionary *entry = @{
-            @"gesture_id": @(gDYYYCEGestureID), @"in_touch": @(gDYYYCEInTouch),
-            @"view_id": @(DYYYPPID(view)), @"view_type": DYYYPPType(view),
-            @"view_parent": @(DYYYPPID(view.superview)), @"view_clip": @(view.clipsToBounds),
-            @"view_input": @(view.userInteractionEnabled), @"view_bounds": DYYYPPRect(view.bounds),
-            @"view_wrect": DYYYPPRect(vw),
-            @"pt_local": @[@(DYYYPPNumber(point.x)), @(DYYYPPNumber(point.y))],
-            @"pt_window": @[@(DYYYPPNumber(wp.x)), @(DYYYPPNumber(wp.y))],
-            @"pt_in_bounds": @(localInside),
-            @"hit_id": @(DYYYPPID(hit)), @"hit_type": DYYYPPType(hit),
-            @"hit_parent": @(DYYYPPID(hit.superview)), @"hit_wrect": DYYYPPRect(hw),
-            @"hit_descendant": @(hit && (hit == view || [hit isDescendantOfView:view])),
-            @"hit_outside_bounds": @(hit != nil && !localInside)
-        };
-        if (gDYYYCEInTouch && gDYYYCEGestureHits) {
-            [gDYYYCEGestureHits addObject:entry];
-        } else {
-            if (!gDYYYCEGestureHits) gDYYYCEGestureHits = [NSMutableArray arrayWithCapacity:16];
-            [gDYYYCEGestureHits addObject:entry];
-            if (gDYYYCEGestureHits.count >= 12) {
-                DYYYCESaveRecord(@"hits", @{
-                    @"gesture_id": @(gDYYYCEGestureID), @"page_id": @(DYYYPPID(page)),
-                    @"count": @(gDYYYCEGestureHits.count), @"entries": [gDYYYCEGestureHits copy]
-                });
-                [gDYYYCEGestureHits removeAllObjects];
-            }
-        }
-    } @catch (__unused NSException *e) {
-    } @finally {
-        gDYYYPPReading = NO;
-        gDYYYCEInHit = NO;
-    }
-}
-void DYYYCarrierEvidenceAction(UIControl *control, SEL action, id target, const char *stage) {
-    if (!DYYYCEEnabled() || !control || gDYYYCEActionCount >= 24) return;
-    UIView *page = gDYYYCEPage;
-    if (!page || !DYYYCEViewInActivePage(control, page)) return;
-    gDYYYCEActionCount++;
-    gDYYYPPReading = YES;
-    @try {
-        CGRect cw = control.window ? [control convertRect:control.bounds toView:control.window] : CGRectNull;
-        NSString *sel = NSStringFromSelector(action) ?: @"none";
-        DYYYCESaveRecord(@"action", @{
-            @"gesture_id": @(gDYYYCEGestureID), @"page_id": @(DYYYPPID(page)),
-            @"stage": DYYYPPText(stage), @"control_id": @(DYYYPPID(control)),
-            @"control_type": DYYYPPType(control), @"control_parent": @(DYYYPPID(control.superview)),
-            @"control_wrect": DYYYPPRect(cw),
-            @"selector": sel.length <= 96 ? sel : [sel substringToIndex:96],
-            @"target_type": DYYYPPType(target)
-        });
-    } @catch (__unused NSException *e) {
-    } @finally { gDYYYPPReading = NO; }
-}
+#include "DYYYCarrierEvidenceRecorder.inc"
+
 #else
 void DYYYPPBindStage(UIView *c, id m, BOOL r, const char *s) { (void)c; (void)m; (void)r; (void)s; }
 void DYYYPPBoundary(UIView *v, const char *s) { (void)v; (void)s; }
