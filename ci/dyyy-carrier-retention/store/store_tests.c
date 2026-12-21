@@ -172,7 +172,9 @@ static void unsafe_entry(void) {
     else if (variant < 4) must(link(other,path) == 0);
     else if (variant < 6) must(mkdir(path,0700) == 0);
     else { put(path,"unsafe",6,variant == 6 ? 0644 : 04600); }
+    if (variant == 7) must(chmod(path,04600) == 0);
     struct stat before, after; must(lstat(path,&before) == 0);
+    if (variant == 7) T((before.st_mode & 07777) == 04600);
     T(!save(record,payload,sizeof(payload))); T(error_number == EPERM);
     T(!lstat(path,&after) && before.st_ino == after.st_ino && before.st_mode == after.st_mode);
     T(equal(other,"private",7));
