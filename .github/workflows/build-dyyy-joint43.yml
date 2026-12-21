@@ -1,7 +1,7 @@
 name: DYYY 41.1.43 live preview + joint repair DEB once
 on:
   push:
-    branches: [dyyy-deb-41.1.43-carrier-retention-20261221]
+    branches: [dyyy-deb-41.1.43-store-fixture-20261221]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = HGFdel-dav/theos-ci
           test "$GITHUB_EVENT_NAME" = push
-          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.43-carrier-retention-20261221
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.43-store-fixture-20261221
           test "$GITHUB_RUN_ATTEMPT" = 1
           python3 -B -S ci/dyyy43/check_config.py > "$RUNNER_TEMP/dyyy43-config.json"
           mkdir test-evidence
@@ -40,7 +40,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: HGFdel-dav/theos-ci
-          ref: f0f846a0b7594a1f86355d1a28f760effabe900a
+          ref: 93b48ddfe68dc43f37326fe551fda210a6dce9b6
           fetch-depth: 0
           persist-credentials: false
           path: source43
@@ -119,14 +119,14 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = push
-          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.43-carrier-retention-20261221
+          test "$GITHUB_REF" = refs/heads/dyyy-deb-41.1.43-store-fixture-20261221
           test "$GITHUB_RUN_ATTEMPT" = 1
           python3 -B -S ci/dyyy43/check_config.py > "$RUNNER_TEMP/dyyy43-config-linux.json"
       - name: Checkout exact joint repair source
         uses: actions/checkout@v4
         with:
           repository: HGFdel-dav/theos-ci
-          ref: f0f846a0b7594a1f86355d1a28f760effabe900a
+          ref: 93b48ddfe68dc43f37326fe551fda210a6dce9b6
           fetch-depth: 0
           persist-credentials: false
           path: source43

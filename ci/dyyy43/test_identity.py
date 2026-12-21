@@ -14,7 +14,7 @@ class SourceIdentity(unittest.TestCase):
  @classmethod
  def tearDownClass(cls):cls.tmp.cleanup()
  def test_exact_commit_and_scope(self):
-  r=identity.verify(self.root);self.assertEqual(r['files'],1413);self.assertEqual(r['status'],'EXACT_43_1_43_SOURCE_PIN_PASS');self.assertEqual(len(r['changed']),16)
+  r=identity.verify(self.root);self.assertEqual(r['files'],1413);self.assertEqual(r['status'],'EXACT_43_1_43_SOURCE_PIN_PASS');self.assertEqual(r['changed'],['ci/dyyy-carrier-retention/store/store_tests.c'])
  def test_content_mutation_refused(self):
   p=self.root/'debs/DYYY/control';raw=p.read_bytes()
   try:

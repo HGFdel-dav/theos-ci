@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && $(uname -s) == Darwin && $(uname -m) == x86_64 ]]
 [[ ${GITHUB_REPOSITORY:-} == HGFdel-dav/theos-ci && ${GITHUB_EVENT_NAME:-} == push && ${GITHUB_RUN_ATTEMPT:-} == 1 ]]
-[[ ${GITHUB_REF:-} == refs/heads/dyyy-deb-41.1.43-carrier-retention-20261221 ]]
+[[ ${GITHUB_REF:-} == refs/heads/dyyy-deb-41.1.43-store-fixture-20261221 ]]
 : "${GITHUB_WORKSPACE:?}" "${RUNNER_TEMP:?}" "${THEOS:?}" "${LDID:?}"
 ROOT="$GITHUB_WORKSPACE"
 CI="$ROOT/ci/dyyy43"
@@ -19,7 +19,7 @@ python3 -B -S "$CI/joint/diagnostics/run.py" --source "$ROOT/source43/debs/DYYY"
 # Apple-native storage/policy execution is separate from iOS target syntax.
 python3 -B -S "$CI/carrier/test_runner.py" > "$ROOT/test-evidence/carrier43-protocol.log" 2>&1
 python3 -B -S "$CI/carrier/run.py" --source "$ROOT/source43" --output "$ROOT/test-evidence/carrier43" > "$ROOT/test-evidence/carrier43.log" 2>&1
-python3 -B -S "$CI/carrier/run.py" --check-result "$ROOT/test-evidence/carrier43/RESULT.json" --source-commit f0f846a0b7594a1f86355d1a28f760effabe900a
+python3 -B -S "$CI/carrier/run.py" --check-result "$ROOT/test-evidence/carrier43/RESULT.json" --source-commit 93b48ddfe68dc43f37326fe551fda210a6dce9b6
 # Reuse the previously validated dm.pl owner adaptation, without weakening DEB checks.
 DM="$RUNNER_TEMP/dyyy29-root-owner.pl"
 python3 -B -S "$CI/prepare_dm.py" "$THEOS/vendor/dm.pl/dm.pl" "$DM" "$ROOT/test-evidence/DM-OWNER.json"

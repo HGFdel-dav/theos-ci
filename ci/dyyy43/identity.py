@@ -1,4 +1,4 @@
-"""Exact 41.1.43 source pin: sixteen approved diagnostic retention, tests and version edits on immutable 41.1.42."""
+"""Exact 41.1.43 source pin: only the store fixture on the pinned 41.1.43 parent; no runtime changes."""
 import hashlib,json,pathlib,subprocess,os,tempfile,shutil
 HERE=pathlib.Path(__file__).resolve().parent
 BIND=json.loads((HERE/'BINDING.json').read_bytes())
@@ -32,7 +32,7 @@ def verify(root):
   if kind=='blob':need(row(root/n)=={'bytes':pin['bytes'],'sha256':pin['sha256'],'mode':pin['mode']},'source bytes/mode mismatch '+n)
   else:need(kind=='commit' and mode=='160000','unsupported source tree entry '+n)
  changes=set(git(root,'diff-tree','--no-renames','--name-only','-r',parent,c).decode().splitlines())
- need(changes==set(BIND['approved_paths']) and len(changes)==16,'source scope')
+ need(BIND['approved_paths']==['ci/dyyy-carrier-retention/store/store_tests.c'] and changes=={'ci/dyyy-carrier-retention/store/store_tests.c'},'source scope')
  xm=(root/'debs/DYYY/DYYY.xm').read_text();co=(root/'debs/DYYY/DYYYFullscreenCoordinator.m').read_text()
  need('DYYYPlaybackDiag' not in xm and 'DYYYPlaybackDiag' not in co,'temporary playback diagnostics remain')
  need(xm.count('fallbackInteractionHeightForController:self frame:frame')==1,'detail viewport fallback missing')

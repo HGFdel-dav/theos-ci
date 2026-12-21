@@ -3,7 +3,7 @@ HERE=pathlib.Path(__file__).resolve().parent;ROOT=HERE.parents[1];sys.path.inser
 SOURCE=None
 class Pipeline(unittest.TestCase):
  def test_exact_scope(self):
-  r=identity.verify(SOURCE);self.assertEqual((r['files'],len(r['changed']),r['status']),(1413,16,'EXACT_43_1_43_SOURCE_PIN_PASS'))
+  r=identity.verify(SOURCE);self.assertEqual((r['files'],r['changed'],r['status']),(1413,['ci/dyyy-carrier-retention/store/store_tests.c'],'EXACT_43_1_43_SOURCE_PIN_PASS'))
  def test_one_push_one_run(self):
   w=(ROOT/'.github/workflows/build-dyyy-joint43.yml').read_text();self.assertIn('branches: ['+identity.BIND['config_branch']+']',w);self.assertNotIn('workflow_dispatch',w);self.assertEqual(w.count('ref: '+identity.BIND['source_commit']),2);self.assertIn('GITHUB_RUN_ATTEMPT',w);self.assertIn('persist-credentials: false',w)
  def test_required_history_immutable(self):
