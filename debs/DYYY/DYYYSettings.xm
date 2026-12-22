@@ -2724,15 +2724,6 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
       // 创建增强设置二级界面的设置项
       NSMutableDictionary *cellTapHandlers = [NSMutableDictionary dictionary];
 
-      NSMutableArray *accountItems = [NSMutableArray arrayWithObject:[DYYYSettingsHelper createSettingItem:@{
-          @"identifier" : @"DYYYEnableLoginBypass",
-          @"title" : @"启用绕登录",
-          @"subTitle" : @"开启后可绕过登录时低版本/风险提示，登录成功后自动关闭",
-          @"detail" : @"",
-          @"cellType" : @37,
-          @"imageName" : @"ic_unlocknew_outlined_20"
-      }]];
-
       // 【长按面板设置】分类
       NSMutableArray<AWESettingItemModel *> *longPressItems = [NSMutableArray array];
       NSArray *longPressSettings = @[
@@ -3765,7 +3756,6 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
       [sections addObject:[DYYYSettingsHelper createSectionWithTitle:@"长按面板设置" items:longPressItems]];
       [sections addObject:[DYYYSettingsHelper createSectionWithTitle:@"媒体保存" items:downloadItems]];
       [sections addObject:[DYYYSettingsHelper createSectionWithTitle:@"交互增强" items:interactionItems]];
-      [sections addObject:[DYYYSettingsHelper createSectionWithTitle:@"账号与登录" items:accountItems]];
       [sections addObject:[DYYYSettingsHelper createSectionWithTitle:@"ABTest"
                                                          footerTitle:@"允许用户导出或导入抖音的 ABTest 配置。远程配置由 Nathalie 维护，在应用启动时自动更新远程配置。"
                                                                items:hotUpdateItems]];

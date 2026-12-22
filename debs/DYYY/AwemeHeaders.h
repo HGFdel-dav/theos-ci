@@ -2013,22 +2013,6 @@ typedef NS_ENUM(NSUInteger, DYEdgeMode) {
 
 #pragma mark - main 新增功能私有接口
 
-@interface AWEUserService : NSObject
-+ (instancetype)sharedService;
-- (BOOL)isLogin;
-- (NSString *)userID;
-- (AWEUserModel *)currentLoginUser;
-@end
-
-@interface AWEUserServiceListener : NSObject
-- (void)didFinishLoginWithUid:(NSString *)userID;
-- (void)didFinishLogoutWithUid:(NSString *)userID;
-@end
-
-@interface TTAccountMulticast : NSObject
-- (void)broadcastLoginSuccess:(id)user platform:(id)platform reason:(long long)reason;
-@end
-
 @interface AWEPlayInteractionLikeViewSubElement : NSObject
 - (void)updateDiggCount;
 - (AWEAwemeModel *)model;
