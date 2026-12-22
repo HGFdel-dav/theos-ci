@@ -1,0 +1,26 @@
+name: SystemBox entry - macOS unit test only
+on:
+  push:
+    branches: [systembox-entry-host-20261222-01]
+permissions:
+  contents: read
+jobs:
+  entry:
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Check single-run identity and execute host scenarios
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/systembox-entry-host-20261222-01
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(uname -s)" = Darwin
+          echo "Host test: $GITHUB_SHA run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT"
+          xcrun --sdk macosx clang --version
+          python3 -B tests/entry_native/run.py
