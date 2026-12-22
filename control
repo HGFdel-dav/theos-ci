@@ -1,0 +1,11 @@
+Package: com.wkk.copylogx
+Name: CopylogX
+Version: 1.2-3+backup.2
+Architecture: iphoneos-arm64e
+Description: 基于作者版 1.2-3 的本地整合版，原设置页内增加加密设置备份与恢复。
+Maintainer: Local
+Author: wkk (original); Local (settings integration)
+Section: Tweaks
+Depends: firmware (>= 15.0), firmware (<< 18.0), mobilesubstrate, preferenceloader
+Conflicts: com.local.clxbackup
+Icon: https://s1.imagehub.cc/images/2025/12/26/29fda3e52ac78c6958ecf3b5dac18673.png

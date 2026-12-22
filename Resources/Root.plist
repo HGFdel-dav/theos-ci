@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>title</key>
+	<string>备份与恢复</string>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>CopylogX 设置</string>
+			<key>footerText</key>
+			<string>仅导出 CopylogX 已保存的设置。不会备份粘贴记录、收藏内容、图片或文件。请妥善保存备份文件和密码。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>加密导出设置</string>
+			<key>action</key>
+			<string>clx_backup_exportSettings</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>从文件恢复设置</string>
+			<key>action</key>
+			<string>clx_backup_importSettings</string>
+		</dict>
+	</array>
+</dict>
+</plist>
