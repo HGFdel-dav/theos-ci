@@ -1,0 +1,290 @@
+[
+  {
+    "path": "Library/Application Support/SystemBoxLiquidGlassDock/DockGlass.metallib",
+    "mode": "0o644",
+    "size": 13664,
+    "sha256": "0ed02c8a4192f62f1c2c77436967d4fa2b0f62372fffab8006410f1e95727f6c"
+  },
+  {
+    "path": "Library/MobileSubstrate/DynamicLibraries/SystemBox.dylib",
+    "mode": "0o755",
+    "size": 961184,
+    "sha256": "cbe051600e55e54d22137520a9aeae5959701ad7514a1b420e65612b6c676439"
+  },
+  {
+    "path": "Library/MobileSubstrate/DynamicLibraries/SystemBox.plist",
+    "mode": "0o644",
+    "size": 478,
+    "sha256": "aee868c480407c7541adb4c42ee15b274aca29e15f1aefd970f3d7ea9cfc7697"
+  },
+  {
+    "path": "Library/MobileSubstrate/DynamicLibraries/SystemBoxLiquidGlassDockBackboardd.dylib",
+    "mode": "0o755",
+    "size": 203040,
+    "sha256": "50e48b921851cd42977be0e55edb0409ef58ccc0ebf5604a7b13361a5956ea90"
+  },
+  {
+    "path": "Library/MobileSubstrate/DynamicLibraries/SystemBoxLiquidGlassDockBackboardd.plist",
+    "mode": "0o644",
+    "size": 307,
+    "sha256": "1480f0ce823af1e91d86e5c574bcdeef8142490774ce5873497df822d49ff644"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/DateTime.plist",
+    "mode": "0o644",
+    "size": 5652,
+    "sha256": "27f7a31e4fb6d9cf5528188a7ce6b38ab14ae6cdded38abd699ba256b07eee86"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/Desktop.plist",
+    "mode": "0o644",
+    "size": 9736,
+    "sha256": "9b164e485da7f78d76278a927750cfe8c2ecd0de17256fdddae9c5520fdfe879"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/Disable.plist",
+    "mode": "0o644",
+    "size": 14320,
+    "sha256": "26850998ffa2104f40b45b074c3469385483e3417c88b83f449e38f8612cb4b8"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/Folder.plist",
+    "mode": "0o644",
+    "size": 16341,
+    "sha256": "f6167b35ec7c6f7255afa754d2d16476fe7b21d4332d19cb07432e1a412f3a5e"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/General.plist",
+    "mode": "0o644",
+    "size": 15347,
+    "sha256": "c7c39a506bcf889da886764793a49abb9cc309f872d2500573922c8386321e1b"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/Hide.plist",
+    "mode": "0o644",
+    "size": 7824,
+    "sha256": "5ece04ef9aa8c54efdeed4fdc27692172bc7edd0ae09398d38111ed003ade5f2"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/Info.plist",
+    "mode": "0o644",
+    "size": 755,
+    "sha256": "abc45afe6d0dd8a8d13ee0c8fbb0ba79cd45524301fa0b59817f6aa702540520"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/Photos.plist",
+    "mode": "0o644",
+    "size": 5921,
+    "sha256": "16baaeed3f92f11af5e8ad17199ff78a22dadf6b90a385d9c1a193aed58c86fe"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/Root.plist",
+    "mode": "0o644",
+    "size": 2740,
+    "sha256": "e402cf0272fcb63b4d63906dc62d48457d27d9bc85440e465661d25cc5155160"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/SystemBoxPrefs",
+    "mode": "0o755",
+    "size": 273024,
+    "sha256": "117d27220884740d641bb9f0f9c6b114712d5693aee04758766e6c1c6eaf9413"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/entry.plist",
+    "mode": "0o644",
+    "size": 531,
+    "sha256": "4e7c48c411a630f427114f907b22a9b49b7a0893f15b6ab24b3a6df523b58d47"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/icon.png",
+    "mode": "0o644",
+    "size": 1445,
+    "sha256": "64387154399e5ec1b5a6e46403ac550f40342ab1362b859dfbb0cc1921e3a16d"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/icon@2x.png",
+    "mode": "0o644",
+    "size": 3542,
+    "sha256": "3668d58c97d87fbd5a8b6c91d2ca8af3f3851797c51cef6621981d34e38d82bd"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/icon@3x.png",
+    "mode": "0o644",
+    "size": 5926,
+    "sha256": "4b102aa014d7a934d5a8251e34f4a17a87b5af90f6f6cf0c94e5adc4521ab8d9"
+  },
+  {
+    "path": "Library/PreferenceLoader/Preferences/SystemBoxPrefs.plist",
+    "mode": "0o644",
+    "size": 531,
+    "sha256": "4e7c48c411a630f427114f907b22a9b49b7a0893f15b6ab24b3a6df523b58d47"
+  },
+  {
+    "path": "Library/Themes/Systemxicon.png",
+    "mode": "0o644",
+    "size": 5029,
+    "sha256": "35417b81bb9993abcdf83aa76329ce0598f06e9c3095112e0e504ff002fbdd75"
+  },
+  {
+    "path": "Library/Themes/Systemxicon2.png",
+    "mode": "0o644",
+    "size": 5913,
+    "sha256": "af9ec2d8825f3ed2885eb9e9c8d95d2be97414bb676bddf3c6eaab36d8be9e44"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/DEBIAN.com.wkk.systembox/control",
+    "mode": "0o755",
+    "size": 295,
+    "sha256": "1c10735ec98bb860b4b2ec28f34544bfd6c239a84262249ba837535e6144409c"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/Application Support/SystemBoxLiquidGlassDock/DockGlass.metallib",
+    "mode": "0o755",
+    "size": 13664,
+    "sha256": "0ed02c8a4192f62f1c2c77436967d4fa2b0f62372fffab8006410f1e95727f6c"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/MobileSubstrate/DynamicLibraries/SystemBox.dylib",
+    "mode": "0o755",
+    "size": 963760,
+    "sha256": "584437ce33a35da3202c025c2f8cff20ab7b5a50673890ec19abc5d534f9fffb"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/MobileSubstrate/DynamicLibraries/SystemBox.plist",
+    "mode": "0o755",
+    "size": 180,
+    "sha256": "92b7bca4dba9ba60e9877a21f4d4530e99ea2488be3c6f11950af2398d7b04f9"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/MobileSubstrate/DynamicLibraries/SystemBoxLiquidGlassDockBackboardd.dylib",
+    "mode": "0o755",
+    "size": 203712,
+    "sha256": "674c22fe523f263c72b2b682595850752243befa78402889a7487791d3ccb092"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/MobileSubstrate/DynamicLibraries/SystemBoxLiquidGlassDockBackboardd.plist",
+    "mode": "0o755",
+    "size": 74,
+    "sha256": "9e9c17208ab471c2879c012099efcc45f6f912c1b7f3deaa56e872031de1b1c2"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/DateTime.plist",
+    "mode": "0o755",
+    "size": 5652,
+    "sha256": "ea1c883c6797598d3f77bb4b76dccfb31186fac853dab088d793e9ae501310df"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/Desktop.plist",
+    "mode": "0o755",
+    "size": 9736,
+    "sha256": "08b7396f8efb0f27cf68663b6e429e17ef72490083686f29c3c9d39a1081e229"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/Disable.plist",
+    "mode": "0o755",
+    "size": 14321,
+    "sha256": "ddf39866db4118778e6b5cdc0232b5dae077494a3da04f1aba34bdc46a4f5021"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/Folder.plist",
+    "mode": "0o755",
+    "size": 16448,
+    "sha256": "456a19e9a34f6ba3495a5e04e4ad67f2054623b18086a3fa356ba14181be7dcb"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/General.plist",
+    "mode": "0o755",
+    "size": 15543,
+    "sha256": "aa9cd99a7d333c556eff9c0914f378248eb2d1cd8d2913f7ca82bb979b0651f1"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/Hide.plist",
+    "mode": "0o755",
+    "size": 7854,
+    "sha256": "f49a2f4daae9adf2679b5748d3c524e37190bac2e6bc25941fa8120df3f54114"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/Info.plist",
+    "mode": "0o755",
+    "size": 755,
+    "sha256": "abc45afe6d0dd8a8d13ee0c8fbb0ba79cd45524301fa0b59817f6aa702540520"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/Photos.plist",
+    "mode": "0o755",
+    "size": 5921,
+    "sha256": "7af584979be9bd56085920b395e91920edcf07d327a9d93e8e4d72c224d25f26"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/Root.plist",
+    "mode": "0o755",
+    "size": 2740,
+    "sha256": "e402cf0272fcb63b4d63906dc62d48457d27d9bc85440e465661d25cc5155160"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/SystemBoxPrefs",
+    "mode": "0o755",
+    "size": 273856,
+    "sha256": "bb951daa309900760b1f69c908349b248bb78f33df8f4506e1aa628a07590717"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/entry.plist",
+    "mode": "0o755",
+    "size": 167,
+    "sha256": "895ca4d3394abfbd45d92b82d724eaef8fe8fc53f89862b223141f5192d90e0a"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/icon.png",
+    "mode": "0o755",
+    "size": 1445,
+    "sha256": "64387154399e5ec1b5a6e46403ac550f40342ab1362b859dfbb0cc1921e3a16d"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/icon@2x.png",
+    "mode": "0o755",
+    "size": 3542,
+    "sha256": "3668d58c97d87fbd5a8b6c91d2ca8af3f3851797c51cef6621981d34e38d82bd"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceBundles/SystemBoxPrefs.bundle/icon@3x.png",
+    "mode": "0o755",
+    "size": 5926,
+    "sha256": "4b102aa014d7a934d5a8251e34f4a17a87b5af90f6f6cf0c94e5adc4521ab8d9"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/PreferenceLoader/Preferences/SystemBoxPrefs.plist",
+    "mode": "0o755",
+    "size": 167,
+    "sha256": "895ca4d3394abfbd45d92b82d724eaef8fe8fc53f89862b223141f5192d90e0a"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/Themes/Systemxicon.png",
+    "mode": "0o755",
+    "size": 5029,
+    "sha256": "35417b81bb9993abcdf83aa76329ce0598f06e9c3095112e0e504ff002fbdd75"
+  },
+  {
+    "path": "var/mobile/Library/pkgmirror/Library/Themes/Systemxicon2.png",
+    "mode": "0o755",
+    "size": 5913,
+    "sha256": "af9ec2d8825f3ed2885eb9e9c8d95d2be97414bb676bddf3c6eaab36d8be9e44"
+  },
+  {
+    "path": "Library/MobileSubstrate/DynamicLibraries/SystemBox.dylib.roothidepatch",
+    "kind": "symlink",
+    "mode": "0o777",
+    "link": "/usr/lib/DynamicPatches/AutoPatches.dylib"
+  },
+  {
+    "path": "Library/MobileSubstrate/DynamicLibraries/SystemBoxLiquidGlassDockBackboardd.dylib.roothidepatch",
+    "kind": "symlink",
+    "mode": "0o777",
+    "link": "/usr/lib/DynamicPatches/AutoPatches.dylib"
+  },
+  {
+    "path": "Library/PreferenceBundles/SystemBoxPrefs.bundle/SystemBoxPrefs.roothidepatch",
+    "kind": "symlink",
+    "mode": "0o777",
+    "link": "/usr/lib/DynamicPatches/AutoPatches.dylib"
+  }
+]
