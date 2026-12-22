@@ -1,0 +1,102 @@
+"""Read-only original comparison and final package verification for CopylogX."""
+from pathlib import Path, PurePosixPath
+import hashlib,io,json,os,plistlib,re,subprocess,tarfile,tempfile,sys,shutil
+P=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(P))
+import author as m
+from macho import verify_addon
+BASE=m.BASE
+MENU='CLXMenu.dylib'; EXES={MENU:m.L+'.dylib','CLXISettings':m.C+'CLXISettings'}
+import preserve
+VER='1.2-4+backup.3'
+DEB=f'com.wkk.copylogx_{VER}_iphoneos-arm64e.deb'
+APP='CLXISettings'; BUNDLE='Library/PreferenceBundles/'+APP+'.bundle/'
+RES=['Info.plist','Root.plist']
+BR='copylogx-124-backup3-only-01';WF='.github/workflows/copylogx-b3-only.yml'
+def require(ok,why):
+    if not ok: raise ValueError(why)
+
+def sha(data): return hashlib.sha256(data).hexdigest()
+def read(f): return (P/f).read_bytes()
+def pl(data): return plistlib.loads(data)
+def same(a,b): return plistlib.dumps(a)==plistlib.dumps(b)
+def out(*args): return subprocess.check_output(args,cwd=P)
+
+def event_check(env,event):
+    require(env.get('GITHUB_ACTIONS')=='true' and env.get('GITHUB_REPOSITORY')=='HGFdel-dav/theos-ci' and env.get('GITHUB_REPOSITORY_ID')=='1438973524','repo')
+    require(env.get('GITHUB_EVENT_NAME')=='push' and env.get('GITHUB_REF')=='refs/heads/'+BR and env.get('GITHUB_RUN_ATTEMPT')=='1','event')
+    require(event.get('created') is True and event.get('before')=='0'*40 and event.get('after')==env['GITHUB_SHA'] and event['ref']==env['GITHUB_REF'],'branch creation only')
+    require(re.fullmatch('[0-9a-f]{40}',env['GITHUB_SHA']) and env['GITHUB_RUN_ID'].isdigit(),'run id')
+
+def identity():
+    event_check(os.environ,json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_bytes()))
+    head=os.environ['GITHUB_SHA']
+    require(out('git','rev-parse','HEAD').decode().strip()==head,'checkout')
+    header=out('git','cat-file','commit',head).split(b'\n\n',1)[0]
+    require(b'\nparent ' not in header,'must be a standalone root')
+    pins=check_inputs()
+    files=set(pins)|{WF,'ci/inputs.json','ci/macho.py','ci/gate.py','ci/pipeline.py','ci/apple.sh','ci/preserve.py'}
+    require(set(out('git','ls-files','-z').decode().split('\0')[:-1])==files and not out('git','status','--porcelain','--untracked-files=all'),'unclean tree or extra projects')
+    require(all((P/f).resolve()==P/f and (P/f).is_file() for f in files),'file type')
+    return dict(commit=head,run=os.environ['GITHUB_RUN_ID'],branch=BR,attempt=1,tree=out('git','rev-parse','HEAD^{tree}').decode().strip(),inputs={f:sha(read(f)) for f in sorted(files)})
+
+def directories(paths):
+    return {str(d) for p in paths for d in PurePosixPath(p).parents}
+
+def members(buf,strict):
+    # Do not extract paths, follow links or interpret any maintainer logic.
+    files={}; dirs=set()
+    with tarfile.open(mode='r:',fileobj=io.BytesIO(buf)) as tar:
+        for m in tar:
+            n=m.name[2:] if m.name.startswith('./') else m.name
+            require(n and str(PurePosixPath(n))==n and not n.startswith('/') and '..' not in PurePosixPath(n).parts and '\\' not in n and not any(ord(c)<32 for c in n),'path')
+            require(n not in files and n not in dirs and (n!='.' or m.isdir()),'duplicate/path type')
+            if strict:
+                expected_owner=preserve.NEW if n in preserve.ADDED else preserve.OLD
+                require(preserve.owner(m)==expected_owner,'owner '+n)
+                require(m.isdir() or m.type==tarfile.REGTYPE,'no link or special file')
+            if m.isdir():
+                require(not strict or m.mode==0o755,'directory mode'); dirs.add(n)
+            elif m.issym():
+                require(m.size==0,'link size');files[n]=(m.mode,m.linkname)
+            else:
+                require(m.isfile() and not m.issparse() and 0<=m.size<=10_000_000,'file type or size')
+                files[n]=(m.mode,tar.extractfile(m).read())
+        require(not any(buf[tar.offset:]),'hidden tar content')
+    require(dirs==directories(files),'directory set')
+    return files
+
+
+def check_inputs():
+    pins=json.loads(read('ci/inputs.json'))
+    require(len(pins)==17 and not any(k.startswith('layout') for k in pins),'input count')
+    for k,h in pins.items():require((P/k).resolve()==P/k and sha(read(k))==h,'pin '+k)
+    require('TARGET = iphone:clang:15.5:15.0' in read('Makefile').decode(),'target')
+    require('Version: '+VER in read('control').decode().splitlines(),'version')
+    return pins
+
+def metadata(files):
+    size=sum((len(blob)+1023)//1024 for mode,blob in files.values())+len(directories(files))
+    return read('control').rstrip()+f'\nInstalled-Size: {size}\n'.encode()
+
+def plan(base):
+    files=m.plan(base)
+    require(len(files)==21 and pl(files[m.L+'.plist'][1])=={'Filter':{'Bundles':['com.apple.Preferences']}},'scope')
+    info=pl(files[m.C+'Info.plist'][1]); entry=pl(files[m.E][1])['entry']
+    require(info['NSPrincipalClass']=='CLXIBackupController' and info['CFBundleExecutable']==APP and entry['detail']=='CopylogXRootListController','menu')
+    require([i['label'] for i in pl(files[m.C+'Root.plist'][1])['items'] if 'action' in i]==['加密导出设置','从文件恢复设置'],'actions')
+    return files
+
+def verify_deb(deb,base,expected):
+    data=Path(deb).read_bytes();preserve.ar_parts(data)
+    payload=out('dpkg-deb','--fsys-tarfile',deb);control=out('dpkg-deb','--ctrl-tarfile',deb)
+    files=members(payload,True);ctrl=members(control,True)
+    preserve.verify_records(base,control,payload,metadata(files))
+    require(ctrl=={'control':(0o644,metadata(files))},'controls, permissions or scripts')
+    m.verify(files,base);orig=m.original(base);signed={};want=plan(base)
+    for key,path in EXES.items():
+        exe=files[path][1];require(exe==expected[key],key+' changed')
+        signed[key]=verify_addon(exe,key==MENU);want[path]=(0o755,exe)
+    require(files==want and len(files)==23 and all(files[k]==v for k,v in orig.items()),'package delta')
+    return dict(deb_sha256=sha(data),size=len(data),original_sha256=BASE,signature=signed,version=VER,
+                members={k:sha(b) for k,(mode,b) in files.items()},unchanged=len(orig),device_tested=False)
