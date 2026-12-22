@@ -1,0 +1,20 @@
+{
+  "Makefile": "c845fe7f705f458abb80f4ea6a78952ce69684f505c583ec330900e469c06876",
+  "Resources/Info.plist": "1482eddeef5078cc71dbb7eb290afd352057c95210efdca2e3bf054c6d4f0526",
+  "Resources/icon.png": "64387154399e5ec1b5a6e46403ac550f40342ab1362b859dfbb0cc1921e3a16d",
+  "Resources/icon@2x.png": "3668d58c97d87fbd5a8b6c91d2ca8af3f3851797c51cef6621981d34e38d82bd",
+  "Resources/icon@3x.png": "4b102aa014d7a934d5a8251e34f4a17a87b5af90f6f6cf0c94e5adc4521ab8d9",
+  "control": "decb49df0c045e54f3f69200a463bebdbe20225db9a5a16f40d06257a8d2d970",
+  "layout/Library/PreferenceBundles/SystemBoxPrefs.bundle/Root.plist": "f3d1f281ed523699ae25ca23eaad4eeb9f20db1562e8708b1504f6133d1d36ea",
+  "layout/Library/PreferenceLoader/Preferences/SystemBoxPrefs.plist": "af6d8f968574601b91746e83e15cb315a857c18668b627ec254d9cfa93b336e7",
+  "reference/control/control": "a31444a3b509cc878da8041a1fe98db9a38ead652494fbbd6d4995cc7366883d",
+  "reference/original-payload.json": "6b25dc8b5afba7638308625eecebd25b48625c1629541eeb8a40306363ccd824",
+  "source/SXBBackupController.h": "2c83b47b4ddcc3f33482b10d819c273738b76721821d042447bb7d68eae2d5a5",
+  "source/SXBBackupController.m": "38d2c398d11c341aa2ea85c6f19a8c1562dd6da9ec6b93ea5b24323ad0f14996",
+  "source/SXBEntryController.h": "2082ffe2d2fa28b8f0f3153a9b4623f1036f1e869ee80ac3081a835b94ecf0ab",
+  "source/SXBEntryController.m": "4a54afd50d0d772a4c0cd6b2a68cf153aeedd9f231f9a32cc3309e24b8e39166",
+  "source/SXBPaths.h": "a6ef35f22833c452046472a5b60d8963c0f38c21fbe6f2a7e38131a4ab4736dd",
+  "source/SXBPaths.m": "b5f97ad3617408cff2dc128766ff2ff6cfcbcc046fd66f7e467de8a12afe7854",
+  "source/SXBStore.h": "81f216595fc215993cb06a00838b6c78817f913f91ba62edc26e92f0f3bf7917",
+  "source/SXBStore.m": "c3df7978476cfe7713f44e35372f3772a07c979478bce85b7edf8f1001e9610c"
+}

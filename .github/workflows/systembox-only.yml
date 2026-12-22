@@ -1,0 +1,53 @@
+name: SystemBox backup.2 - isolated build and audit
+on:
+  push:
+    branches: [systembox-backup2-only-20261222-01]
+permissions:
+  contents: read
+jobs:
+  extension:
+    if: github.event.created && github.run_attempt == '1' && github.repository_id == '1438973524'
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    outputs:
+      receipt: ${{ steps.build.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Build and verify the single arm64e panel
+        id: build
+        run: bash ci/apple.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panel-${{ github.run_id }}
+          path: ${{ runner.temp }}/handoff/
+          if-no-files-found: error
+          retention-days: 3
+  package:
+    needs: extension
+    if: success() && github.run_attempt == '1' && github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: panel-${{ github.run_id }}
+          path: ${{ runner.temp }}/handoff/
+      - name: Combine pinned original and checked panel then verify exact package
+        env:
+          APPLE_RECEIPT: ${{ needs.extension.outputs.receipt }}
+        run: python3 -B ci/pipeline.py assemble
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: systembox-checked-${{ github.run_id }}
+          path: ${{ runner.temp }}/checked/
+          if-no-files-found: error
+          retention-days: 3
