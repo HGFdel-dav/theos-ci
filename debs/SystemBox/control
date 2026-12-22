@@ -1,0 +1,9 @@
+Package: com.wkk.systembox
+Version: 1.4-7.8+backup.1
+Architecture: iphoneos-arm64e
+Section: Tweaks
+Maintainer: Local SystemX backup overlay
+Author: wkk; local backup overlay
+Name: SystemX
+Depends: mobilesubstrate, preferenceloader
+Description: Original SystemX 1.4-7.8 with in-page local settings backup overlay
