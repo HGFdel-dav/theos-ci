@@ -1,0 +1,9 @@
+Package: com.local.clxbackup
+Name: CopylogX 备份与恢复
+Version: 0.1.0
+Architecture: iphoneos-arm64e
+Description: CopylogX encrypted settings backup and restore
+Maintainer: Local
+Author: Local
+Section: Tweaks
+Depends: com.wkk.copylogx, preferenceloader, firmware (>= 15.0), firmware (<< 18.0)

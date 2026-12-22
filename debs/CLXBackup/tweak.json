@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "CLXBackup",
+  "id": "copylogxbackup",
+  "display_name": "CopylogX 备份与恢复",
+  "class_prefix": "CLXBackup",
+  "symbol_prefix": "clx_backup",
+  "package": "com.local.clxbackup",
+  "bundle": "com.local.clxbackup",
+  "sdk_version": "15.5",
+  "minimum_ios": "15.0",
+  "preferences": true,
+  "slider": false,
+  "github_actions": false,
+  "icon_design": "sliders"
+}
