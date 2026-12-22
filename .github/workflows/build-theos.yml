@@ -25,9 +25,21 @@ jobs:
 
       - name: Setup Theos
         run: |
-          # macos-15-intel images may retain an openssl@1.1 link. Remove only
-          # that stale Homebrew link before brew resolves ldid's openssl@3.
+          # macos-15-intel images may retain a stale openssl@1.1 link.
+          # Remove it only when the exact target matches; fail closed otherwise.
           brew unlink openssl@1.1 || true
+          if [ -L /usr/local/bin/openssl ]; then
+            OPENSSL_LINK=$(readlink /usr/local/bin/openssl)
+            if [ "$OPENSSL_LINK" = "/usr/local/opt/openssl@1.1/bin/openssl" ]; then
+              rm -f /usr/local/bin/openssl
+            else
+              echo "Unexpected /usr/local/bin/openssl target: $OPENSSL_LINK" >&2
+              exit 1
+            fi
+          elif [ -e /usr/local/bin/openssl ]; then
+            echo "Unexpected non-symlink /usr/local/bin/openssl" >&2
+            exit 1
+          fi
           brew install ldid xz
           git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
