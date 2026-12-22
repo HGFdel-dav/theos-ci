@@ -1,0 +1,20 @@
+{
+  "Makefile": "9c6f2cab8364f4617b06d5365cc752d0f8d64ef649e8fca435cd298714359d68",
+  "Resources/Info.plist": "5cd8be64480047543806e5f99a1ac63ae50a58eb284ee4e12621fb4b9f633b63",
+  "Resources/Root.plist": "873f595d2acf27bb5d2b7ae9ea30d82bb4a20547f4a3cd916c2b869c06e5e574",
+  "control": "f9d31bb26c150838ca9cba40c0ff01d3836e27e9c56a6f62f902da5d22a028cc",
+  "materialize.py": "077dac617fae9cac9fac9c60430c8bd07b54755038aaf95b4728fdc104653c6e",
+  "payload.json": "7c9ab3c0d0028fbbd6932f1b53c24092b664791d0ca28c2bb71da395bb5be19f",
+  "preserve.py": "e31be6b8110f4290c8c650e188e89e5ed107d34bd261e2ac4dd82ff797764ec7",
+  "source/CLXIBackupController.h": "6cb0f8b9a0488ec1daf5353da18dab6680ed1ed8f4ff3792d05b0ed9b8f61156",
+  "source/CLXIBackupController.m": "12db45a87a852bb2aa4488b1f531f42f1344c1680b1fc3c87b908e16821ebfe8",
+  "source/CLXIEntryController.h": "b049d80d02de2fbcc2b3df1ef14474fb3a83456ccf35d81e970749dbb02a3acb",
+  "source/CLXIEntryController.m": "defbb6e615ad14e25fb1b3383700937e407321f9c56ca78b595dc15017acd012",
+  "source/CLXIPaths.h": "4b68f287526c4b711854b8102b9f4112a1a6641efd1eaac69d7012aefb1acba6",
+  "source/CLXIPaths.m": "a364c33c877d758b55853cc610f7d2a57c5182d026b542bc0fcf2841a86e3146",
+  "source/CLXIPolicy.h": "5b195d61b175d638630d0daf03933da0215c78c67b17ce70e2073ca763d799f5",
+  "source/CLXIService.h": "2e9c4fc1c2d9e02b67cd8920644ff54c6de9ab9eea5e5cb3448613c6e51e50a9",
+  "source/CLXIService.m": "a2b290578cf32e3aeae0e1afd61bf7bb50e148bd1426c0ae49ccf8bc38205abf",
+  "source/CLXIStore.h": "b23a1a9d5f1f1392d672f5a289c654f04e46508adb22ab2ce3b7c4018be1bf79",
+  "source/CLXIStore.m": "b71ad2f2afa0e17be7a54c01cf9c41dc069b95b681e2c5afba43b49da2b2d091"
+}

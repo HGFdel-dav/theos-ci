@@ -1,0 +1,92 @@
+{
+  "Library/MobileSubstrate/DynamicLibraries/CopylogX.dylib": {
+    "mode": 493,
+    "original": "ccd48939003a36620d95175edccf0e55e9e3a5b16433bd0bea0383029c9c58e9",
+    "sha256": "ccd48939003a36620d95175edccf0e55e9e3a5b16433bd0bea0383029c9c58e9"
+  },
+  "Library/MobileSubstrate/DynamicLibraries/CopylogX.plist": {
+    "mode": 420,
+    "original": "86345479d62d39c2b9fc6f879bbed191913b153deefa1aa486ca1e19c8664304",
+    "sha256": "86345479d62d39c2b9fc6f879bbed191913b153deefa1aa486ca1e19c8664304"
+  },
+  "Library/MobileSubstrate/DynamicLibraries/CopylogXHelper.dylib": {
+    "mode": 493,
+    "original": "275f2b438a12c1e8ac3ddec67c4a3acfadabc3e3668cee76f10e290ea74c5575",
+    "sha256": "275f2b438a12c1e8ac3ddec67c4a3acfadabc3e3668cee76f10e290ea74c5575"
+  },
+  "Library/MobileSubstrate/DynamicLibraries/CopylogXHelper.plist": {
+    "mode": 420,
+    "original": "023eb9e22181a840bc7ead9806b70b33e6ebb5822adb1ffe5afda3873459c35b",
+    "sha256": "023eb9e22181a840bc7ead9806b70b33e6ebb5822adb1ffe5afda3873459c35b"
+  },
+  "Library/MobileSubstrate/DynamicLibraries/CopylogXPasteTips.dylib": {
+    "mode": 493,
+    "original": "cbf2a7472cb62d0f49efbf5eb7a6a0f2c6286b73e66c4f981870f133bd3e2714",
+    "sha256": "cbf2a7472cb62d0f49efbf5eb7a6a0f2c6286b73e66c4f981870f133bd3e2714"
+  },
+  "Library/MobileSubstrate/DynamicLibraries/CopylogXPasteTips.plist": {
+    "mode": 420,
+    "original": "768f67a8e18ad243f5412adac7ef3b364c278000d55dfd5d70db123e7f4d0c0f",
+    "sha256": "768f67a8e18ad243f5412adac7ef3b364c278000d55dfd5d70db123e7f4d0c0f"
+  },
+  "Library/PreferenceBundles/CopylogXPreferences.bundle/CopylogXPreferences": {
+    "mode": 493,
+    "original": "8761e543790cbe25538e730954eb13bb576c2903f9c878270b7cbd88d4adc86e",
+    "sha256": "8761e543790cbe25538e730954eb13bb576c2903f9c878270b7cbd88d4adc86e"
+  },
+  "Library/PreferenceBundles/CopylogXPreferences.bundle/GeneralSettings.plist": {
+    "mode": 420,
+    "original": "7cd261933fa766a38334e7caf7ad2d11a635af3331fd43fab4493f391b7f8870",
+    "sha256": "7cd261933fa766a38334e7caf7ad2d11a635af3331fd43fab4493f391b7f8870"
+  },
+  "Library/PreferenceBundles/CopylogXPreferences.bundle/Icon.png": {
+    "mode": 420,
+    "original": "887e5a209df297331c5ad517db68ab91d4dd0116cbabf187383459fb43a033c7",
+    "sha256": "887e5a209df297331c5ad517db68ab91d4dd0116cbabf187383459fb43a033c7"
+  },
+  "Library/PreferenceBundles/CopylogXPreferences.bundle/Icon@2x.png": {
+    "mode": 420,
+    "original": "ee222aab140462be689936ac8d0e651fd4737b2359eec619814e6b46197f05e1",
+    "sha256": "ee222aab140462be689936ac8d0e651fd4737b2359eec619814e6b46197f05e1"
+  },
+  "Library/PreferenceBundles/CopylogXPreferences.bundle/Icon@3x.png": {
+    "mode": 420,
+    "original": "ed5e3d64ef596952428dded712ea9294f4a67093756c8d1bb1f526fa426933db",
+    "sha256": "ed5e3d64ef596952428dded712ea9294f4a67093756c8d1bb1f526fa426933db"
+  },
+  "Library/PreferenceBundles/CopylogXPreferences.bundle/Info.plist": {
+    "mode": 420,
+    "original": "c69158ee1f9da90fa6dcbe1aa910a7b24c46962d7b440e7ce9c75c663827ef68",
+    "sha256": "c69158ee1f9da90fa6dcbe1aa910a7b24c46962d7b440e7ce9c75c663827ef68"
+  },
+  "Library/PreferenceBundles/CopylogXPreferences.bundle/PanelSettings.plist": {
+    "mode": 420,
+    "original": "c3483c4dbe32ea53ffa3310be6bca9bc4a9c71e9327e35980d56feb9e8cad2b1",
+    "sha256": "c3483c4dbe32ea53ffa3310be6bca9bc4a9c71e9327e35980d56feb9e8cad2b1"
+  },
+  "Library/PreferenceBundles/CopylogXPreferences.bundle/Root.plist": {
+    "mode": 420,
+    "original": "1a2a0dc845235ec450a89afeb1191a78b1ed51a3988c2af94d454b1abdfb2d81",
+    "sha256": "4ea34a6bc243c830c529eed66b5fcf2fee3b2e184e8b897e4dd8b8fd7a88d1d2"
+  },
+  "Library/PreferenceLoader/Preferences/CopylogXPreferences/Icon.png": {
+    "mode": 420,
+    "original": "4a8f28214291358a1af2ab7a6b0400a9abf68715d0f2e776d66a1a3f3c282a12",
+    "sha256": "4a8f28214291358a1af2ab7a6b0400a9abf68715d0f2e776d66a1a3f3c282a12"
+  },
+  "Library/PreferenceLoader/Preferences/CopylogXPreferences/Icon@2x.png": {
+    "mode": 420,
+    "original": "fbef0e6b660acdb81725b773fb8c50d86ddcba8b4c464566a6682e6e47a9fa02",
+    "sha256": "fbef0e6b660acdb81725b773fb8c50d86ddcba8b4c464566a6682e6e47a9fa02"
+  },
+  "Library/PreferenceLoader/Preferences/CopylogXPreferences/Icon@3x.png": {
+    "mode": 420,
+    "original": "820665228a455385b5fc032958398b901a7f05f70d9ac91a84836035bd8109dd",
+    "sha256": "820665228a455385b5fc032958398b901a7f05f70d9ac91a84836035bd8109dd"
+  },
+  "Library/PreferenceLoader/Preferences/CopylogXPreferences/Root.plist": {
+    "mode": 420,
+    "original": "67b85bd2f40c0ecd3a974f83b35860514a8cde5c34f8cce31810d02636db4ddc",
+    "sha256": "939e311064cce14a7bb9fa126f129e8052b44348ca703a51c643a7187e1a3b72"
+  }
+}
