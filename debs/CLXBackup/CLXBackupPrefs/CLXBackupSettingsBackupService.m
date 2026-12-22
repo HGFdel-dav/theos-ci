@@ -25,12 +25,6 @@ static BOOL clx_backup_numberEquals(id value, uint32_t expected) {
     return [value isKindOfClass:NSNumber.class] && [value unsignedIntValue] == expected;
 }
 
-static BOOL clx_backup_boolValue(id value, BOOL *result) {
-    if (![value isKindOfClass:NSNumber.class]) return NO;
-    if (result) *result = [value boolValue];
-    return YES;
-}
-
 static NSData *clx_backup_keyForPassword(NSString *password, NSData *salt, NSError **error) {
     NSData *passwordData = [password dataUsingEncoding:NSUTF8StringEncoding];
     if (!passwordData.length || passwordData.length > 1024 || salt.length != 16) {
