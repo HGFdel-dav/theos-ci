@@ -1,0 +1,9 @@
+Package: com.wkk.systembox
+Version: 1.4-7.8+backup.3
+Architecture: iphoneos-arm64e
+Section: Tweaks
+Maintainer: wkk
+Author: wkk
+Name: SystemX
+Depends: mobilesubstrate, preferenceloader
+Description: cool
