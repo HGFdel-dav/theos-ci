@@ -1,0 +1,29 @@
+{
+  "approved_paths": [
+    "debs/DYYY/AGENTS.md",
+    "debs/DYYY/AwemeHeaders.h",
+    "debs/DYYY/DYYYConstants.h",
+    "debs/DYYY/DYYYLoginBypassHooks.xm",
+    "debs/DYYY/DYYYLoginBypassManager.h",
+    "debs/DYYY/DYYYLoginBypassManager.m",
+    "debs/DYYY/DYYYLoginRepairHooks.h",
+    "debs/DYYY/DYYYLoginRepairHooks.m",
+    "debs/DYYY/DYYYSettingViewController.m",
+    "debs/DYYY/DYYYSettings.xm",
+    "debs/DYYY/Makefile",
+    "debs/DYYY/README.md",
+    "debs/DYYY/control"
+  ],
+  "config_branch": "dyyy-deb-41.1.45-native-login-20261222",
+  "config_parent": "d6ea0cda1ba487c86ae0233b195f7be01ae44257",
+  "history_base": "a9f7fce36d56922dd85ae15aeecc7587307aeb23",
+  "package": "com.huami.dyyy",
+  "repository": "HGFdel-dav/theos-ci",
+  "reviewed_29": "9445a1a9826a795604b76e59169085e9cabc7e04",
+  "source_branch": "dyyy-source-41.1.45-native-login-20261222",
+  "source_commit": "c8e392c3933d22ea2e7b8e00d7444c8042cea6bb",
+  "source_entries": 1408,
+  "source_parent": "470c120c2a97096c11964477dbfe3d6549de376a",
+  "source_tree": "7261afdcc59e17b353f640060de41441434d9262",
+  "version": "41.1.45"
+}
