@@ -613,6 +613,6 @@ class WindowMemoryAppleStorage(unittest.TestCase):
         self.assertLessEqual(len(logs),256)
         self.assertGreater(len(logs),200)
         self.assertTrue(any(event['event']=='fixture' for event in logs))
-        self.assertTrue(all(event['build']=='clone0.133' for event in logs))
+        self.assertTrue(all(event['build']=='clone0.134' for event in logs))
 
 if __name__ == '__main__': unittest.main(verbosity=2)

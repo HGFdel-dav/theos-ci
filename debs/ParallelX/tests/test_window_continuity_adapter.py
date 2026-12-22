@@ -27,13 +27,18 @@ FUNCTIONS = (
     'PXWMReadGeometry', 'PXWMNormalGeometry',
     'PXWMDiagnosticReasonLog', 'PXWMFirstFrameSnapshot',
     'PXWMArmContinuity', 'PXWMContinuityReady', 'PXWMContentGeometryDetailed', 'PXWMContentGeometry',
-    'PXWMReconcileRuntimeFrame', 'PXWMQueueContentSync',
+    'PXWMContentSyncOwns', 'PXWMCanvasCarrier', 'PXWMCanvasMatchesCard', 'PXWMRepairHostedCanvas',
+    'PXWMReconcileRuntimeFrame', 'PXWMQueueContentSync', 'PXWMVerifyRestore',
+    'PXWMIsParked', 'PXWMBeginExpansion', 'PXWMEndExpansion', 'PXWMExpansionTarget',
+    'PXWMPrepareForNativePark',
     'PXWMCaptureGestureOrientation', 'PXWMCaptureGestureFrame',
     'PXWMContextForGesture', 'PXWMSettleSave', 'PXWMGestureAction',
     'PXWMMove', 'PXWMResize', 'PXWMCardSetFrame', 'PXWMScheduleInitialSettle',
 )
 CASES = ('begin', 'move_cancel', 'queue', 'content', 'reconcile_resize', 'frame_failure', 'diagnostics',
-         'normal_settle', 'dock_settle', 'expanded_settle', 'stale_settle')
+         'normal_settle', 'dock_settle', 'expanded_settle', 'stale_settle',
+         'canvas_repair', 'canvas_cancel', 'canvas_refuses', 'canvas_expansion',
+         'canvas_two_windows', 'canvas_verifier')
 
 
 def extract_function(source, name):
@@ -60,7 +65,7 @@ def extract_function(source, name):
 def generate(destination):
     source = SOURCE.read_text()
     classes = []
-    for name in ('PXWMContext', 'PXWMGesture'):
+    for name in ('PXWMContext', 'PXWMGesture', 'PXWMExpansion'):
         for kind in ('interface', 'implementation'):
             match = re.search(r'@' + kind + r'\s+' + name + r'\b[\s\S]*?@end', source)
             if not match:
@@ -72,7 +77,16 @@ def generate(destination):
     prelude = '''
 @class PXWMGesture;
 @interface PXWMEdgeTrace : NSObject
+@property(nonatomic) uint64_t openSerial;
+@property(nonatomic) NSUInteger generation;
+@property(nonatomic) BOOL nativeReturned;
+@property(nonatomic) unsigned phase;
 - (void)cancelSilently;
+- (void)setTargetFrame:(CGRect)frame applied:(BOOL)applied;
+@end
+@implementation PXWMEdgeTrace
+- (void)cancelSilently {}
+- (void)setTargetFrame:(CGRect)frame applied:(BOOL)applied { (void)frame;(void)applied; }
 @end
 '''
     glue = '''
@@ -80,6 +94,7 @@ static const void *PXWMContextKey = &PXWMContextKey;
 static const void *PXWMOpenTicketKey = &PXWMOpenTicketKey;
 static const void *PXWMGestureKey = &PXWMGestureKey;
 static NSHashTable<PXWMContext *> *PXWMContexts;
+static NSArray<PXWMExpansion *> *PXWMExpansionScope;
 static Class PXWMCardClass;
 static void (*PXWMOriginalLayout)(id,SEL);
 static void (*PXWMOriginalMove)(id,SEL,id);
@@ -91,15 +106,16 @@ static PXWMContext *PXWMContextForCardFrame(UIView *card) {
  for(PXWMContext *context in PXWMContexts) if(context.card==card) return context;
  return nil;
 }
-static BOOL PXWMExpansionTarget(PXWMContext *context,CGRect incoming,CGRect *result) {
- (void)context;(void)incoming;(void)result;return NO;
-}
+static BOOL PXWMExpansionTarget(PXWMContext *context,CGRect incoming,CGRect *result);
+static void PXWMVerifyRestore(PXWMContext *context,PXWMRect restored,unsigned key,uint64_t epoch);
+static void PXWMScheduleExpansionProbe(PXWMContext *context,unsigned phase) { (void)context;(void)phase; }
 static BOOL PXWMPrepareInitialLayoutWithNativeFrame(PXWMContext *context,const PXWMRect *frame,BOOL visible) {
  (void)context;(void)frame;(void)visible;return NO;
 }
 static unsigned PXWMLinkState(id a,id b) { return !a ? 0 : a==b ? 1 : 2; }
 static unsigned PXWMIdentityState(id a,id b) { return !a ? 0 : [a isEqual:b] ? 1 : 2; }
 static void PXWMQueueContentSync(PXWMContext *context);
+static void PXWMSettleSave(PXWMGesture *stamp,NSUInteger attempt);
 static void PXWMScheduleInitialSettle(PXWMContext *context);
 // Observation boundary only. Preserve production note names and their order
 // among the host events. There is no QX receipt or app-response source here.
@@ -117,7 +133,7 @@ static void PXWMProbeContentGeometry(PXWMContext *context, unsigned stage) {
     text += '\n'.join(extract_function(source, name) for name in FUNCTIONS)
     text += '\n#line 1 "cases.m"\n' + (FIXTURE / 'cases.m').read_text()
     destination.write_text(text)
-    print(f'adapter extraction: functions={len(FUNCTIONS)} classes=2 source_sha256={hashlib.sha256(source.encode()).hexdigest()}', flush=True)
+    print(f'adapter extraction: functions={len(FUNCTIONS)} classes=3 source_sha256={hashlib.sha256(source.encode()).hexdigest()}', flush=True)
 
 
 def run(command):

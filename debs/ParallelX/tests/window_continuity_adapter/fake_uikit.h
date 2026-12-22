@@ -12,12 +12,17 @@
 #define BOOL bool
 #endif
 #import "PXWindowContinuity.h"
+#import "PXWindowCanvasPolicy.h"
 #import "PXWindowDiagnosticPolicy.h"
 
 static NSString *NSStringFromCGRect(CGRect r) {
  return [NSString stringWithFormat:@"{{%.9g,%.9g},{%.9g,%.9g}}",r.origin.x,r.origin.y,r.size.width,r.size.height];
 }
 @class UIWindow;
+typedef NS_OPTIONS(NSUInteger,UIViewAutoresizing) {
+ UIViewAutoresizingNone=0, UIViewAutoresizingFlexibleWidth=1<<1,
+ UIViewAutoresizingFlexibleHeight=1<<4
+};
 @interface CALayer : NSObject
 @property(nonatomic) CGRect frame;
 @property(nonatomic, strong) CALayer *presentationLayer;
@@ -26,6 +31,7 @@ static NSString *NSStringFromCGRect(CGRect r) {
 @interface UIView : NSObject
 @property(nonatomic) CGRect frame;
 @property(nonatomic) CGRect bounds;
+@property(nonatomic) UIViewAutoresizing autoresizingMask;
 @property(nonatomic) CGPoint center;
 @property(nonatomic) CGAffineTransform transform;
 @property(nonatomic) BOOL hidden;
@@ -36,6 +42,7 @@ static NSString *NSStringFromCGRect(CGRect r) {
 @property(nonatomic, strong) NSMutableArray<UIView *> *subviews;
 @property(nonatomic, strong) CALayer *layer;
 @property(nonatomic) NSUInteger layoutCalls;
+@property(nonatomic, copy) void (^layoutCallback)(void);
 - (void)addSubview:(UIView *)view;
 - (BOOL)isDescendantOfView:(UIView *)view;
 - (CGRect)convertRect:(CGRect)rect toView:(UIView *)view;
@@ -50,7 +57,10 @@ static NSString *NSStringFromCGRect(CGRect r) {
 @interface UIWindow : UIView
 @property(nonatomic, strong) UIScreen *screen;
 @end
-@interface ADCard : UIView @end
+@interface ADCard : UIView
+@property(nonatomic) BOOL autofitsCanvas;
+@end
+@interface ADStubbornCanvas : UIView @end
 
 typedef NS_ENUM(NSInteger,UIGestureRecognizerState) {
  UIGestureRecognizerStatePossible, UIGestureRecognizerStateBegan,
@@ -84,6 +94,7 @@ typedef NS_ENUM(NSInteger,UIGestureRecognizerState) {
 - (void)saveGeometry:(PXWMGeometry)g bundle:(NSString *)bundle orientation:(unsigned)key observedEpoch:(uint64_t)epoch;
 @end
 static NSMutableArray<dispatch_block_t> *ADJobs;
+static NSMutableArray<NSNumber *> *ADJobDelayed;
 static NSMutableArray<NSString *> *ADEvents;
 static NSMutableArray<NSDictionary *> *ADDetails;
 static NSUInteger ADOriginalCalls, ADLayoutCalls, ADProbeCalls;
@@ -99,11 +110,19 @@ static BOOL PXCloneInstanceMethodMatches(id target, SEL selector, const char *re
 static id PXCloneSendId(id target,SEL selector) { return ((id (*)(id,SEL))objc_msgSend)(target,selector); }
 static BOOL PXCloneSendBool(id target,SEL selector) { return ((BOOL (*)(id,SEL))objc_msgSend)(target,selector); }
 static BOOL PXWindowMemoryGeometry(NSDictionary *snapshot, NSString *bundle, unsigned key, PXWMGeometry *out) {
- (void)snapshot; (void)bundle; (void)key; (void)out; return NO;
+ (void)key;
+ id row=snapshot[@"apps"][bundle][@"0"];
+ if(!out || ![row isKindOfClass:NSArray.class] || [row count]!=8) return NO;
+ PXWMGeometry g={{[row[0] doubleValue],[row[1] doubleValue],[row[2] doubleValue],[row[3] doubleValue]},
+                 {[row[4] doubleValue],[row[5] doubleValue],[row[6] doubleValue],[row[7] doubleValue]}};
+ if(!PXWMValidGeometry(g)) return NO;
+ *out=g; return YES;
 }
-static void ADDispatchAsync(dispatch_queue_t queue, dispatch_block_t block) { (void)queue; [ADJobs addObject:[block copy]]; }
+static void ADDispatchAsync(dispatch_queue_t queue, dispatch_block_t block) {
+ (void)queue; [ADJobs addObject:[block copy]];[ADJobDelayed addObject:@NO];
+}
 static void ADDispatchAfter(dispatch_time_t time, dispatch_queue_t queue, dispatch_block_t block) {
- (void)time; ADDispatchAsync(queue,block);
+ (void)time;(void)queue;[ADJobs addObject:[block copy]];[ADJobDelayed addObject:@YES];
 }
 #define dispatch_async ADDispatchAsync
 #define dispatch_after ADDispatchAfter
@@ -114,7 +133,10 @@ static void ADDispatchAfter(dispatch_time_t time, dispatch_queue_t queue, dispat
 - (CGRect)frame { return [self convertRect:self.bounds toView:self.superview]; }
 - (void)setFrame:(CGRect)frame { ADFrameWrites++; _bounds.size=frame.size; _center=CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame)); _layer.frame=frame; }
 - (UIWindow *)window { for (UIView *v=self;v;v=v.superview) if ([v isKindOfClass:UIWindow.class]) return (UIWindow *)v; return nil; }
-- (void)addSubview:(UIView *)view { view.superview=self; [self.subviews addObject:view]; }
+- (void)addSubview:(UIView *)view {
+ [view.superview.subviews removeObjectIdenticalTo:view];
+ view.superview=self; [self.subviews addObject:view];
+}
 - (BOOL)isDescendantOfView:(UIView *)view { for (UIView *v=self;v;v=v.superview) if(v==view) return YES; return NO; }
 - (CGAffineTransform)toRoot {
  CGAffineTransform t=CGAffineTransformIdentity;
@@ -132,7 +154,7 @@ static void ADDispatchAfter(dispatch_time_t time, dispatch_queue_t queue, dispat
  return CGRectApplyAffineTransform(rect,t);
 }
 - (void)setNeedsLayout { ADLayoutRequests++; }
-- (void)layoutIfNeeded { ADLayoutPasses++; self.layoutCalls++; }
+- (void)layoutIfNeeded { ADLayoutPasses++; self.layoutCalls++; if(self.layoutCallback) self.layoutCallback(); }
 + (void)performWithoutAnimation:(void (^)(void))block { block(); }
 @end
 @implementation UIScreen
@@ -140,9 +162,14 @@ static void ADDispatchAfter(dispatch_time_t time, dispatch_queue_t queue, dispat
 @end
 @implementation UIWindow @end
 @implementation ADCard
+- (instancetype)init { if((self=[super init])) _autofitsCanvas=YES; return self; }
 - (void)layoutIfNeeded { [super layoutIfNeeded];
- for(UIView *v in self.subviews) v.frame=CGRectMake(0,0,self.bounds.size.width,self.bounds.size.height);
+ if(self.autofitsCanvas)
+  for(UIView *v in self.subviews) v.frame=CGRectMake(0,0,self.bounds.size.width,self.bounds.size.height);
 }
+@end
+@implementation ADStubbornCanvas
+- (void)setFrame:(CGRect)frame { (void)frame; ADFrameWrites++; }
 @end
 @implementation UIGestureRecognizer @end
 @implementation ADBridge

@@ -34,15 +34,19 @@ static void ADOriginal(id panel,SEL command,id object) {
   ADOriginalCard.frame=CGRectMake(80,100,260,520);
 }
 static void ADDrainOne(void) {
- CHECK(ADJobs.count>0);
- dispatch_block_t job=ADJobs.firstObject; [ADJobs removeObjectAtIndex:0]; job();
+ CHECK(ADJobs.count>0 && ADJobs.count==ADJobDelayed.count);
+ NSUInteger index=[ADJobDelayed indexOfObject:@NO]; if(index==NSNotFound) index=0;
+ dispatch_block_t job=ADJobs[index]; [ADJobs removeObjectAtIndex:index];
+ [ADJobDelayed removeObjectAtIndex:index]; job();
 }
 static void ADDrain(void) {
  NSUInteger guard=0;
  while(ADJobs.count) { CHECK(++guard<64); ADDrainOne(); }
 }
 static ADFixture *ADNew(void) {
- ADJobs=[NSMutableArray array]; ADEvents=[NSMutableArray array]; ADDetails=[NSMutableArray array];
+ ADJobs=[NSMutableArray array]; ADJobDelayed=[NSMutableArray array];
+ ADEvents=[NSMutableArray array]; ADDetails=[NSMutableArray array];
+ PXWMExpansionScope=nil; UIScreen.mainScreen.bounds=CGRectMake(0,0,400,800);
  ADOriginalCalls=ADLayoutCalls=ADProbeCalls=0; ADMutateOriginal=NO;
  ADOriginalSawInteraction=NO;
  PXWindowMemoryStore.shared.snapshot=@{@"enabled":@YES,@"epoch":@7,@"diagnostics":@YES};
@@ -292,6 +296,8 @@ static void ADSettleCase(const char *mode) {
   CHECK(!PXWindowMemoryStore.shared.positionSaves && !PXWindowMemoryStore.shared.geometrySaves);
  }
 }
+#include "canvas_cases.inc"
+
 int main(int argc,const char *argv[]) {
  @autoreleasepool {
   if(argc!=2) return 2;
@@ -302,6 +308,12 @@ int main(int argc,const char *argv[]) {
   else if(!strcmp(argv[1],"reconcile_resize")) ADReconcileResize();
   else if(!strcmp(argv[1],"frame_failure")) ADFrameAndFailure();
   else if(!strcmp(argv[1],"diagnostics")) ADDiagnosticCases();
+  else if(!strcmp(argv[1],"canvas_repair")) ADCanvasRepair();
+  else if(!strcmp(argv[1],"canvas_cancel")) ADCanvasCancel();
+  else if(!strcmp(argv[1],"canvas_refuses")) ADCanvasRefuses();
+  else if(!strcmp(argv[1],"canvas_expansion")) ADCanvasExpansion();
+  else if(!strcmp(argv[1],"canvas_two_windows")) ADCanvasTwoWindows();
+  else if(!strcmp(argv[1],"canvas_verifier")) ADCanvasVerifier();
   else if(!strcmp(argv[1],"normal_settle") || !strcmp(argv[1],"dock_settle") ||
           !strcmp(argv[1],"expanded_settle") || !strcmp(argv[1],"stale_settle")) ADSettleCase(argv[1]);
   else return 2;

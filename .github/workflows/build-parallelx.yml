@@ -26,6 +26,13 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
+      - name: Require all 17 Apple Foundation window cases before packaging
+        working-directory: debs/ParallelX
+        env:
+          PXWM_REQUIRE_NATIVE: '1'
+        run: |
+          set -euo pipefail
+          python3 -B -u tools/require_window_continuity.py 2>&1 | tee build-window-native.log
       - name: Host regressions (including safe-mode PAC fixtures)
         working-directory: debs/ParallelX
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*.py' -v
@@ -91,6 +98,7 @@ jobs:
         working-directory: debs/ParallelX
         run: |
           set -euo pipefail
+          python3 -B tools/require_window_continuity.py --verify
           ./tools/generate_maintainer_scripts.sh '${{ matrix.scheme }}'
           export PX_VENDOR_LDID="$RUNNER_TEMP/parallelx-vendor-signer-${{ github.run_id }}-${{ github.run_attempt }}/ldid"
           python3 tools/prepare_vendor_signer.py --out "$(dirname "$PX_VENDOR_LDID")" 2>&1 | tee build-vendor-signing.log
@@ -102,6 +110,8 @@ jobs:
           set -euo pipefail
           mkdir -p ci-out
           python3 tools/verify_repair_package.py --scheme '${{ matrix.scheme }}' --out ci-out
+          python3 -B tools/require_window_continuity.py --verify
+          cp build-window-native.json build-window-native.log ci-out/
           cp tools/baseline-alpha511.json ci-out/BASELINE-ALPHA511.json
           cp "$RUNNER_TEMP/parallelx-vendor-signer-${{ github.run_id }}-${{ github.run_attempt }}/PROVENANCE.json" ci-out/VENDOR-SIGNER.json
           cp build-vendor-signing.log ci-out/

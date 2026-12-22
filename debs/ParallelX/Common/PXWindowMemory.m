@@ -2,6 +2,7 @@
 #import "PXWindowMemoryStore.h"
 #import "PXWindowInputDiagnostics.h"
 #import "PXWindowContinuity.h"
+#import "PXWindowCanvasPolicy.h"
 #import "PXWindowDiagnosticPolicy.h"
 #import "PXCloneRuntime.h"
 #import <UIKit/UIKit.h>
@@ -884,20 +885,112 @@ static BOOL PXWMReconcileRuntimeFrame(PXWMContext *context) {
     return YES;
 }
 
+/* Pin the complete view/bridge ticket across the queued callback, including
+ * the native carrier between card and canvas. A reparented same-bundle canvas
+ * is not the old repair target. */
+static BOOL PXWMContentSyncOwns(PXWMContext *c, UIView *card, UIView *canvas,
+                                UIView *carrier, id bridge, UIWindow *window,
+                                NSUInteger generation, uint64_t serial, uint64_t epoch) {
+    return c && card && canvas && carrier && bridge && window && c.generation==generation &&
+        PXWMContentSyncMayLayout(c.savePending,c.interacting,c.continuityMove) &&
+        c->native.serial==serial && c.continuityEpoch==epoch &&
+        c.card==card && c.canvas==canvas && c.bridge==bridge && canvas.superview==carrier &&
+        card.window==window && canvas.window==window && PXWMFindCard(canvas)==card &&
+        PXWMObject(bridge,@"canvas")==canvas &&
+        [PXWMObject(bridge,@"bundleID") isEqual:c.bundle] && PXWMContinuityReady(c);
+}
+
+/* alpha511: card -> full-size UIView carrier (flex W/H) -> UIView canvas
+ * (flex W/H), then the scene content. Accept a direct canvas too, but never
+ * infer an arbitrary descendant or change layout flags/classes to make it fit. */
+static UIView *PXWMCanvasCarrier(PXWMContext *c) {
+    UIView *card=c.card,*canvas=c.canvas,*carrier=canvas.superview;
+    if (!card || !canvas || !carrier) return nil;
+    if (carrier==card) return card;
+    UIViewAutoresizing flex=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    if (carrier.superview!=card || ![carrier isMemberOfClass:UIView.class] ||
+        ![canvas isMemberOfClass:UIView.class] ||
+        carrier.autoresizingMask!=flex || canvas.autoresizingMask!=flex ||
+        !CGAffineTransformIsIdentity(carrier.transform)) return nil;
+    return carrier;
+}
+
+static BOOL PXWMCanvasMatchesCard(PXWMContext *c) {
+    UIView *card=c.card,*canvas=c.canvas,*carrier=PXWMCanvasCarrier(c);
+    if (!carrier || !CGAffineTransformIsIdentity(canvas.transform)) return NO;
+    BOOL carrierMatches=carrier==card ||
+        PXWMCanvasGeometryMatches(PXWMFromRect(card.bounds),PXWMFromRect(carrier.bounds),
+                                   PXWMFromRect(carrier.frame));
+    return carrierMatches &&
+        PXWMCanvasGeometryMatches(PXWMFromRect(carrier.bounds),PXWMFromRect(canvas.bounds),
+                                   PXWMFromRect(canvas.frame));
+}
+
+/* Try original card layout first, then its verified full-card carrier/canvas
+ * in parent-before-child order. Never touch the card/content transforms,
+ * interaction, clipping, autosizing flags, or any unrecognized view tree. */
+static BOOL PXWMRepairHostedCanvas(PXWMContext *c, UIView *card, UIView *canvas,
+                                   UIView *carrier, id bridge, UIWindow *window,
+                                   NSUInteger generation, uint64_t serial, uint64_t epoch) {
+    if (!PXWMContentSyncOwns(c,card,canvas,carrier,bridge,window,generation,serial,epoch) ||
+        PXWMCanvasCarrier(c)!=carrier) return NO;
+    BOOL repaired=NO;
+    NSArray<UIView *> *surfaces=carrier==card ? @[canvas] : @[carrier,canvas];
+    /* Validate both layers before changing either. A nonzero/inset canvas
+     * must not cause a partial write to its otherwise plausible carrier. */
+    for (UIView *surface in surfaces) {
+        CGRect b=surface.bounds,f=surface.frame;
+        if (!CGAffineTransformIsIdentity(surface.transform) ||
+            !PXWMValidRect(PXWMFromRect(b)) || !PXWMValidRect(PXWMFromRect(f)) ||
+            fabs(b.origin.x)>0.001 || fabs(b.origin.y)>0.001 ||
+            fabs(f.origin.x-surface.superview.bounds.origin.x)>1 ||
+            fabs(f.origin.y-surface.superview.bounds.origin.y)>1) return NO;
+    }
+    for (UIView *surface in surfaces) {
+        BOOL owns=PXWMContentSyncOwns(c,card,canvas,carrier,bridge,window,generation,serial,epoch);
+        if (!owns || PXWMCanvasCarrier(c)!=carrier) return NO;
+        UIView *parent=surface==carrier ? card : carrier;
+        PXWMCanvasRepairGate gate={
+            .ready=owns, .sameObjects=owns, .normalSpace=PXWMCardInNormalSpace(card),
+            .nativeExpansion=PXWMExpansionScope.count>0, .deferred=c.deferredDockFrame,
+            .interacting=c.interacting, .savePending=c.savePending,
+            .directChild=surface.superview==parent,
+            .canvasIdentity=CGAffineTransformIsIdentity(surface.transform),
+            .frameAtTarget=PXWMRectNear(PXWMFromRect(card.frame),c.continuityGeometry.frame,0.5)
+        };
+        PXWMRect target;
+        if (!PXWMCanvasRepairTarget(gate,PXWMFromRect(parent.bounds),PXWMFromRect(surface.bounds),
+                                    PXWMFromRect(surface.frame),&target)) continue;
+        [UIView performWithoutAnimation:^{
+            surface.frame=PXWMToRect(target);
+            if (!PXWMContentSyncMayLayout(c.savePending,c.interacting,c.continuityMove)) return;
+            [surface setNeedsLayout];
+            if (!PXWMContentSyncMayLayout(c.savePending,c.interacting,c.continuityMove)) return;
+            [surface layoutIfNeeded];
+        }];
+        repaired=YES;
+    }
+    return repaired &&
+        PXWMContentSyncOwns(c,card,canvas,carrier,bridge,window,generation,serial,epoch) &&
+        PXWMCanvasMatchesCard(c);
+}
+
 static void PXWMQueueContentSync(PXWMContext *context) {
     if (!context || (context.continuityScheduled && context.continuityScheduleGeneration==context.generation) ||
-        context.continuitySyncing || context.restoring || !PXWMContinuityReady(context) || !PXWMOriginalLayout ||
-        (context.interacting && !context.continuityMove)) {
+        context.continuitySyncing || context.restoring ||
+        !PXWMContentSyncMayLayout(context.savePending,context.interacting,context.continuityMove) ||
+        !PXWMContinuityReady(context) || !PXWMOriginalLayout) {
         unsigned reason=context.continuityScheduled ? PXWMReasonQueued : context.continuitySyncing ? PXWMReasonSyncing :
-            context.restoring ? PXWMReasonRestoring : !context.continuityActive ? PXWMReasonInactive :
+            context.restoring ? PXWMReasonRestoring : context.savePending ? PXWMReasonSavePending :
+            !context.continuityActive ? PXWMReasonInactive :
             !PXWMOriginalLayout ? PXWMReasonNoLayout : context.interacting ? PXWMReasonResize : PXWMReasonTransient;
         PXWMDiagnosticReasonLog(context,PXWMLaneQueue,reason,reason==PXWMReasonNoLayout); return;
     }
     PXWMRect shown,expected; double scale=0;
     if (!PXWMContentGeometry(context,&shown,&expected,&scale)) return;
-    BOOL canvasMatches=fabs(context.canvas.bounds.size.width-context.card.bounds.size.width)<=1 &&
-        fabs(context.canvas.bounds.size.height-context.card.bounds.size.height)<=1;
-    if (canvasMatches && PXWMRectNear(shown,expected,1)) return;
+    BOOL canvasMatches=PXWMCanvasMatchesCard(context);
+    BOOL outerMatches=PXWMRectNear(PXWMFromRect(context.card.frame),context.continuityGeometry.frame,1);
+    if (PXWMRestoredContentMatches(outerMatches,canvasMatches,YES,shown,expected)) return;
     NSString *syncKey=[NSString stringWithFormat:@"%llu/%lu/%@/%@/%.4f/%@",
         (unsigned long long)context.continuityEpoch,(unsigned long)context.generation,
         NSStringFromCGRect(context.card.bounds),NSStringFromCGRect(context.canvas.bounds),
@@ -922,6 +1015,10 @@ static void PXWMQueueContentSync(PXWMContext *context) {
     PXWMLog(context,@"content_sync_queued",@{@"diagIncident":@YES,@"attempts":@(context.continuitySyncAttempts),
         @"totalAttempts":@(context.continuityBudgetAttempts),@"expectedW":@(expected.width),@"expectedH":@(expected.height)});
     __weak PXWMContext *weakContext=context;
+    __weak UIView *queuedCard=context.card,*queuedCanvas=context.canvas,*queuedCarrier=context.canvas.superview;
+    __weak id queuedBridge=context.bridge;
+    __weak UIWindow *queuedWindow=context.card.window;
+    uint64_t queuedSerial=context->native.serial,queuedEpoch=context.continuityEpoch;
     /* One coalesced next-main-turn correction per observed layout change.
      * This is not a polling loop; probes are read-only and never call this. */
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -930,18 +1027,20 @@ static void PXWMQueueContentSync(PXWMContext *context) {
             [PXWindowMemoryStore.shared diagnostic:@"content_sync_context_released" details:diagnosticTicket]; return;
         }
         if (current.continuityScheduleGeneration==generation) current.continuityScheduled=NO;
+        UIView *card=queuedCard,*canvas=queuedCanvas,*carrier=queuedCarrier;
+        id bridge=queuedBridge; UIWindow *window=queuedWindow;
         if (current.generation!=generation || current.continuitySyncing ||
-            !PXWMContinuityReady(current) ||
-            (current.interacting && !current.continuityMove)) {
+            !PXWMContentSyncOwns(current,card,canvas,carrier,bridge,window,generation,queuedSerial,queuedEpoch)) {
             PXWMDiagnosticReasonLog(current,PXWMLaneCallback,current.generation!=generation ? PXWMReasonGeneration :
-                current.continuitySyncing ? PXWMReasonSyncing : current.interacting ? PXWMReasonResize : PXWMReasonTransient,NO);
+                current.continuitySyncing ? PXWMReasonSyncing : current.savePending ? PXWMReasonSavePending :
+                current.interacting ? PXWMReasonResize : PXWMReasonTransient,NO);
             return;
         }
         PXWMRect before,target; double expectedScale=0;
         if (!PXWMContentGeometry(current,&before,&target,&expectedScale)) return;
-        BOOL canvasStillMatches=fabs(current.canvas.bounds.size.width-current.card.bounds.size.width)<=1 &&
-            fabs(current.canvas.bounds.size.height-current.card.bounds.size.height)<=1;
-        if (canvasStillMatches && PXWMRectNear(before,target,1)) {
+        BOOL canvasStillMatches=PXWMCanvasMatchesCard(current);
+        BOOL outerStillMatches=PXWMRectNear(PXWMFromRect(card.frame),current.continuityGeometry.frame,1);
+        if (PXWMRestoredContentMatches(outerStillMatches,canvasStillMatches,YES,before,target)) {
             PXWMLog(current,@"content_sync_already_matched",@{@"queuedGeneration":@(generation)}); return;
         }
         if (![current.continuitySyncKey isEqual:syncKey] ||
@@ -950,23 +1049,40 @@ static void PXWMQueueContentSync(PXWMContext *context) {
             PXWMDiagnosticReasonLog(current,PXWMLaneCallback,
                 ![current.continuitySyncKey isEqual:syncKey] ? PXWMReasonChangedTarget : PXWMReasonBudget,YES); return;
         }
+        /* A source/geometry getter can synchronously end a gesture. Do not
+         * charge the retry budget or request layout on an unsettled window. */
+        if (!PXWMContentSyncMayLayout(current.savePending,current.interacting,current.continuityMove)) return;
         current.continuitySyncAttempts++; current.continuityBudgetAttempts++;
         current.continuitySyncing=YES;
+        BOOL canvasRepaired=NO;
         @try {
-            [current.card setNeedsLayout]; [current.card layoutIfNeeded];
-            PXWMOriginalLayout(current.bridge,NSSelectorFromString(@"layoutHost"));
+            [card setNeedsLayout];
+            if (!PXWMContentSyncMayLayout(current.savePending,current.interacting,current.continuityMove)) return;
+            [card layoutIfNeeded];
+            canvasRepaired=PXWMRepairHostedCanvas(current,card,canvas,carrier,bridge,window,
+                                                   generation,queuedSerial,queuedEpoch);
+            /* Layout may synchronously close/repark/rebind the host. Recheck
+             * after both layout boundaries, before invoking its content bridge. */
+            if (!PXWMContentSyncOwns(current,card,canvas,carrier,bridge,window,generation,queuedSerial,queuedEpoch)) return;
+            PXWMOriginalLayout(bridge,NSSelectorFromString(@"layoutHost"));
         } @finally { current.continuitySyncing=NO; }
-        PXWMRect after,afterTarget; double afterScale=0;
+        if (!PXWMContentSyncOwns(current,card,canvas,carrier,bridge,window,generation,queuedSerial,queuedEpoch)) return;
+        PXWMRect after={0},afterTarget={0}; double afterScale=0;
         BOOL measured=PXWMContentGeometry(current,&after,&afterTarget,&afterScale);
+        BOOL finalCanvasMatches=PXWMCanvasMatchesCard(current);
+        BOOL finalOuterMatches=PXWMRectNear(PXWMFromRect(card.frame),current.continuityGeometry.frame,1);
+        BOOL restored=PXWMRestoredContentMatches(finalOuterMatches,finalCanvasMatches,measured,after,afterTarget);
         PXWMLog(current,@"content_layout_reconciled",
             @{@"beforeX":@(before.x),@"beforeY":@(before.y),
               @"beforeW":@(before.width),@"beforeH":@(before.height),
               @"expectedW":@(target.width),@"expectedH":@(target.height),
-              @"measured":@(measured),@"matches":@(measured && PXWMRectNear(after,afterTarget,1)),
+              @"measured":@(measured),@"matches":@(restored),
+              @"outerMatches":@(finalOuterMatches),@"canvasMatches":@(finalCanvasMatches),
+              @"canvasRepaired":@(canvasRepaired),
               @"afterX":@(measured ? after.x : 0),@"afterY":@(measured ? after.y : 0),
               @"afterW":@(measured ? after.width : 0),@"afterH":@(measured ? after.height : 0),
               @"attempts":@(current.continuitySyncAttempts),@"totalAttempts":@(current.continuityBudgetAttempts),
-              @"diagIncident":@(!measured || !PXWMRectNear(after,afterTarget,1))});
+              @"diagIncident":@(!restored)});
         PXWMProbeContentGeometry(current,6);
     });
 }
@@ -974,20 +1090,37 @@ static void PXWMQueueContentSync(PXWMContext *context) {
 static void PXWMVerifyRestore(PXWMContext *context, PXWMRect restored, unsigned key, uint64_t epoch) {
     NSUInteger expectedGeneration = context.generation;
     __weak PXWMContext *weakContext = context;
+    __weak UIView *verifiedCard=context.card,*verifiedCanvas=context.canvas,*verifiedCarrier=context.canvas.superview;
+    __weak id verifiedBridge=context.bridge;
+    __weak UIWindow *verifiedWindow=context.card.window;
+    uint64_t verifiedSerial=context->native.serial;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,250*NSEC_PER_MSEC),dispatch_get_main_queue(), ^{
         PXWMContext *check = weakContext;
         if (!PXWMBindingIsActive(check) || check.generation != expectedGeneration ||
             check.interacting || check.savePending || check.key != key ||
+            check->native.serial!=verifiedSerial || check.card!=verifiedCard ||
+            check.canvas!=verifiedCanvas || check.bridge!=verifiedBridge ||
+            !verifiedCarrier || verifiedCanvas.superview!=verifiedCarrier ||
+            !verifiedWindow || verifiedCard.window!=verifiedWindow ||
+            verifiedCanvas.window!=verifiedWindow ||
+            PXWMObject(verifiedBridge,@"canvas")!=verifiedCanvas ||
+            ![PXWMObject(verifiedBridge,@"bundleID") isEqual:check.bundle] ||
             [PXWindowMemoryStore.shared.snapshot[@"epoch"] unsignedLongLongValue] != epoch) return;
         PXWMGeometry later;
         unsigned laterKey = 0;
         BOOL normal = PXWMNormalGeometry(check, &later, &laterKey);
-        BOOL stable = normal && laterKey == key && fabs(later.frame.x-restored.x)<1 &&
+        BOOL outerMatches = normal && laterKey == key && fabs(later.frame.x-restored.x)<1 &&
             fabs(later.frame.y-restored.y)<1 && fabs(later.frame.width-restored.width)<1 &&
             fabs(later.frame.height-restored.height)<1;
+        PXWMRect content={0},expected={0}; double scale=0;
+        BOOL measured=normal && PXWMContentGeometry(check,&content,&expected,&scale);
+        BOOL canvasMatches=PXWMCanvasMatchesCard(check);
+        BOOL stable=PXWMRestoredContentMatches(outerMatches,canvasMatches,measured,content,expected);
         PXWMLog(check, !normal ? @"restore_postlayout_geometry_pending" :
                 (stable ? @"restore_postlayout_geometry_verified" : @"restore_postlayout_geometry_changed"),
-                @{@"normal":@(normal),@"matches":@(stable),@"gate":@(check.geometryGate)});
+                @{@"normal":@(normal),@"matches":@(stable),@"gate":@(check.geometryGate),
+                  @"outerMatches":@(outerMatches),@"canvasMatches":@(canvasMatches),
+                  @"contentMeasured":@(measured),@"diagIncident":@(normal && !stable)});
     });
 }
 
