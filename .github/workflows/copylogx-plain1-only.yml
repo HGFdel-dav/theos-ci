@@ -14,6 +14,7 @@ jobs:
     outputs:
       receipt: ${{ steps.build.outputs.receipt }}
     steps:
+      # The identity gate verifies the exact trigger commit against its parent.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
@@ -33,6 +34,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
+      # The identity gate verifies the exact trigger commit against its parent.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false

@@ -12,7 +12,7 @@ import preserve
 VER='1.2-6+diag.1'
 DEB=f'com.wkk.copylogx_{VER}_iphoneos-arm64e.deb'
 BR='copylogx-126-diag1-only-01';WF='.github/workflows/copylogx-plain1-only.yml'
-TRIGGER_BASE='43f25a9a55e5c84125d971d2bde58528b17111fc'
+TRIGGER_BASE='d876e619976660080a1aba3730de71f41d828bbe'
 def require(ok,why):
     if not ok: raise ValueError(why)
 
