@@ -12,7 +12,7 @@ import preserve
 VER='1.2-6+diag.1'
 DEB=f'com.wkk.copylogx_{VER}_iphoneos-arm64e.deb'
 BR='copylogx-126-diag1-only-01';WF='.github/workflows/copylogx-plain1-only.yml'
-TRIGGER_BASE='d876e619976660080a1aba3730de71f41d828bbe'
+TRIGGER_BASE='2c61532181fa89539ee3a8c580ef47c5e63ef220'
 def require(ok,why):
     if not ok: raise ValueError(why)
 
@@ -36,7 +36,7 @@ def identity():
     parents=[line[7:].decode() for line in header.splitlines() if line.startswith(b'parent ')]
     require(parents==[TRIGGER_BASE],'unexpected trigger parent')
     changed=set(out('git','diff-tree','--no-commit-id','--name-only','-r','HEAD').decode().splitlines())
-    require(changed=={WF,'ci/gate.py'},'trigger commit may change only workflow and event guard')
+    require(changed=={'ci/gate.py'},'trigger commit may change only the one-shot event guard')
     pins=check_inputs()
     files=set(pins)|{WF,'ci/inputs.json','ci/macho.py','ci/gate.py','ci/pipeline.py','ci/apple.sh','ci/preserve.py','ci/format-test.m','ci/diag-test.py','ci/diag-local-test.py','ci/filter-test.py'}
     require(set(out('git','ls-files','-z').decode().split('\0')[:-1])==files and not out('git','status','--porcelain','--untracked-files=all'),'unclean tree or extra projects')
