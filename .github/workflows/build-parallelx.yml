@@ -26,7 +26,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
-      - name: Require all 17 Apple Foundation window cases before packaging
+      - name: Require all 19 Apple Foundation window cases before packaging
         working-directory: debs/ParallelX
         env:
           PXWM_REQUIRE_NATIVE: '1'

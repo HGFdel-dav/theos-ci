@@ -9,6 +9,11 @@ static PXWMCanvasRepairGate ready(void) {
  .directChild=true,.canvasIdentity=true,.frameAtTarget=true};
 }
 int main(void) {
+ PXWMRect dock={0,0,56,121.18974358974359},normal={0,0,312,675.2};
+ CHECK(PXWMCanvasWasDockScaled(normal,dock,dock));
+ CHECK(!PXWMCanvasWasDockScaled(normal,(PXWMRect){0,0,312,420},(PXWMRect){0,0,312,420}));
+ CHECK(!PXWMCanvasWasDockScaled(normal,(PXWMRect){0,0,120,260},(PXWMRect){0,0,120,260}));
+ CHECK(!PXWMCanvasWasDockScaled(normal,dock,(PXWMRect){3,0,56,121.18974358974359}));
  // Independent truth table: idle and live move may lay out; pending always wins,
  // including the retained continuityMove anchor during an animation after release.
  const bool expectedLayout[8]={true,true,false,true,false,false,false,false};

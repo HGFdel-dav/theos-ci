@@ -344,13 +344,13 @@ class WindowMemorySourceGuards(unittest.TestCase):
         preflight=hook.split('BOOL preflightReady =',1)[1].split('if (context && context.initialTargetActive',1)[0]
         self.assertIn('PXWMInitialFrameMayPrepare(context)',preflight)
         self.assertIn('context.initialTargetActive',preflight)
-        self.assertIn('PXWMReadGeometry(context, YES, &pendingDefault, &pending, &key)',preflight)
+        self.assertIn('PXWMReadGeometry(context, YES, &pendingDefault, &pending, &key,NO)',preflight)
         self.assertIn('window.hidden',source)
         self.assertIn('PXWMOpeningTicketOwnsCanvas(context, context.canvas)',source)
         self.assertIn('PXWMRect initialNative = context.initialNativeFrame;',preflight)
         self.assertIn('PXWMPrepareInitialLayoutWithNativeFrame(context, &initialNative, YES)',preflight)
         self.assertIn('if (!geometryReady)',preflight)
-        self.assertLess(preflight.index('PXWMReadGeometry(context, YES, &pendingDefault, &pending, &key)'),preflight.index('PXWMPrepareInitialLayoutWithNativeFrame(context, &initialNative, YES)'))
+        self.assertLess(preflight.index('PXWMReadGeometry(context, YES, &pendingDefault, &pending, &key,NO)'),preflight.index('PXWMPrepareInitialLayoutWithNativeFrame(context, &initialNative, YES)'))
         self.assertIn('CACurrentMediaTime() < context.initialTargetDeadline',hook)
         self.assertIn('frame = target;',hook)
         self.assertIn('context.initialNativeFrame',hook)
@@ -613,6 +613,6 @@ class WindowMemoryAppleStorage(unittest.TestCase):
         self.assertLessEqual(len(logs),256)
         self.assertGreater(len(logs),200)
         self.assertTrue(any(event['event']=='fixture' for event in logs))
-        self.assertTrue(all(event['build']=='clone0.134' for event in logs))
+        self.assertTrue(all(event['build']=='clone0.135' for event in logs))
 
 if __name__ == '__main__': unittest.main(verbosity=2)

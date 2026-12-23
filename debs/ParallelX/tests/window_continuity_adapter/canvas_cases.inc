@@ -167,7 +167,7 @@ static void ADCanvasRefuses(void) {
 static void ADRealExpansionWithFrame(ADFixture *f, CGRect nativeFrame) {
  f.card.autofitsCanvas=NO;
  f.card.transform=CGAffineTransformMakeScale(56.0/312,56.0/312);
- NSArray *scope=PXWMBeginExpansion(f.context.bundle,f.window);
+ NSArray *scope=PXWMBeginExpansion(f.context.bundle,f.window,NO);
  CHECK(scope.count==1 && ((PXWMExpansion *)scope.firstObject).context==f.context);
  PXWMExpansionScope=scope;
  // Native temporarily prepares a card, then makes its transform normal and
@@ -258,4 +258,38 @@ static void ADCanvasVerifier(void) {
  [ADEvents removeAllObjects];[ADDetails removeAllObjects];
  PXWMVerifyRestore(f.context,PXWMFromRect(f.card.frame),0,7);f.context->native.serial++;ADDrain();
  CHECK(!ADEvents.count);
+}
+
+
+/* A keyboard-visible card is classified as parked only during an explicit
+ * dock-tap scope, and the stale canvas must match its native dock ratio. */
+static void ADKeyboardParkedFixture(ADFixture *f) {
+ ADCanvasSmall(f); f.card.transform=CGAffineTransformMakeScale(56.0/312,56.0/312);
+ f.bridge.isHostedKeyboardVisible=YES;
+ PXWindowMemoryStore.shared.snapshot=@{@"enabled":@YES,@"diagnostics":@YES,@"epoch":@7,
+  @"apps":@{f.context.bundle:ADMemoryRow(f)}};
+}
+static void ADCanvasKeyboardRestore(void) {
+ ADFixture *f=ADFilzaScene();ADKeyboardParkedFixture(f);
+ CHECK(PXWMBeginExpansion(f.context.bundle,f.window,NO).count==0);
+ NSArray *scope=PXWMBeginExpansion(f.context.bundle,f.window,YES);
+ CHECK(scope.count==1 && ((PXWMExpansion *)scope.firstObject).keyboardWasVisible);
+ PXWMExpansionScope=scope;f.card.transform=CGAffineTransformIdentity;
+ PXWMCardSetFrame(f.card,@selector(setFrame:),CGRectMake(66,84.4,312,675.2));
+ CHECK(((PXWMExpansion *)scope.firstObject).applied);
+ PXWMExpansionScope=nil;PXWMEndExpansion(scope);ADDrain();
+ CHECK(f.bridge.isHostedKeyboardVisible && PXWMCanvasMatchesCard(f.context));
+ PXWMRect shown,expected;double scale=0;CHECK(PXWMContentGeometry(f.context,&shown,&expected,&scale));
+ CHECK(shown.width>306 && shown.height>664);CHECK(!PXWMKeyboardExpansionAuthorized(f.context));
+ CHECK(!PXWindowMemoryStore.shared.positionSaves && !PXWindowMemoryStore.shared.geometrySaves);
+}
+static void ADCanvasKeyboardRevoked(void) {
+ ADFixture *f=ADFilzaScene();ADKeyboardParkedFixture(f);
+ NSArray *scope=PXWMBeginExpansion(f.context.bundle,f.window,YES);CHECK(scope.count==1);
+ PXWMExpansionScope=scope;f.card.transform=CGAffineTransformIdentity;
+ PXWMCardSetFrame(f.card,@selector(setFrame:),CGRectMake(66,84.4,312,675.2));
+ PXWMExpansionScope=nil;PXWMEndExpansion(scope);CHECK(PXWMKeyboardExpansionAuthorized(f.context));
+ ADMove(f,UIGestureRecognizerStateBegan);CHECK(!PXWMKeyboardExpansionAuthorized(f.context));
+ ADMove(f,UIGestureRecognizerStateCancelled);
+ CHECK(!PXWindowMemoryStore.shared.positionSaves && !PXWindowMemoryStore.shared.geometrySaves);
 }

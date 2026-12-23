@@ -69,6 +69,11 @@ __attribute__((objc_direct_members))
 @property(nonatomic) uint64_t continuityEpoch;
 @property(nonatomic) unsigned continuityKey;
 @property(nonatomic) PXWMGeometry continuityGeometry;
+@property(nonatomic) BOOL keyboardRestorePending;
+@property(nonatomic) NSUInteger keyboardRestoreGeneration;
+@property(nonatomic) uint64_t keyboardRestoreSerial;
+@property(nonatomic) uint64_t keyboardRestoreEpoch;
+@property(nonatomic) CFTimeInterval keyboardRestoreDeadline;
 @property(nonatomic) BOOL initialTargetActive;
 @property(nonatomic) unsigned initialTargetKey;
 @property(nonatomic) uint64_t initialTargetEpoch;
@@ -111,6 +116,7 @@ __attribute__((objc_direct_members))
 @property(nonatomic, weak) PXWMContext *context;
 @property(nonatomic) NSUInteger generation;
 @property(nonatomic) uint64_t epoch;
+@property(nonatomic) BOOL keyboardWasVisible;
 @property(nonatomic) BOOL applied;
 @end
 @implementation PXWMExpansion
@@ -394,7 +400,8 @@ static BOOL PXWMBindingIsActive(PXWMContext *context) {
 /* The host UIWindow covers the display; native resizing changes its inner
  * PXHostCard, not the display-filling window or the hosted content transform. */
 static BOOL PXWMReadGeometry(PXWMContext *context, BOOL preparingInitialLayout,
-                             const PXWMRect *nativeFrameOverride, PXWMGeometry *out, unsigned *key) {
+                             const PXWMRect *nativeFrameOverride, PXWMGeometry *out, unsigned *key,
+                             BOOL allowKeyboardForExplicitDockRestore) {
     BOOL active = PXWMBindingIsActive(context);
     BOOL currentTicket = context && context.bridge &&
         objc_getAssociatedObject(context.bridge, PXWMOpenTicketKey) == context;
@@ -432,7 +439,7 @@ static BOOL PXWMReadGeometry(PXWMContext *context, BOOL preparingInitialLayout,
         !PXWMObject(context.bridge, @"scene") || !PXWMBool(context.bridge, @"hasHostedSurface"))) return NO;
     context.geometryGate = PXWMGateTransient;
     if (!CGAffineTransformIsIdentity(card.transform) || PXWMBool(context.bridge, @"fullscreenHandoff") ||
-        PXWMBool(context.bridge, @"isHostedKeyboardVisible")) return NO;
+        (PXWMBool(context.bridge, @"isHostedKeyboardVisible") && !allowKeyboardForExplicitDockRestore)) return NO;
     CGSize screen = UIScreen.mainScreen.bounds.size;
     CGSize host = window.bounds.size;
     context.geometryGate = PXWMGateReference;
@@ -466,7 +473,7 @@ static BOOL PXWMReadGeometry(PXWMContext *context, BOOL preparingInitialLayout,
 }
 
 static BOOL PXWMNormalGeometry(PXWMContext *context, PXWMGeometry *out, unsigned *key) {
-    return PXWMReadGeometry(context, NO, NULL, out, key);
+    return PXWMReadGeometry(context, NO, NULL, out, key, NO);
 }
 
 /* Runtime target is separate from the opening ticket. User moves update its
@@ -556,6 +563,17 @@ static void PXWMArmContinuity(PXWMContext *context, PXWMGeometry geometry,
         @"x":@(geometry.frame.x),@"y":@(geometry.frame.y),@"w":@(geometry.frame.width),@"h":@(geometry.frame.height)});
 }
 
+static BOOL PXWMKeyboardExpansionAuthorized(PXWMContext *context) {
+    NSDictionary *snapshot=PXWindowMemoryStore.shared.snapshot;
+    return context && context.keyboardRestorePending && PXWMBindingIsActive(context) &&
+        context.generation==context.keyboardRestoreGeneration &&
+        context->native.serial==context.keyboardRestoreSerial &&
+        context.continuityEpoch==context.keyboardRestoreEpoch &&
+        [snapshot[@"enabled"] boolValue] &&
+        [snapshot[@"epoch"] unsignedLongLongValue]==context.keyboardRestoreEpoch &&
+        CACurrentMediaTime()<=context.keyboardRestoreDeadline;
+}
+
 static BOOL PXWMContinuityReady(PXWMContext *context) {
     if (!context || !context.continuityActive || context.restoring) {
         PXWMDiagnosticReasonLog(context,PXWMLaneReady,context.restoring ? PXWMReasonRestoring : PXWMReasonInactive,NO);
@@ -563,7 +581,10 @@ static BOOL PXWMContinuityReady(PXWMContext *context) {
     }
     NSDictionary *snapshot = PXWindowMemoryStore.shared.snapshot;
     PXWMGeometry current; unsigned key = 0;
-    BOOL normal = PXWMNormalGeometry(context, &current, &key);
+    BOOL keyboardVisible=PXWMBool(context.bridge,@"isHostedKeyboardVisible");
+    BOOL keyboardRestore=keyboardVisible && PXWMKeyboardExpansionAuthorized(context);
+    BOOL normal = keyboardRestore ? PXWMReadGeometry(context,NO,NULL,&current,&key,YES) :
+        PXWMNormalGeometry(context, &current, &key);
     BOOL identity = PXWMObject(context.bridge,@"canvas") == context.canvas &&
         [PXWMObject(context.bridge,@"bundleID") isEqual:context.bundle] &&
         PXWMFindCard(context.canvas) == context.card;
@@ -574,7 +595,7 @@ static BOOL PXWMContinuityReady(PXWMContext *context) {
     BOOL allowed = PXWMContinuityAllowed(PXWMBindingIsActive(context),identity,
         [snapshot[@"enabled"] boolValue],context.continuityEpoch,
         [snapshot[@"epoch"] unsignedLongLongValue],context.continuityGeneration,
-        context.generation,transient,normal && key==context.continuityKey,reference);
+        context.generation,transient && !keyboardRestore,normal && key==context.continuityKey,reference);
     if (!allowed) {
         unsigned reason=!PXWMBindingIsActive(context) ? PXWMReasonBinding : !identity ? PXWMReasonIdentity :
             ![snapshot[@"enabled"] boolValue] ? PXWMReasonDisabled :
@@ -940,6 +961,13 @@ static BOOL PXWMRepairHostedCanvas(PXWMContext *c, UIView *card, UIView *canvas,
      * must not cause a partial write to its otherwise plausible carrier. */
     for (UIView *surface in surfaces) {
         CGRect b=surface.bounds,f=surface.frame;
+        UIView *parent=surface.superview;
+        if (PXWMKeyboardExpansionAuthorized(c) &&
+            !PXWMCanvasGeometryMatches(PXWMFromRect(parent.bounds),PXWMFromRect(b),PXWMFromRect(f)) &&
+            !PXWMCanvasWasDockScaled(PXWMFromRect(parent.bounds),PXWMFromRect(b),PXWMFromRect(f))) {
+            PXWMLog(c,@"keyboard_expansion_canvas_shape_rejected",@{@"layer":@(surface==canvas?2:1)});
+            return NO;
+        }
         if (!CGAffineTransformIsIdentity(surface.transform) ||
             !PXWMValidRect(PXWMFromRect(b)) || !PXWMValidRect(PXWMFromRect(f)) ||
             fabs(b.origin.x)>0.001 || fabs(b.origin.y)>0.001 ||
@@ -1083,6 +1111,7 @@ static void PXWMQueueContentSync(PXWMContext *context) {
               @"afterW":@(measured ? after.width : 0),@"afterH":@(measured ? after.height : 0),
               @"attempts":@(current.continuitySyncAttempts),@"totalAttempts":@(current.continuityBudgetAttempts),
               @"diagIncident":@(!restored)});
+        if (restored && PXWMKeyboardExpansionAuthorized(current)) current.keyboardRestorePending=NO;
         PXWMProbeContentGeometry(current,6);
     });
 }
@@ -1108,7 +1137,10 @@ static void PXWMVerifyRestore(PXWMContext *context, PXWMRect restored, unsigned 
             [PXWindowMemoryStore.shared.snapshot[@"epoch"] unsignedLongLongValue] != epoch) return;
         PXWMGeometry later;
         unsigned laterKey = 0;
-        BOOL normal = PXWMNormalGeometry(check, &later, &laterKey);
+        BOOL allowKeyboard=PXWMKeyboardExpansionAuthorized(check) &&
+            PXWMBool(check.bridge,@"isHostedKeyboardVisible");
+        BOOL normal = allowKeyboard ? PXWMReadGeometry(check,NO,NULL,&later,&laterKey,YES) :
+            PXWMNormalGeometry(check, &later, &laterKey);
         BOOL outerMatches = normal && laterKey == key && fabs(later.frame.x-restored.x)<1 &&
             fabs(later.frame.y-restored.y)<1 && fabs(later.frame.width-restored.width)<1 &&
             fabs(later.frame.height-restored.height)<1;
@@ -1127,12 +1159,12 @@ static void PXWMVerifyRestore(PXWMContext *context, PXWMRect restored, unsigned 
 /* Do not read Swift dockedHosts/activeBridge fields. The bound bridge/canvas
  * identity is enough: native parking leaves this existing card transformed in
  * a separate dock window; the original expansion reuses that same card. */
-static BOOL PXWMIsParked(PXWMContext *context) {
+static BOOL PXWMIsParked(PXWMContext *context, BOOL allowKeyboard) {
     if (!PXWMBindingIsActive(context) || context.interacting || context.savePending ||
         PXWMObject(context.bridge, @"canvas") != context.canvas ||
         ![PXWMObject(context.bridge, @"bundleID") isEqual:context.bundle] ||
         PXWMBool(context.bridge, @"fullscreenHandoff") ||
-        PXWMBool(context.bridge, @"isHostedKeyboardVisible")) return NO;
+        (PXWMBool(context.bridge, @"isHostedKeyboardVisible") && !allowKeyboard)) return NO;
     UIView *card = PXWMFindCard(context.canvas);
     UIWindow *window = card.window;
     if (!card || !window || window.screen != UIScreen.mainScreen) return NO;
@@ -1143,7 +1175,7 @@ static BOOL PXWMIsParked(PXWMContext *context) {
     return smallWindow || !CGAffineTransformIsIdentity(card.transform);
 }
 
-static NSArray<PXWMExpansion *> *PXWMBeginExpansion(NSString *bundle, UIWindow *triggerWindow) {
+static NSArray<PXWMExpansion *> *PXWMBeginExpansion(NSString *bundle, UIWindow *triggerWindow, BOOL allowKeyboard) {
     if (!NSThread.isMainThread || !PXWindowMemoryStore.shared.isLoaded) return @[];
     NSDictionary *snapshot = PXWindowMemoryStore.shared.snapshot;
     if (![snapshot[@"enabled"] boolValue]) return @[];
@@ -1151,10 +1183,12 @@ static NSArray<PXWMExpansion *> *PXWMBeginExpansion(NSString *bundle, UIWindow *
     @try {
     for (PXWMContext *context in PXWMContexts.allObjects) {
         if ((bundle && ![context.bundle isEqual:bundle]) ||
-            (triggerWindow && context.canvas.window != triggerWindow) || !PXWMIsParked(context)) continue;
+            (triggerWindow && context.canvas.window != triggerWindow) || !PXWMIsParked(context,allowKeyboard)) continue;
+        context.keyboardRestorePending=NO;
         PXWMExpansion *event = [PXWMExpansion new];
         event.context = context; event.generation = context.generation;
         event.epoch = [snapshot[@"epoch"] unsignedLongLongValue];
+        event.keyboardWasVisible=PXWMBool(context.bridge,@"isHostedKeyboardVisible");
         context.initialTargetActive = NO;
         [scope addObject:event];
         PXWMScheduleExpansionProbe(context,2);
@@ -1194,7 +1228,7 @@ static BOOL PXWMExpansionTarget(PXWMContext *context, CGRect incoming, CGRect *r
     PXWMRect nativeFrame = PXWMFromRect(incoming), restored;
     PXWMGeometry geometry, saved;
     unsigned key = 0;
-    if (!PXWMReadGeometry(context, YES, &nativeFrame, &geometry, &key)) {
+    if (!PXWMReadGeometry(context, YES, &nativeFrame, &geometry, &key,event.keyboardWasVisible)) {
         PXWMLog(context, @"expansion_target_not_ready", @{@"gate":@(context.geometryGate)});
         return NO;
     }
@@ -1209,6 +1243,13 @@ static BOOL PXWMExpansionTarget(PXWMContext *context, CGRect incoming, CGRect *r
         PXWMDockSpaceNote(context,@"restore_frame_native_expansion",3);
     }
     context.key = key; context.keyKnown = YES; context.resolved = YES;
+    context.keyboardRestorePending=event.keyboardWasVisible;
+    if (event.keyboardWasVisible) {
+        context.keyboardRestoreGeneration=context.generation;
+        context.keyboardRestoreSerial=context->native.serial;
+        context.keyboardRestoreEpoch=event.epoch;
+        context.keyboardRestoreDeadline=CACurrentMediaTime()+5.0;
+    }
     *result = PXWMToRect(restored);
     PXWMEdgeTrace *trace=context.edgeExpansionTrace;
     if (trace && trace.openSerial==context->native.serial && trace.generation==context.generation)
@@ -1235,7 +1276,7 @@ static void PXWMRestoreDockTapped(id self, SEL command, id gesture) {
                               [(UIGestureRecognizer *)gesture view].window : nil;
     if (!triggerWindow) { PXWMOriginalRestoreDockTapped(self, command, gesture); return; }
     NSArray *previous = PXWMExpansionScope;
-    NSArray *scope = PXWMBeginExpansion(nil, triggerWindow);
+    NSArray *scope = PXWMBeginExpansion(nil, triggerWindow, YES);
     PXWMExpansionScope = scope;
     @try { PXWMOriginalRestoreDockTapped(self, command, gesture); }
     @finally { PXWMExpansionScope = previous; PXWMEndExpansion(scope); }
@@ -1246,7 +1287,7 @@ static void PXWMExternalOpen(id self, SEL command, id bundle, id source) {
         PXWMOriginalExternalOpen(self, command, bundle, source); return;
     }
     NSArray *previous = PXWMExpansionScope;
-    NSArray *scope = PXWMBeginExpansion(bundle, nil);
+    NSArray *scope = PXWMBeginExpansion(bundle, nil, NO);
     PXWMExpansionScope = scope;
     @try { PXWMOriginalExternalOpen(self, command, bundle, source); }
     @finally { PXWMExpansionScope = previous; PXWMEndExpansion(scope); }
@@ -1260,7 +1301,7 @@ static BOOL PXWMConfiguredAction(id self, SEL command, id action) {
     if (!NSThread.isMainThread || PXWMExpansionScope)
         return PXWMOriginalConfiguredAction(self, command, action);
     NSArray *previous = PXWMExpansionScope;
-    NSArray *scope = PXWMBeginExpansion(nil, nil);
+    NSArray *scope = PXWMBeginExpansion(nil, nil, NO);
     PXWMExpansionScope = scope;
     @try { return PXWMOriginalConfiguredAction(self, command, action); }
     @finally { PXWMExpansionScope = previous; PXWMEndExpansion(scope); }
@@ -1270,7 +1311,7 @@ static BOOL PXWMConfiguredActionSearch(id self, SEL command, id action, BOOL fro
     if (!NSThread.isMainThread || PXWMExpansionScope)
         return PXWMOriginalConfiguredActionSearch(self, command, action, fromSearch);
     NSArray *previous = PXWMExpansionScope;
-    NSArray *scope = PXWMBeginExpansion(nil, nil);
+    NSArray *scope = PXWMBeginExpansion(nil, nil, NO);
     PXWMExpansionScope = scope;
     @try { return PXWMOriginalConfiguredActionSearch(self, command, action, fromSearch); }
     @finally { PXWMExpansionScope = previous; PXWMEndExpansion(scope); }
@@ -1527,7 +1568,7 @@ static void PXWMCardSetFrame(id self, SEL command, CGRect frame) {
                 NSDictionary *snapshot = PXWindowMemoryStore.shared.snapshot;
                 BOOL loaded = PXWindowMemoryStore.shared.isLoaded;
                 PXWMGeometry pending, saved; unsigned key = 0;
-                BOOL geometryReady = PXWMReadGeometry(context, YES, &pendingDefault, &pending, &key);
+                BOOL geometryReady = PXWMReadGeometry(context, YES, &pendingDefault, &pending, &key,NO);
                 BOOL hasRecord = loaded && [snapshot[@"enabled"] boolValue] && geometryReady &&
                     PXWindowMemoryGeometry(snapshot, context.bundle, key, &saved);
                 BOOL prepared = NO;
@@ -1702,7 +1743,7 @@ static BOOL PXWMPrepareInitialLayoutWithNativeFrame(PXWMContext *context,
     if (!standardPermission && !visibleTicketPermission) return NO;
     PXWMGeometry native, saved;
     unsigned key = 0;
-    if (!PXWMReadGeometry(context, YES, nativeFrameOverride, &native, &key) ||
+    if (!PXWMReadGeometry(context, YES, nativeFrameOverride, &native, &key,NO) ||
         !PXWindowMemoryGeometry(snapshot, context.bundle, key, &saved)) return NO;
     PXWMRect restored;
     if (!PXWMRestore(saved, native.reference, native.frame, &restored)) return NO;
@@ -2058,6 +2099,7 @@ static void PXWMGestureAction(id panel, SEL command, UIGestureRecognizer *gestur
                 [moveSnapshot[@"enabled"] boolValue] && PXWMValidGeometry(moveAnchor))
                 canKeepSize=YES; // Retain the known target; Ready still gates every application.
             if (!canKeepSize) canKeepSize=PXWMNormalGeometry(context,&moveAnchor,&moveKey);
+            context.keyboardRestorePending=NO;
             context.generation++; context.interacting = YES; context.resolved = YES; context.savePending = NO;
             context.continuityActive=NO; context.continuityMove=NO;
             context.pendingGesture = nil;
@@ -2157,6 +2199,7 @@ static void PXWMPrepareForNativePark(UIWindow *window) {
     if (context.pendingGesture && context.savePending && !context.interacting)
         PXWMSettleSave(context.pendingGesture,0);
     context.generation++;
+    context.keyboardRestorePending=NO;
     context.savePending = NO; context.pendingGesture = nil;
     context.interacting = NO; context.initialTargetActive = NO;
     context.continuityActive=NO; context.continuityMove=NO;

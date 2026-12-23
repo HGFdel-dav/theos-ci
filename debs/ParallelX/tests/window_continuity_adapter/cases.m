@@ -314,6 +314,8 @@ int main(int argc,const char *argv[]) {
   else if(!strcmp(argv[1],"canvas_expansion")) ADCanvasExpansion();
   else if(!strcmp(argv[1],"canvas_two_windows")) ADCanvasTwoWindows();
   else if(!strcmp(argv[1],"canvas_verifier")) ADCanvasVerifier();
+  else if(!strcmp(argv[1],"canvas_keyboard_restore")) ADCanvasKeyboardRestore();
+  else if(!strcmp(argv[1],"canvas_keyboard_revoked")) ADCanvasKeyboardRevoked();
   else if(!strcmp(argv[1],"normal_settle") || !strcmp(argv[1],"dock_settle") ||
           !strcmp(argv[1],"expanded_settle") || !strcmp(argv[1],"stale_settle")) ADSettleCase(argv[1]);
   else return 2;

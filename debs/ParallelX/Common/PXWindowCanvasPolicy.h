@@ -24,6 +24,21 @@ static inline bool PXWMContentSyncMayLayout(bool savePending, bool interacting, 
     return !savePending && (!interacting || moving);
 }
 
+/* A transient keyboard canvas is repaired only when it still carries the
+ * distinctive uniform native dock scale. Never expand a normal inset. */
+static inline bool PXWMCanvasWasDockScaled(PXWMRect parentBounds,
+                                           PXWMRect childBounds,
+                                           PXWMRect childFrame) {
+    if (!PXWMValidRect(parentBounds) || !PXWMValidRect(childBounds) ||
+        !PXWMValidRect(childFrame) || parentBounds.width<256 || parentBounds.height<256 ||
+        fabs(childBounds.x)>0.001 || fabs(childBounds.y)>0.001 ||
+        fabs(childFrame.x-parentBounds.x)>1 || fabs(childFrame.y-parentBounds.y)>1 ||
+        fabs(childFrame.width-childBounds.width)>1 || fabs(childFrame.height-childBounds.height)>1)
+        return false;
+    double sx=childBounds.width/parentBounds.width, sy=childBounds.height/parentBounds.height;
+    return sx>=0.15 && sx<=0.24 && sy>=0.15 && sy<=0.24 && fabs(sx-sy)<=0.012;
+}
+
 static inline bool PXWMCanvasGeometryMatches(PXWMRect cardBounds,
                                              PXWMRect canvasBounds,
                                              PXWMRect canvasFrame) {

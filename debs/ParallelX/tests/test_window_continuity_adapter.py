@@ -26,7 +26,7 @@ FUNCTIONS = (
     'PXWMBindingIsActive', 'PXWMCardInNormalSpace', 'PXWMDeferDockFrame',
     'PXWMReadGeometry', 'PXWMNormalGeometry',
     'PXWMDiagnosticReasonLog', 'PXWMFirstFrameSnapshot',
-    'PXWMArmContinuity', 'PXWMContinuityReady', 'PXWMContentGeometryDetailed', 'PXWMContentGeometry',
+    'PXWMArmContinuity', 'PXWMKeyboardExpansionAuthorized', 'PXWMContinuityReady', 'PXWMContentGeometryDetailed', 'PXWMContentGeometry',
     'PXWMContentSyncOwns', 'PXWMCanvasCarrier', 'PXWMCanvasMatchesCard', 'PXWMRepairHostedCanvas',
     'PXWMReconcileRuntimeFrame', 'PXWMQueueContentSync', 'PXWMVerifyRestore',
     'PXWMIsParked', 'PXWMBeginExpansion', 'PXWMEndExpansion', 'PXWMExpansionTarget',
@@ -38,7 +38,7 @@ FUNCTIONS = (
 CASES = ('begin', 'move_cancel', 'queue', 'content', 'reconcile_resize', 'frame_failure', 'diagnostics',
          'normal_settle', 'dock_settle', 'expanded_settle', 'stale_settle',
          'canvas_repair', 'canvas_cancel', 'canvas_refuses', 'canvas_expansion',
-         'canvas_two_windows', 'canvas_verifier')
+         'canvas_two_windows', 'canvas_verifier', 'canvas_keyboard_restore', 'canvas_keyboard_revoked')
 
 
 def extract_function(source, name):
