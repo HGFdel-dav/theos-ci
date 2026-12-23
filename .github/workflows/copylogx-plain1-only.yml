@@ -7,7 +7,7 @@ permissions:
 jobs:
   extension:
     if: github.run_attempt == '1' && github.repository_id == '1438973524'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 25
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer

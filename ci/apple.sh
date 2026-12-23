@@ -6,9 +6,12 @@ python3 -B ci/pipeline.py check
 python3 -B ci/diag-test.py
 python3 -B ci/filter-test.py
 export HOMEBREW_NO_AUTO_UPDATE=1 GIT_TERMINAL_PROMPT=0
-[[ $RUNNER_ARCH == ARM64 && $(uname -m) == arm64 && -d "$DEVELOPER_DIR" ]]
-export PATH="/opt/homebrew/bin:$PATH"
-[[ $(brew --prefix) == /opt/homebrew ]]
+case "${RUNNER_ARCH:-}" in
+  X64) [[ $(uname -m) == x86_64 && -d "$DEVELOPER_DIR" ]]; export PATH="/usr/local/bin:$PATH"; expected_brew=/usr/local ;;
+  ARM64) [[ $(uname -m) == arm64 && -d "$DEVELOPER_DIR" ]]; export PATH="/opt/homebrew/bin:$PATH"; expected_brew=/opt/homebrew ;;
+  *) echo 'Unsupported GitHub macOS runner architecture' >&2; exit 1 ;;
+esac
+[[ $(brew --prefix) == "$expected_brew" ]]
 brew install ldid xz
 export THEOS="$RUNNER_TEMP/theos"
 git clone --recursive https://github.com/roothide/theos.git "$THEOS"
