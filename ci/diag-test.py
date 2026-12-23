@@ -1,7 +1,8 @@
 """Static safety contract for the content-free diagnostic build."""
 from pathlib import Path
 import plistlib,re,struct
-from macho import _policy,_DIAG_RUNTIME_MARKERS,_verify_diag_runtime_markers
+from macho import (_policy,_DIAG_RUNTIME_MARKERS,_verify_diag_runtime_markers,
+                   _DIAG_TARGETS,_diag_cxx_allowed)
 P=Path(__file__).resolve().parents[1]
 read=lambda n:(P/n).read_text()
 src={p.name:p.read_text() for p in (P/'source').glob('CLXDiag*')}
@@ -70,8 +71,8 @@ assert 'keyboard_swipe_touch_rejected' in src['CLXDiagUIKit.xm']
 assert 'helper.probe' in common and 'show' in common
 assert '/var/mobile/Library/Preferences' not in common
 
-# The Apple handoff observed libc++ only on the Preferences diagnostic target.
-# Exercise the actual Mach-O policy with minimal synthetic load commands.
+# Apple handoff has shown libc++ on the shared diagnostic logger path.
+# Allow it only for the four diagnostic dylibs, never the plain preferences target.
 def dylib_command(path):
  name=path.encode('ascii')
  return (12,struct.pack('<6I',12,25+len(name),24,0,0,0)+name+b'\0')
@@ -87,11 +88,16 @@ try: _policy(base+[dylib_command(libcxx)],False)
 except ValueError: pass
 else: raise AssertionError('libc++ unexpectedly accepted by generic diagnostic policy')
 prefs_policy=base+[dylib_command(prefs),dylib_command(libcxx)]
-assert libcxx in _policy(prefs_policy,True,{libcxx})
-assert "cxx_allowed={'/usr/lib/libc++.1.dylib'} if target=='CLXDiagPrefs.dylib' else set()" in read('ci/macho.py')
+assert _DIAG_TARGETS=={'CLXDiagPrefs.dylib','CLXDiagSpringBoard.dylib','CLXDiagUIKit.dylib','CLXDiagPaste.dylib'}
+for target in sorted(_DIAG_TARGETS):
+ assert _diag_cxx_allowed(target)=={libcxx},target
+try: _diag_cxx_allowed('CLXPlainPrefs.dylib')
+except ValueError: pass
+else: raise AssertionError('plain target received diagnostic libc++ opt-in')
+assert libcxx in _policy(prefs_policy,True,_diag_cxx_allowed('CLXDiagPrefs.dylib'))
 try: _policy(prefs_policy,True)
 except ValueError: pass
-else: raise AssertionError('libc++ accepted without Preferences-target opt-in')
+else: raise AssertionError('libc++ accepted without diagnostic-target opt-in')
 # The existing backup detail remains a plain plist; no diagnostic path reads its clipboard DB.
 assert plistlib.loads((P/'BackupRow.plist').read_bytes())=={'cell':'PSLinkCell','detail':'CLXIBackupController','label':'备份与恢复'}
 assert 'postinst' not in make.lower() and 'uninstall' not in make.lower()

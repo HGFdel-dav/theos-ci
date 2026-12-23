@@ -8,6 +8,16 @@ def _check(ok, reason):
         raise ValueError(reason)
 
 
+_DIAG_TARGETS=frozenset({'CLXDiagPrefs.dylib','CLXDiagSpringBoard.dylib',
+                           'CLXDiagUIKit.dylib','CLXDiagPaste.dylib'})
+_DIAG_CXX='/usr/lib/libc++.1.dylib'
+
+
+def _diag_cxx_allowed(target):
+    _check(target in _DIAG_TARGETS,'unknown diagnostic target')
+    return {_DIAG_CXX}
+
+
 _DIAG_RUNTIME_MARKERS=(b'com.wkk.copylogx.diag',b'event=diag_target_loaded',
                        b'event=darwin_received name=',b'os_log_create')
 
@@ -235,14 +245,12 @@ def verify_addon(data: bytes) -> dict:
 
 
 def verify_diag(data: bytes, target: str) -> dict:
-    if target not in {'CLXDiagPrefs.dylib','CLXDiagSpringBoard.dylib','CLXDiagUIKit.dylib','CLXDiagPaste.dylib'}:
+    if target not in _DIAG_TARGETS:
         raise ValueError('unknown diagnostic target')
     result=verify_pages(data); commands=list(_commands(data))
     _check(_read('<I',data,12)[0]==6,'diagnostic dylib required')
     _check(any(cd['hash_type'] in (2,4) for cd in result['code_directories']),'strong CD required')
-    # Apple handoff for the Preferences probe records this direct system dependency.
-    # Keep it scoped to this one dylib; other targets remain on the default allowlist.
-    cxx_allowed={'/usr/lib/libc++.1.dylib'} if target=='CLXDiagPrefs.dylib' else set()
+    cxx_allowed=_diag_cxx_allowed(target)
     deps=_policy(commands,target=='CLXDiagPrefs.dylib',cxx_allowed)
     _verify_diag_runtime_markers(data)
     if target=='CLXDiagPrefs.dylib':
