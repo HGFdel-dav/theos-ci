@@ -166,8 +166,8 @@ _FIXED = {2: 24, 11: 80, 0x1b: 24, 0x1d: 16, 0x80000022: 48, 0x26: 16,
           0x29: 16, 0x2a: 16, 0x2c: 24, 0x80000033: 16, 0x80000034: 16}
 
 
-def _policy(commands, require_preferences=True):
-    allowed = set(_ALLOWED)
+def _policy(commands, require_preferences=True, extra_allowed=()):
+    allowed = set(_ALLOWED) | set(extra_allowed)
     deps, seen = set(), set()
     for cmd, c in commands:
         if cmd == 0x19:
@@ -230,7 +230,10 @@ def verify_diag(data: bytes, target: str) -> dict:
     result=verify_pages(data); commands=list(_commands(data))
     _check(_read('<I',data,12)[0]==6,'diagnostic dylib required')
     _check(any(cd['hash_type'] in (2,4) for cd in result['code_directories']),'strong CD required')
-    deps=_policy(commands,target=='CLXDiagPrefs.dylib')
+    # Apple handoff for the Preferences probe records this direct system dependency.
+    # Keep it scoped to this one dylib; other targets remain on the default allowlist.
+    cxx_allowed={'/usr/lib/libc++.1.dylib'} if target=='CLXDiagPrefs.dylib' else set()
+    deps=_policy(commands,target=='CLXDiagPrefs.dylib',cxx_allowed)
     for item in (b'CLXDiagLoaded',b'CLXDiagLogger',b'com.wkk.copylogx.diag',b'darwin_received',b'os_log'):
         _check(item in data,'missing diagnostic binding '+str(item))
     if target=='CLXDiagPrefs.dylib':

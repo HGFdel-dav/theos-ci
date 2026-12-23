@@ -1,6 +1,7 @@
 """Static safety contract for the content-free diagnostic build."""
 from pathlib import Path
-import plistlib,re
+import plistlib,re,struct
+from macho import _policy
 P=Path(__file__).resolve().parents[1]
 read=lambda n:(P/n).read_text()
 src={p.name:p.read_text() for p in (P/'source').glob('CLXDiag*')}
@@ -53,6 +54,29 @@ assert 'shouldRecognizeSimultaneouslyWithGestureRecognizer:' in src['CLXDiagUIKi
 assert 'keyboard_swipe_touch_rejected' in src['CLXDiagUIKit.xm']
 assert 'helper.probe' in common and 'show' in common
 assert '/var/mobile/Library/Preferences' not in common
+
+# The Apple handoff observed libc++ only on the Preferences diagnostic target.
+# Exercise the actual Mach-O policy with minimal synthetic load commands.
+def dylib_command(path):
+ name=path.encode('ascii')
+ return (12,struct.pack('<6I',12,25+len(name),24,0,0,0)+name+b'\0')
+def build_version_command():
+ return (0x32,struct.pack('<6I',0x32,24,2,0xf0000,0xf0500,0))
+foundation='/System/Library/Frameworks/Foundation.framework/Foundation'
+uikit='/System/Library/Frameworks/UIKit.framework/UIKit'
+prefs='/System/Library/PrivateFrameworks/Preferences.framework/Preferences'
+libcxx='/usr/lib/libc++.1.dylib'
+base=[build_version_command(),dylib_command(foundation),dylib_command(uikit)]
+assert _policy(base,False)==sorted([foundation,uikit])
+try: _policy(base+[dylib_command(libcxx)],False)
+except ValueError: pass
+else: raise AssertionError('libc++ unexpectedly accepted by generic diagnostic policy')
+prefs_policy=base+[dylib_command(prefs),dylib_command(libcxx)]
+assert libcxx in _policy(prefs_policy,True,{libcxx})
+assert "cxx_allowed={'/usr/lib/libc++.1.dylib'} if target=='CLXDiagPrefs.dylib' else set()" in read('ci/macho.py')
+try: _policy(prefs_policy,True)
+except ValueError: pass
+else: raise AssertionError('libc++ accepted without Preferences-target opt-in')
 # The existing backup detail remains a plain plist; no diagnostic path reads its clipboard DB.
 assert plistlib.loads((P/'BackupRow.plist').read_bytes())=={'cell':'PSLinkCell','detail':'CLXIBackupController','label':'备份与恢复'}
 assert 'postinst' not in make.lower() and 'uninstall' not in make.lower()
