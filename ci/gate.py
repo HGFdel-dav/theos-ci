@@ -12,6 +12,7 @@ import preserve
 VER='1.2-6+diag.1'
 DEB=f'com.wkk.copylogx_{VER}_iphoneos-arm64e.deb'
 BR='copylogx-126-diag1-only-01';WF='.github/workflows/copylogx-plain1-only.yml'
+TRIGGER_BASE='43f25a9a55e5c84125d971d2bde58528b17111fc'
 def require(ok,why):
     if not ok: raise ValueError(why)
 
@@ -24,7 +25,7 @@ def out(*args): return subprocess.check_output(args,cwd=P)
 def event_check(env,event):
     require(env.get('GITHUB_ACTIONS')=='true' and env.get('GITHUB_REPOSITORY')=='HGFdel-dav/theos-ci' and env.get('GITHUB_REPOSITORY_ID')=='1438973524','repo')
     require(env.get('GITHUB_EVENT_NAME')=='push' and env.get('GITHUB_REF')=='refs/heads/'+BR and env.get('GITHUB_RUN_ATTEMPT')=='1','event')
-    require(event.get('created') is True and event.get('before')=='0'*40 and event.get('after')==env['GITHUB_SHA'] and event['ref']==env['GITHUB_REF'],'branch creation only')
+    require(event.get('created') is False and event.get('before')==TRIGGER_BASE and event.get('after')==env['GITHUB_SHA'] and event['ref']==env['GITHUB_REF'],'single authorized trigger push')
     require(re.fullmatch('[0-9a-f]{40}',env['GITHUB_SHA']) and env['GITHUB_RUN_ID'].isdigit(),'run id')
 
 def identity():
@@ -32,7 +33,10 @@ def identity():
     head=os.environ['GITHUB_SHA']
     require(out('git','rev-parse','HEAD').decode().strip()==head,'checkout')
     header=out('git','cat-file','commit',head).split(b'\n\n',1)[0]
-    require(b'\nparent ' not in header,'must be a standalone root')
+    parents=[line[7:].decode() for line in header.splitlines() if line.startswith(b'parent ')]
+    require(parents==[TRIGGER_BASE],'unexpected trigger parent')
+    changed=set(out('git','diff-tree','--no-commit-id','--name-only','-r','HEAD').decode().splitlines())
+    require(changed=={WF,'ci/gate.py'},'trigger commit may change only workflow and event guard')
     pins=check_inputs()
     files=set(pins)|{WF,'ci/inputs.json','ci/macho.py','ci/gate.py','ci/pipeline.py','ci/apple.sh','ci/preserve.py','ci/format-test.m','ci/diag-test.py','ci/diag-local-test.py','ci/filter-test.py'}
     require(set(out('git','ls-files','-z').decode().split('\0')[:-1])==files and not out('git','status','--porcelain','--untracked-files=all'),'unclean tree or extra projects')

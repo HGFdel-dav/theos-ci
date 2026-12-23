@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   extension:
-    if: github.event.created && github.run_attempt == '1' && github.repository_id == '1438973524'
+    if: github.run_attempt == '1' && github.repository_id == '1438973524'
     runs-on: macos-15
     timeout-minutes: 25
     env:
@@ -29,7 +29,7 @@ jobs:
           retention-days: 3
   package:
     needs: extension
-    if: success() && github.run_attempt == '1' && github.event.created
+    if: success() && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
