@@ -12,6 +12,43 @@ case "${RUNNER_ARCH:-}" in
   *) echo 'Unsupported GitHub macOS runner architecture' >&2; exit 1 ;;
 esac
 [[ $(brew --prefix) == "$expected_brew" ]]
+
+# Remove only the known stale openssl@1.1 executable link that blocks openssl@3.
+# Never overwrite or unlink an unexpected file/link on the hosted image.
+remove_stale_openssl_link() {
+  local link_path="$1" expected_target="$2" current_target
+  if [[ -L "$link_path" ]]; then
+    current_target=$(readlink "$link_path") || return 1
+    if [[ "$current_target" != "$expected_target" ]]; then
+      echo 'Unexpected existing OpenSSL symlink; refusing to remove it.' >&2
+      return 1
+    fi
+    rm "$link_path"
+  elif [[ -e "$link_path" ]]; then
+    echo 'Unexpected non-symlink OpenSSL executable; refusing to replace it.' >&2
+    return 1
+  fi
+}
+
+# Exercise the exact cleanup policy against disposable files before touching PATH.
+test_openssl_link_policy() {
+  local tmp expected
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/copylogx-openssl.XXXXXX") || return 1
+  expected="$expected_brew/opt/openssl@1.1/bin/openssl"
+  ln -s "$expected" "$tmp/openssl"
+  remove_stale_openssl_link "$tmp/openssl" "$expected"
+  [[ ! -e "$tmp/openssl" && ! -L "$tmp/openssl" ]] || { rm -rf "$tmp"; return 1; }
+  ln -s /tmp/unexpected-openssl "$tmp/openssl"
+  if remove_stale_openssl_link "$tmp/openssl" "$expected"; then rm -rf "$tmp"; return 1; fi
+  [[ -L "$tmp/openssl" && $(readlink "$tmp/openssl") == /tmp/unexpected-openssl ]] || { rm -rf "$tmp"; return 1; }
+  rm "$tmp/openssl"
+  : > "$tmp/openssl"
+  if remove_stale_openssl_link "$tmp/openssl" "$expected"; then rm -rf "$tmp"; return 1; fi
+  [[ -f "$tmp/openssl" && ! -L "$tmp/openssl" ]] || { rm -rf "$tmp"; return 1; }
+  rm -rf "$tmp"
+}
+test_openssl_link_policy
+remove_stale_openssl_link "$expected_brew/bin/openssl" "$expected_brew/opt/openssl@1.1/bin/openssl"
 brew install ldid xz
 export THEOS="$RUNNER_TEMP/theos"
 git clone --recursive https://github.com/roothide/theos.git "$THEOS"
