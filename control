@@ -1,0 +1,10 @@
+Package: com.wkk.copylogx
+Name: CopylogX
+Description: 基于 wkk 的 1.2-3，本地新增普通 plist 设置备份与恢复，非官方版本。
+Maintainer: Local
+Author: wkk (original), Local (settings extension)
+Section: Tweaks
+Depends: firmware (>= 15.0), firmware (<< 18.0), mobilesubstrate, preferenceloader
+Icon: https://s1.imagehub.cc/images/2025/12/26/29fda3e52ac78c6958ecf3b5dac18673.png
+Architecture: iphoneos-arm64e
+Version: 1.2-6+diag.1
