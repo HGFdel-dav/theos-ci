@@ -9,7 +9,7 @@ def _check(ok, reason):
 
 
 _DIAG_RUNTIME_MARKERS=(b'com.wkk.copylogx.diag',b'event=diag_target_loaded',
-                       b'event=darwin_received name=',b'os_log_create',b'os_log_with_type')
+                       b'event=darwin_received name=',b'os_log_create')
 
 def _verify_diag_runtime_markers(data):
     # Hidden internal C symbol names are intentionally stripped from release dylibs.

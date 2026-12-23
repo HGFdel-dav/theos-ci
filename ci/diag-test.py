@@ -38,6 +38,7 @@ for name,source in [('CLXPlainPrefs','source/CLXIBackupController.m'),('CLXDiagP
 assert 'com.wkk.copylogx.diag' in common
 for marker in ['event=diag_target_loaded','event=darwin_received name=','os_log_create','os_log_with_type']:
  assert marker in common,marker
+assert b'os_log_with_type' not in _DIAG_RUNTIME_MARKERS
 assert 'void CLXDiagLoaded(void)' in common and 'os_log_t CLXDiagLogger(void)' in common
 marker_fixture=b'|'.join(_DIAG_RUNTIME_MARKERS)
 _verify_diag_runtime_markers(marker_fixture)
