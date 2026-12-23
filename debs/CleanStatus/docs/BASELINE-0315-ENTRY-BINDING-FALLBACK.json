@@ -2,7 +2,7 @@
   "schema": 1,
   "base_version": "0.3.14",
   "base_commit": "19d2a73f2da19181cc2c2eefe650938c0e76aaf5",
-  "version": "0.3.15",
+  "version": "0.3.16",
   "source_zip_sha256": "ee1f88002a80274f8e8701817a1de466b9899ec0948dc53a83621e10ca8c921e",
   "files": {
     "Animation/COMPATIBILITY.md": "e45babb192fd96724b9a66533249990d361a2587ba2386729284b8f0e8dd9a2d",
@@ -168,6 +168,8 @@
   },
   "allowed_changes": [
     "Cellular/LCSCellularHooks.m",
+    "Sources/LocalCleanStatusUnknownParts.m",
+    "tools/test_unknownparts_bundle_observer.py",
     "control",
     "LocalCleanStatusPrefs/Resources/Info.plist",
     "LocalCleanStatusDataSwitch/Resources/Info.plist",
@@ -180,14 +182,19 @@
     "tools/test_cellular_path_reuse.py",
     "tools/verify_deb.py",
     "tools/test_cellular_binding_fallback.py",
+    "tools/check_preserved_features.py",
+    "docs/BASELINE-0.2.5-PROTECTED.json",
     "tests/cellular/binding_fallback_host.c",
     "tests/cellular/binding_fallback_native.m",
     "tools/run_cellular_binding_native.py",
     "STATUS.md",
     "docs/BASELINE-0315-ENTRY-BINDING-FALLBACK.json",
-    "docs/CELLULAR-ENTRY-BINDING-FALLBACK-DESIGN.md"
+    "docs/CELLULAR-ENTRY-BINDING-FALLBACK-DESIGN.md",
+    "tools/prepare_build_inputs.py",
+    "tools/verify_build_inputs.py",
+    "docs/BUILD-INPUTS-0316.json"
   ],
-  "authorization": "Local cellular first-binding and fallback call-chain repair only. Preserve .14 WiFi/BT and other behavior; no pan changes/push/CI/device/install.",
+  "authorization": "Local 0.3.16 release prep for CleanStatus wallpaper observer nonblocking fix, inherited 0.3.15 cellular candidate, and binding/verification only. No push, CI execution, device operation, install, respring or restart.",
   "protected_methods": {
     "- (BOOL)shouldYieldForGesture:(UIGestureRecognizer *)gesture other:(UIGestureRecognizer *)other {": "125d283a86efa70dc26fd1d33fb4abd820a13868783c65f7dcaae8615fc21a8e",
     "- (BOOL)ownsPreview:(UIPreviewInteraction *)interaction container:(UIViewController *)container {": "3db4623289a48f3502d61da1e3462e305b691a805d961630fb733ca7f636b8d1",

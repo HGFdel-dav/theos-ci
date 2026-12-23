@@ -12,6 +12,7 @@ allowed = {
     'LocalCleanStatusSystemActions/Resources/Info.plist',
     'tools/check.py', 'tools/verify_deb.py', 'tools/package_source.py',
     'Shared/LocalCleanStatusCCPolicy.h', 'Sources/LocalCleanStatusControlCenter.m',
+    'Sources/LocalCleanStatusUnknownParts.m', 'tools/test_unknownparts_bundle_observer.py',
 }
 protected, changed, failures = [], [], []
 manifest = json.loads((root/'docs/BASELINE-0.2.5-PROTECTED.json').read_text())

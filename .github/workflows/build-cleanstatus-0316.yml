@@ -1,0 +1,95 @@
+name: CleanStatus 0.3.16 Wallpaper Observer
+
+on:
+  push:
+    branches: [cleanstatus-0.3.16-wallpaper-nonblocking-20261223]
+    paths:
+      - 'debs/CleanStatus/**'
+      - '.github/workflows/build-cleanstatus-0316.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cleanstatus-0316-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  roothide:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      PROJECT_DIR: debs/CleanStatus
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          filter: blob:none
+          fetch-depth: 2
+          sparse-checkout: |
+            debs/CleanStatus
+            Animation
+            Sources
+            .github/workflows/build-cleanstatus-0316.yml
+      - name: Verify exact candidate binding and host checks
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -euo pipefail
+          python3 tools/verify_build_inputs.py
+          mkdir -p out/checks
+          python3 tools/check.py | tee out/checks/host.txt
+          python3 tools/test_unknownparts_bundle_observer.py | tee out/checks/wallpaper-observer.txt
+          python3 tools/test_cellular_binding_fallback.py --report out/checks/ACTUAL-CALL-CHAIN.json | tee out/checks/actual-binding-call-chain.txt
+          python3 tools/run_cellular_binding_native.py --native --report out/checks/BINDING-NATIVE.json | tee out/checks/binding-native.txt
+          python3 tools/test_verify.py | tee out/checks/verifier.txt
+          python3 tools/test_verify_cellular.py | tee out/checks/verifier-cellular.txt
+          python3 tools/test_der_entitlements.py | tee out/checks/verifier-der.txt
+          python3 tools/test_cellular_button_priority.py | tee out/checks/cellular-button-priority.txt
+          python3 tools/test_cellular_expansion_trace.py | tee out/checks/cellular-expansion-trace.txt
+          python3 tools/test_cellular_crash_fix.py | tee out/checks/gesture-crash.txt
+          python3 tools/test_cellular_ui.py | tee out/checks/cellular-ui.txt
+          python3 tools/test_cellular_path_reuse.py | tee out/checks/cellular-path-reuse.txt
+          python3 tools/test_panel_routes.py | tee out/checks/panel-routes.txt
+          python3 tools/test_paths.py | tee out/checks/paths.txt
+      - name: Fixed toolchain and iPhoneOS15.5.sdk
+        run: |
+          set -euo pipefail
+          brew install ldid xz dpkg
+          git clone --no-checkout https://github.com/roothide/theos.git "$HOME/theos"
+          git -C "$HOME/theos" checkout 958fea4f779943505b15b93c88bb4db8d97b346d
+          git -C "$HOME/theos" submodule update --init --recursive --depth 1
+          git clone --filter=blob:none --no-checkout https://github.com/xybp888/iOS-SDKs.git "$HOME/sdks"
+          git -C "$HOME/sdks" sparse-checkout set iPhoneOS15.5.sdk
+          git -C "$HOME/sdks" checkout 4a48e5409f8ea6ac422c44d91b86fa0f8ae010ff
+          test -d "$HOME/sdks/iPhoneOS15.5.sdk"
+          mkdir -p "$HOME/theos/sdks"
+          cp -R "$HOME/sdks/iPhoneOS15.5.sdk" "$HOME/theos/sdks/"
+          python3 -c 'import json,os; from pathlib import Path; p=Path(os.environ["HOME"])/"theos/sdks/iPhoneOS15.5.sdk/SDKSettings.json"; assert json.loads(p.read_text())["Version"]=="15.5"'
+      - name: Parse original-root fixture units with fixed SDK (no code generation)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -euo pipefail
+          export THEOS="$HOME/theos"
+          python3 tools/run_cellular_storage_native.py --syntax-only | tee out/checks/root-fixture-syntax.txt
+      - name: Compile release and retain debug symbols
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -euo pipefail
+          export THEOS="$HOME/theos"
+          rm -rf .theos __pycache__ tools/__pycache__
+          sh build.sh 2>&1 | tee out/checks/build.txt
+          mkdir -p out/symbols
+          cp packages/com.local.cleanstatus_0.3.16_iphoneos-arm64e.deb out/
+          python3 tools/verify_deb.py out/*.deb out/checks | tee out/checks/package.txt
+          find .theos -name '*.dSYM' -type d -prune -exec cp -R '{}' out/symbols/ \;
+          find .theos/obj -type f \( -name '*.dylib' -o -name 'LocalCleanStatusPrefs' -o -name 'LocalCleanStatusDataSwitch' -o -name 'LocalCleanStatusSystemActions' -o -name 'LocalCleanStatusSIMTool' \) -exec cp '{}' out/symbols/ \;
+          python3 tools/package_source.py out/CleanStatus-0.3.16-Source.zip
+          python3 -c 'import hashlib,json,os; from pathlib import Path; root=Path("out"); meta={"commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],"sdk":"15.5","scheme":"roothide","runtime_verified":False}; (root/"BUILD-PROVENANCE.json").write_text(json.dumps(meta,indent=2)+"\n"); files=sorted(p for p in root.rglob("*") if p.is_file() and p.name!="SHA256SUMS"); (root/"SHA256SUMS").write_text("".join(hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.relative_to(root).as_posix()+"\n" for p in files))'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: CleanStatus-0.3.16-roothide-${{ github.sha }}
+          path: ${{ env.PROJECT_DIR }}/out/
+          if-no-files-found: error
+          retention-days: 30

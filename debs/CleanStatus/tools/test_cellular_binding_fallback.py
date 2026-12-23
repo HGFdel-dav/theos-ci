@@ -107,7 +107,8 @@ def verify_freeze():
     m=json.loads(FREEZE.read_text());assert len(m['files'])==160 and m['base_version']=='0.3.14'
     allowed=set(m['allowed_changes']);changed=[];extras=[]
     production={n for n in allowed if Path(n).suffix in {'.m','.mm','.xm','.h'} and not n.startswith('tests/')}
-    assert production=={'Cellular/LCSCellularHooks.m'},'Only the cellular binding/entry production file is approved'
+    expected_production={'Cellular/LCSCellularHooks.m','Sources/LocalCleanStatusUnknownParts.m'}
+    assert production==expected_production,'Only the existing cellular candidate and nonblocking bundle observer may change'
     assert len(m.get('protected_methods',{}))==6,'Original pan/expanded/preview methods must remain pinned'
     for name,want in m['files'].items():
         path=ROOT/name

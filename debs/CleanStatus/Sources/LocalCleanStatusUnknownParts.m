@@ -161,16 +161,23 @@ void local_cleanstatus_installUnknownPartsHooks(void) {
     if (lcsAttempts == 0) {
         local_cleanstatus_logLine([NSString stringWithFormat:@"install begin enabled=%d bundle=%@",
             local_cleanstatus_unknownParts(), NSBundle.mainBundle.bundleIdentifier ?: @"?"]);
-        // The battery and About bundles are loaded on demand; the original
-        // tweak hooks after NSBundleDidLoadNotification, so do the same.
+        // Filter on the posting thread, but never ask NSNotificationCenter to
+        // deliver on the main queue. A system bundle loader can post this from
+        // a worker that the main-thread wallpaper path is synchronously waiting
+        // for; a queued observer can then keep that worker waiting on main.
+        // For the two lazy settings bundles we care about, enqueue the hook
+        // work asynchronously and return to the bundle loader immediately.
         lcsBundleObserver = [NSNotificationCenter.defaultCenter
-            addObserverForName:@"NSBundleDidLoadNotification" object:nil
-            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
+            addObserverForName:@"NSBundleDidLoadNotification" object:nil queue:nil
+            usingBlock:^(NSNotification *notification) {
                 NSBundle *bundle = [notification.object isKindOfClass:NSBundle.class] ? notification.object : nil;
                 NSString *path = bundle.bundlePath ?: @"";
-                if ([path containsString:@"BatteryUsageUI"] || [path containsString:@"BatteryUI"] ||
-                    [path containsString:@"About"])
+                if (![path containsString:@"BatteryUsageUI"] && ![path containsString:@"BatteryUI"] &&
+                    ![path containsString:@"About"])
+                    return;
+                dispatch_async(dispatch_get_main_queue(),^{
                     local_cleanstatus_installUnknownPartsNow();
+                });
             }];
         lcsActiveObserver = [NSNotificationCenter.defaultCenter
             addObserverForName:UIApplicationDidBecomeActiveNotification object:nil
