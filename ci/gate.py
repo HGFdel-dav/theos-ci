@@ -12,7 +12,7 @@ import preserve
 VER='1.2-6+diag.1'
 DEB=f'com.wkk.copylogx_{VER}_iphoneos-arm64e.deb'
 BR='copylogx-126-diag1-only-01';WF='.github/workflows/copylogx-plain1-only.yml'
-TRIGGER_BASE='16f398e575d75c3cb71dc5265562f368fb84256e'
+TRIGGER_BASE='f8e5e4b5c3c2f1bc4239c281adfb5ba8aa865920'
 def require(ok,why):
     if not ok: raise ValueError(why)
 
@@ -36,7 +36,7 @@ def identity():
     parents=[line[7:].decode() for line in header.splitlines() if line.startswith(b'parent ')]
     require(parents==[TRIGGER_BASE],'unexpected trigger parent')
     changed=set(out('git','diff-tree','--no-commit-id','--name-only','-r','HEAD').decode().splitlines())
-    require(changed=={'ci/diag-test.py','ci/macho.py','ci/gate.py'},'trigger commit may change only libc++ policy, tests, and one-shot guard')
+    require(changed=={'ci/gate.py'},'trigger commit may change only one-shot event guard')
     pins=check_inputs()
     files=set(pins)|{WF,'ci/inputs.json','ci/macho.py','ci/gate.py','ci/pipeline.py','ci/apple.sh','ci/preserve.py','ci/format-test.m','ci/diag-test.py','ci/diag-local-test.py','ci/filter-test.py'}
     require(set(out('git','ls-files','-z').decode().split('\0')[:-1])==files and not out('git','status','--porcelain','--untracked-files=all'),'unclean tree or extra projects')
