@@ -8,6 +8,16 @@ def _check(ok, reason):
         raise ValueError(reason)
 
 
+_DIAG_RUNTIME_MARKERS=(b'com.wkk.copylogx.diag',b'event=diag_target_loaded',
+                       b'event=darwin_received name=',b'os_log_create',b'os_log_with_type')
+
+def _verify_diag_runtime_markers(data):
+    # Hidden internal C symbol names are intentionally stripped from release dylibs.
+    # Verify retained runtime strings and imported logging APIs instead of implementation names.
+    for item in _DIAG_RUNTIME_MARKERS:
+        _check(item in data,'missing diagnostic runtime marker '+str(item))
+
+
 def _read(fmt, data, at=0):
     from struct import calcsize
     _check(0 <= at <= len(data) - calcsize(fmt), 'truncated structure')
@@ -234,8 +244,7 @@ def verify_diag(data: bytes, target: str) -> dict:
     # Keep it scoped to this one dylib; other targets remain on the default allowlist.
     cxx_allowed={'/usr/lib/libc++.1.dylib'} if target=='CLXDiagPrefs.dylib' else set()
     deps=_policy(commands,target=='CLXDiagPrefs.dylib',cxx_allowed)
-    for item in (b'CLXDiagLoaded',b'CLXDiagLogger',b'com.wkk.copylogx.diag',b'darwin_received',b'os_log'):
-        _check(item in data,'missing diagnostic binding '+str(item))
+    _verify_diag_runtime_markers(data)
     if target=='CLXDiagPrefs.dylib':
         for item in (b'marker_magic=',b'marker_version=',b'marker_state=',b'marker_errno=',b'marker_read10='):
             _check(item in data,'missing preferences marker binding '+str(item))

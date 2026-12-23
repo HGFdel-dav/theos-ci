@@ -1,7 +1,7 @@
 """Static safety contract for the content-free diagnostic build."""
 from pathlib import Path
 import plistlib,re,struct
-from macho import _policy
+from macho import _policy,_DIAG_RUNTIME_MARKERS,_verify_diag_runtime_markers
 P=Path(__file__).resolve().parents[1]
 read=lambda n:(P/n).read_text()
 src={p.name:p.read_text() for p in (P/'source').glob('CLXDiag*')}
@@ -36,6 +36,20 @@ for name,source in [('CLXPlainPrefs','source/CLXIBackupController.m'),('CLXDiagP
  assert name+'_FILES = ' in make and source in make
  assert Path(name+'.plist').is_file()
 assert 'com.wkk.copylogx.diag' in common
+for marker in ['event=diag_target_loaded','event=darwin_received name=','os_log_create','os_log_with_type']:
+ assert marker in common,marker
+assert 'void CLXDiagLoaded(void)' in common and 'os_log_t CLXDiagLogger(void)' in common
+marker_fixture=b'|'.join(_DIAG_RUNTIME_MARKERS)
+_verify_diag_runtime_markers(marker_fixture)
+for marker in _DIAG_RUNTIME_MARKERS:
+ try: _verify_diag_runtime_markers(marker_fixture.replace(marker,b''))
+ except ValueError: pass
+ else: raise AssertionError('missing runtime marker was accepted: '+str(marker))
+for name in ['CLXDiagPrefs.xm','CLXDiagSpringBoard.xm','CLXDiagUIKit.xm','CLXDiagPaste.xm']:
+ assert 'CLXDiagLoaded();' in src[name],name
+macho=read('ci/macho.py')
+assert "b'event=diag_target_loaded'" in macho and "b'event=darwin_received name='" in macho
+assert "b'CLXDiagLoaded'" not in macho and "b'CLXDiagLogger'" not in macho
 assert 'marker_errno=' in common and 'marker_read10=' in common
 assert 'event=root_visible' in common and 'marker_magic=' in common
 assert 'CLXDiagPrefs_FILES = source/CLXDiagCommon.m source/CLXIPaths.m source/CLXDiagPrefs.xm' in make
