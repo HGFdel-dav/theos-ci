@@ -181,6 +181,8 @@
     "tools/test_cellular_expansion_trace.py",
     "tools/test_cellular_path_reuse.py",
     "tools/verify_deb.py",
+    "tools/checkout_pinned_submodules.py",
+    "tools/test_theos_pinned_checkout.py",
     "tools/test_cellular_binding_fallback.py",
     "tools/check_preserved_features.py",
     "docs/BASELINE-0.2.5-PROTECTED.json",

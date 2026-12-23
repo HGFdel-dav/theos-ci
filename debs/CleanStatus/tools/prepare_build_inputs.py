@@ -7,7 +7,7 @@ ROOT=Path(__file__).resolve().parents[1]
 REPO=ROOT.parents[1]
 MANIFEST=ROOT/'docs/BUILD-INPUTS-0316.json'
 BRANCH='cleanstatus-0.3.16-wallpaper-nonblocking-20261223'
-PARENT='6a3fb354c6d6f42759bac5c87b851477cf9e7078'
+PARENT='62102d5b342913aeb6a86ba3196bfd2de52f675f'
 WORKFLOW='.github/workflows/build-cleanstatus-0316.yml'
 
 def run(*cmd):return subprocess.check_output(cmd,text=True).strip()

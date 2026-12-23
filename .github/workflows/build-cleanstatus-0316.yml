@@ -93,8 +93,11 @@ jobs:
           remove_stale_openssl_link "$expected_brew/bin/openssl" "$expected_brew/opt/openssl@1.1/bin/openssl"
           brew install ldid xz dpkg
           git clone --no-checkout https://github.com/roothide/theos.git "$HOME/theos"
-          git -C "$HOME/theos" checkout 958fea4f779943505b15b93c88bb4db8d97b346d
-          git -C "$HOME/theos" submodule update --init --recursive --depth 1
+          THEOS_REV=958fea4f779943505b15b93c88bb4db8d97b346d
+          # Explicitly fetch pinned commit; default-branch clone may omit its tree.
+          git -C "$HOME/theos" fetch --no-tags origin "$THEOS_REV"
+          git -C "$HOME/theos" checkout --detach "$THEOS_REV"
+          python3 "$PROJECT_DIR/tools/checkout_pinned_submodules.py" "$HOME/theos" "$THEOS_REV"
           git clone --filter=blob:none --no-checkout https://github.com/xybp888/iOS-SDKs.git "$HOME/sdks"
           git -C "$HOME/sdks" sparse-checkout set iPhoneOS15.5.sdk
           git -C "$HOME/sdks" checkout 4a48e5409f8ea6ac422c44d91b86fa0f8ae010ff

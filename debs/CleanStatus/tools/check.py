@@ -227,5 +227,6 @@ subprocess.run([sys.executable, str(ROOT/'tools/check_animations.py')], check=Tr
 subprocess.run([sys.executable, str(ROOT/'tools/test_panel_routes.py')], check=True)
 subprocess.run([sys.executable, str(ROOT/'tools/check_source_delimiters.py')], check=True)
 subprocess.run([sys.executable, str(ROOT/'tools/test_unknownparts_bundle_observer.py')], check=True)
+subprocess.run([sys.executable, str(ROOT/'tools/test_theos_pinned_checkout.py')], check=True)
 subprocess.run([sys.executable, str(ROOT/'tools/check_cellular.py')], check=True)
 print(f'PASS source invariants: {checks}. iOS compile/runtime NOT performed.')
