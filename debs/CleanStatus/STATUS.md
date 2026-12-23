@@ -12,7 +12,7 @@ Version synchronized to 0.3.16 in Debian control, preference bundle, Control Cen
 
 ## Build input binding
 
-Parent commit: `6f978f95d54e853d1356e29c15513eea6d1c63cc` from existing branch `cleanstatus-0.3.15-entry-binding-fallback-20261124`. Local candidate branch name: `cleanstatus-0.3.16-wallpaper-nonblocking-20261223`; worktree is at its parent commit and has not been committed. Project input is `debs/CleanStatus`; dedicated workflow `.github/workflows/build-cleanstatus-0316.yml`; fixed iPhoneOS15.5 SDK / arm64e RootHide. Old `.theos`, `packages` and build outputs were excluded.
+Parent commit for the next workflow-fix commit: `6a3fb354c6d6f42759bac5c87b851477cf9e7078` from existing 0.3.16 branch. Local candidate branch: `cleanstatus-0.3.16-wallpaper-nonblocking-20261223`; worktree remains uncommitted. Project input is `debs/CleanStatus`; dedicated workflow `.github/workflows/build-cleanstatus-0316.yml`; fixed iPhoneOS15.5 SDK / arm64e RootHide. Old `.theos`, `packages` and build outputs are excluded.
 
 Exact input manifest is `docs/BUILD-INPUTS-0316.json`; it contains the current 169-file project tree SHA256 and the workflow SHA256 (listed there). The workflow requires the dedicated branch and exact parent, runs the observer regression and named 0.3.16 artifact checks. It has not been pushed or run in CI.
 

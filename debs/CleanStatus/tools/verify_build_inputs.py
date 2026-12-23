@@ -25,7 +25,7 @@ def main() -> None:
     assert m['schema']==1 and m['package']=='com.local.cleanstatus' and m['version']=='0.3.16'
     assert m['manifest_path']=='docs/BUILD-INPUTS-0316.json'
     assert m['candidate_branch']=='cleanstatus-0.3.16-wallpaper-nonblocking-20261223'
-    assert m['parent_commit']=='6f978f95d54e853d1356e29c15513eea6d1c63cc'
+    assert m['parent_commit']=='6a3fb354c6d6f42759bac5c87b851477cf9e7078'
     assert m['sdk']=='iPhoneOS15.5.sdk' and m['scheme']=='roothide' and m['architecture']=='iphoneos-arm64e'
     files=m['project_files']; manifest_rel=m['manifest_path']; assert manifest_rel=='docs/BUILD-INPUTS-0316.json'
     assert set(files).isdisjoint(FORBIDDEN)

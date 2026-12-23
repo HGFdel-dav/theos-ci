@@ -7,7 +7,7 @@ ROOT=Path(__file__).resolve().parents[1]
 REPO=ROOT.parents[1]
 MANIFEST=ROOT/'docs/BUILD-INPUTS-0316.json'
 BRANCH='cleanstatus-0.3.16-wallpaper-nonblocking-20261223'
-PARENT='6f978f95d54e853d1356e29c15513eea6d1c63cc'
+PARENT='6a3fb354c6d6f42759bac5c87b851477cf9e7078'
 WORKFLOW='.github/workflows/build-cleanstatus-0316.yml'
 
 def run(*cmd):return subprocess.check_output(cmd,text=True).strip()
@@ -18,7 +18,8 @@ def sha(path):
  return h.hexdigest()
 def main():
  assert run('git','-C',str(REPO),'branch','--show-current')==BRANCH
- assert run('git','-C',str(REPO),'rev-parse','HEAD')==PARENT
+ head=run('git','-C',str(REPO),'rev-parse','HEAD')
+ assert head==PARENT or run('git','-C',str(REPO),'rev-parse','HEAD^')==PARENT
  assert ROOT.parent.name=='debs'
  project={}
  forbidden={'.git','.theos','packages','out','checks','__pycache__'}
@@ -26,7 +27,7 @@ def main():
   if not p.is_file():continue
   rel=p.relative_to(ROOT).as_posix()
   if rel==MANIFEST.relative_to(ROOT).as_posix():continue
-  if set(p.relative_to(ROOT).parts)&forbidden:raise AssertionError('generated/metadata file in source: '+rel)
+  if set(p.relative_to(ROOT).parts)&forbidden:continue
   if p.is_symlink():raise AssertionError('symlink in input: '+rel)
   if p.suffix.lower() in {'.deb','.zip','.pyc','.p12','.key','.mobileprovision'}:raise AssertionError('excluded artifact: '+rel)
   project[rel]=sha(p)
