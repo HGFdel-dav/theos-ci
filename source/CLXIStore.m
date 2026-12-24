@@ -122,13 +122,15 @@ static BOOL CLXIPlistValue(id value, NSUInteger depth) {
         [value isKindOfClass:NSDate.class]) return YES;
     if ([value isKindOfClass:NSNumber.class]) return isfinite([value doubleValue]);
     if ([value isKindOfClass:NSArray.class]) {
-        if (value.count>512) return NO;
-        for (id item in value) if (!CLXIPlistValue(item,depth+1)) return NO;
+        NSArray *array=(NSArray *)value;
+        if (array.count>512) return NO;
+        for (id item in array) if (!CLXIPlistValue(item,depth+1)) return NO;
         return YES;
     }
     if ([value isKindOfClass:NSDictionary.class]) {
-        if (value.count>512) return NO;
-        for (id key in value) if (![key isKindOfClass:NSString.class] || !CLXIPlistValue(value[key],depth+1)) return NO;
+        NSDictionary *dictionary=(NSDictionary *)value;
+        if (dictionary.count>512) return NO;
+        for (id key in dictionary) if (![key isKindOfClass:NSString.class] || !CLXIPlistValue(dictionary[key],depth+1)) return NO;
         return YES;
     }
     return NO;
