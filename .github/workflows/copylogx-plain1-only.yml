@@ -1,4 +1,4 @@
-name: CopylogX 1.2-6+diag.1 - isolated build and audit
+name: CopylogX 1.2-6+diag.2 - isolated build and audit
 on:
   push:
     branches: [copylogx-126-diag1-only-01]

@@ -9,10 +9,10 @@ BASE=m.BASE
 EXES={'CLXPlainPrefs.dylib':m.L+'.dylib', **{x+'.dylib':m.DIAG_DIR+x+'.dylib' for x in m.DIAG}}
 FILTERS={x+'.plist':m.DIAG_DIR+x+'.plist' for x in m.DIAG}
 import preserve
-VER='1.2-6+diag.1'
+VER='1.2-6+diag.2'
 DEB=f'com.wkk.copylogx_{VER}_iphoneos-arm64e.deb'
 BR='copylogx-126-diag1-only-01';WF='.github/workflows/copylogx-plain1-only.yml'
-TRIGGER_BASE='48c361bf8aaab11f38278c52022f989a3b85bebb'
+TRIGGER_BASE='a8a192d3c5354b35021b6565e289404423fe0ac2'
 def require(ok,why):
     if not ok: raise ValueError(why)
 
@@ -36,7 +36,7 @@ def identity():
     parents=[line[7:].decode() for line in header.splitlines() if line.startswith(b'parent ')]
     require(parents==[TRIGGER_BASE],'unexpected trigger parent')
     changed=set(out('git','diff-tree','--no-commit-id','--name-only','-r','HEAD').decode().splitlines())
-    require(changed=={'ci/apple.sh','ci/checkout_pinned_submodules.py','ci/gate.py'},'trigger commit may change only pinned Theos checkout helper, script, and one-shot guard')
+    require(changed=={'ci/gate.py','ci/inputs.json','control','.github/workflows/copylogx-plain1-only.yml'},'trigger commit may change only version metadata and one-shot guard')
     pins=check_inputs()
     files=set(pins)|{WF,'ci/inputs.json','ci/macho.py','ci/gate.py','ci/pipeline.py','ci/apple.sh','ci/checkout_pinned_submodules.py','ci/preserve.py','ci/format-test.m','ci/diag-test.py','ci/diag-local-test.py','ci/filter-test.py'}
     require(set(out('git','ls-files','-z').decode().split('\0')[:-1])==files and not out('git','status','--porcelain','--untracked-files=all'),'unclean tree or extra projects')
