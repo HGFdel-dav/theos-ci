@@ -1,0 +1,17 @@
+{
+  "BackupRow.plist": "9682ea14cbdb13e55c18d2faa947376a13b085273cf00a688b637e081423c2a0",
+  "CLXPlainPrefs.plist": "37a87ce961a746e9afd915e66f14bfbf636621441414f201aac79be8ef78c8e6",
+  "Makefile": "3a7a47c9f92b4e19fa62f2297b97e6e26f12ea57dc39d719b91d1bfc6b3d6a2a",
+  "author.py": "383a843f36c708fa8169d27cf516c20057fdf05253a3925d83540a453e3a806e",
+  "control": "1221b155d8dc2efac1c22e03ca113eb6db231f5087013b84710d966d42a62f99",
+  "source/CLXIBackupController.h": "6cb0f8b9a0488ec1daf5353da18dab6680ed1ed8f4ff3792d05b0ed9b8f61156",
+  "source/CLXIBackupController.m": "7881697155159ba6ec0c6b8103d91814d835659a8c45d7c2ed35449aba83ab75",
+  "source/CLXIPackageGate.h": "4cf70a9608b4167bc08f554d2434e819e47bb3d7462cb5407960f2f48435505b",
+  "source/CLXIPackageGate.m": "1c88bf1a31acb4991b5e58cdd970c5972e507415c8e611e1258f34767d221128",
+  "source/CLXIPaths.h": "4b68f287526c4b711854b8102b9f4112a1a6641efd1eaac69d7012aefb1acba6",
+  "source/CLXIPaths.m": "135e6fe9dcdfb763438b68fb0700353000b098cb01c92cacdf5eedaccc5afb2f",
+  "source/CLXIPolicy.h": "1e2d8e0374de34e46fb717e50fc4982549f38c9101b3169a4124c3affcbc4254",
+  "source/CLXIStore.h": "17a16b9e5181d03863f09423bb671129c06ead34e2e719fe1544a188a2dc2bff",
+  "source/CLXIStore.m": "d3a3be38c375e2c4076f2a07d6c43a74049dd085a99acf86f5f5e65f0845fe1e",
+  "source/CLXPackageGate.xm": "5d3ad4e8fdc1171b7e2a6b92c78775b05339cd748aa0fe2ed714762d4cca51e4"
+}
