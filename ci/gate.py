@@ -10,8 +10,8 @@ EXES={'CLXPlainPrefs.dylib':m.L+'.dylib'}
 import preserve
 VER='1.2-6+local.1'
 DEB=f'com.wkk.copylogx_{VER}_iphoneos-arm64e.deb'
-BR='copylogx-126-local-rewrite-20261224-06';WF='.github/workflows/copylogx-plain1-only.yml'
-TRIGGER_PARENT='6dd8eef50b1cd78b14933b05f80ed8fb34a83261'
+BR='copylogx-126-local-rewrite-20261224-07';WF='.github/workflows/copylogx-plain1-only.yml'
+TRIGGER_PARENT='5bbd43decc8bbcca9d19dfa112096df9c830d221'
 def require(ok,why):
     if not ok: raise ValueError(why)
 
