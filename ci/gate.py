@@ -10,7 +10,8 @@ EXES={'CLXPlainPrefs.dylib':m.L+'.dylib'}
 import preserve
 VER='1.2-6+local.1'
 DEB=f'com.wkk.copylogx_{VER}_iphoneos-arm64e.deb'
-BR='copylogx-126-local-rewrite-20261224-02';WF='.github/workflows/copylogx-plain1-only.yml'
+BR='copylogx-126-local-rewrite-20261224-03';WF='.github/workflows/copylogx-plain1-only.yml'
+TRIGGER_PARENT='2ee567168e265267eb083edc067bbb4b56e97c8e'
 def require(ok,why):
     if not ok: raise ValueError(why)
 
@@ -31,7 +32,8 @@ def identity():
     head=os.environ['GITHUB_SHA']
     require(out('git','rev-parse','HEAD').decode().strip()==head,'checkout')
     header=out('git','cat-file','commit',head).split(b'\n\n',1)[0]
-    require(b'\nparent ' not in header,'must be a standalone root')
+    parents=[line.split(b' ',1)[1].decode() for line in header.splitlines() if line.startswith(b'parent ')]
+    require(parents==[TRIGGER_PARENT],'unexpected parent chain')
     pins=check_inputs()
     files=set(pins)|{WF,'ci/inputs.json','ci/macho.py','ci/gate.py','ci/pipeline.py','ci/apple.sh','ci/preserve.py','ci/format-test.m','ci/checkout_pinned_submodules.py','source/CLXIPackageGate.h','source/CLXIPackageGate.m','source/CLXPackageGate.xm'}
     require(set(out('git','ls-files','-z').decode().split('\0')[:-1])==files and not out('git','status','--porcelain','--untracked-files=all'),'unclean tree or extra projects')
