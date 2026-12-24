@@ -1,7 +1,7 @@
 {
   "BackupRow.plist": "9682ea14cbdb13e55c18d2faa947376a13b085273cf00a688b637e081423c2a0",
   "CLXPlainPrefs.plist": "37a87ce961a746e9afd915e66f14bfbf636621441414f201aac79be8ef78c8e6",
-  "Makefile": "3a7a47c9f92b4e19fa62f2297b97e6e26f12ea57dc39d719b91d1bfc6b3d6a2a",
+  "Makefile": "225c4ffe3bc72dfe2e7db7dd20462f25c2ea232b0c52a0f8b845c8bffa1431a7",
   "author.py": "383a843f36c708fa8169d27cf516c20057fdf05253a3925d83540a453e3a806e",
   "control": "1221b155d8dc2efac1c22e03ca113eb6db231f5087013b84710d966d42a62f99",
   "source/CLXIBackupController.h": "6cb0f8b9a0488ec1daf5353da18dab6680ed1ed8f4ff3792d05b0ed9b8f61156",
@@ -13,5 +13,5 @@
   "source/CLXIPolicy.h": "1e2d8e0374de34e46fb717e50fc4982549f38c9101b3169a4124c3affcbc4254",
   "source/CLXIStore.h": "17a16b9e5181d03863f09423bb671129c06ead34e2e719fe1544a188a2dc2bff",
   "source/CLXIStore.m": "f60369a9fb72598d95d3209d39ea5ea217ae2a8819a8220067c219026a991f60",
-  "source/CLXPackageGate.xm": "5d3ad4e8fdc1171b7e2a6b92c78775b05339cd748aa0fe2ed714762d4cca51e4"
+  "source/CLXPackageGate.x": "5d3ad4e8fdc1171b7e2a6b92c78775b05339cd748aa0fe2ed714762d4cca51e4"
 }

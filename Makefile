@@ -8,7 +8,7 @@ include $(THEOS)/makefiles/common.mk
 # Plain page class only. No replacement controller or runtime menu edits.
 TWEAK_NAME = CLXPlainPrefs
 # Theos stages the page dylib under its exact same-name filter.
-CLXPlainPrefs_FILES = source/CLXIBackupController.m source/CLXIPaths.m source/CLXIStore.m source/CLXIPackageGate.m source/CLXPackageGate.xm
+CLXPlainPrefs_FILES = source/CLXIBackupController.m source/CLXIPaths.m source/CLXIStore.m source/CLXIPackageGate.m source/CLXPackageGate.x
 CLXPlainPrefs_FRAMEWORKS = Foundation CoreFoundation UIKit UniformTypeIdentifiers
 CLXPlainPrefs_PRIVATE_FRAMEWORKS = Preferences
 CLXPlainPrefs_CFLAGS = -fobjc-arc -fvisibility=hidden -DCLXI_STRIP_LOGS=1 -Isource

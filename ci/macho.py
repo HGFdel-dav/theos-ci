@@ -213,6 +213,7 @@ def verify_addon(data: bytes) -> dict:
                  b'CopylogX-local-backup',b'install ok installed',b'1.2-6+local.1',
                  b'viewDidAppear:',b'setUserInteractionEnabled:',b'setEnabled:'):
         _check(item in data,'missing binding: '+str(item))
+    _check('/usr/lib/libc++.1.dylib' not in deps,'unexpected C++ runtime dependency')
     for item in (b'CLXIEntryController',b'_class_addMethod',b'_method_exchangeImplementations',b'_MSHookMessageEx',
                  b'_CCCrypt',b'integrity-state',b'clxbackup',b'CLXIService'):
         _check(item not in data,'unexpected binding: '+str(item))
