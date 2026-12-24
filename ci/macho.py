@@ -232,7 +232,7 @@ def verify_runtime_addon(data: bytes) -> dict:
     result=verify_pages(data)
     commands=list(_commands(data))
     _check(any(cd['hash_type'] in (2,4) for cd in result['code_directories']),'strong CD required')
-    deps=_policy(commands, {_REQUIRED & {'/System/Library/Frameworks/Foundation.framework/Foundation'}})
+    deps=_policy(commands, _REQUIRED & {'/System/Library/Frameworks/Foundation.framework/Foundation'})
     for item in (b'dataWithContentsOfFile:',b'stringWithContentsOfFile:usedEncoding:error:',b'_MSHookMessageEx',b'Package:',b'Maintainer:',b'Author:',b'X-CopylogX-Local'):
         _check(item in data,'missing runtime binding: '+str(item))
     _check('/usr/lib/libc++.1.dylib' not in deps,'unexpected C++ runtime dependency')

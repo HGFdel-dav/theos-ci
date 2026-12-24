@@ -15,8 +15,8 @@ ALL_EXES={**EXES,**RUNTIME_EXES}
 import preserve
 VER='1.2-6+local.2'
 DEB=f'com.wkk.copylogx_{VER}_iphoneos-arm64e.deb'
-BR='copylogx-126-local-rewrite-20261224-11';WF='.github/workflows/copylogx-plain1-only.yml'
-TRIGGER_PARENT='24e6fcd41860909da556a363892a8b560f01e0d4'
+BR='copylogx-126-local-rewrite-20261224-12';WF='.github/workflows/copylogx-plain1-only.yml'
+TRIGGER_PARENT='24d16c661c41508b70bad3f46b16c8be8d877254'
 def macho_verify(key,data):
     return verify_addon(data) if key in EXES else verify_runtime_addon(data)
 

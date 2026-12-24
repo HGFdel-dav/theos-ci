@@ -20,8 +20,9 @@ def dylib(path):
 platform=(0x32,struct.pack('<II4I',0x32,24,2,0xf0000,0xf0500,0))
 base=[platform]+[dylib(p) for p in REQUIRED]
 
-ok=macho._policy(base+[dylib(SUBSTRATE)])
-assert SUBSTRATE in ok
+runtime_required=macho._REQUIRED & {'/System/Library/Frameworks/Foundation.framework/Foundation'}
+runtime_ok=macho._policy(base+[dylib(SUBSTRATE)], runtime_required)
+assert SUBSTRATE in runtime_ok
 for bad in (LIBCXX,
             '@loader_path/.jbroot/usr/lib/libsubstrate.dylib/extra',
             '@loader_path/.jbroot/usr/lib/libsubstrate_debug.dylib'):
