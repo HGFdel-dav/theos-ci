@@ -6,12 +6,17 @@ python3 -B ci/pipeline.py check
 export HOMEBREW_NO_AUTO_UPDATE=1 GIT_TERMINAL_PROMPT=0
 BREW_PREFIX=$(brew --prefix)
 if [[ "$BREW_PREFIX" == /usr/local ]]; then
-  legacy="$BREW_PREFIX/opt/openssl@1.1/bin/openssl"
-  if [[ -e "$legacy" || -L "$legacy" ]]; then
-    [[ -L "$legacy" ]] || { echo 'refusing non-symlink legacy openssl path' >&2; exit 1; }
-    target=$(readlink "$legacy")
-    [[ "$target" == "$BREW_PREFIX/Cellar/openssl@1.1/"* ]] || { echo 'refusing unexpected legacy openssl target' >&2; exit 1; }
-    rm -- "$legacy"
+  if brew list --versions openssl@1.1 >/dev/null 2>&1; then
+    brew unlink openssl@1.1
+  fi
+  legacy_link="$BREW_PREFIX/bin/openssl"
+  if [[ -e "$legacy_link" || -L "$legacy_link" ]]; then
+    [[ -L "$legacy_link" ]] || { echo 'refusing non-symlink legacy openssl bin' >&2; exit 1; }
+    target=$(readlink "$legacy_link")
+    case "$target" in
+      "$BREW_PREFIX/opt/openssl@1.1/"*|"$BREW_PREFIX/Cellar/openssl@1.1/"*) rm -- "$legacy_link" ;;
+      *) echo 'refusing unexpected legacy openssl target' >&2; exit 1 ;;
+    esac
   fi
 fi
 brew install ldid xz

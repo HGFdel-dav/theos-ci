@@ -1,7 +1,7 @@
 name: CopylogX 1.2-6+local.1 - isolated build and audit
 on:
   push:
-    branches: [copylogx-126-local-rewrite-20261224-03]
+    branches: [copylogx-126-local-rewrite-20261224-04]
 permissions:
   contents: read
 jobs:
