@@ -8,4 +8,4 @@ Section: Tweaks
 Depends: firmware (>= 15.0), firmware (<< 18.0), mobilesubstrate, preferenceloader
 Icon: https://s1.imagehub.cc/images/2025/12/26/29fda3e52ac78c6958ecf3b5dac18673.png
 Architecture: iphoneos-arm64e
-Version: 1.2-6+local.1
+Version: 1.2-6+local.2

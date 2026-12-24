@@ -5,7 +5,7 @@ import io, gzip, hashlib, lzma, tarfile
 from pathlib import Path
 import author as a
 
-ADDED=(a.L+'.dylib',a.L+'.plist')
+ADDED=a.ADDED
 NAMES=(b'debian-binary',b'control.tar.gz',b'data.tar.lzma')
 OLD=(501,20,'root','wheel')
 NEW=(0,0,'root','wheel')
@@ -84,7 +84,7 @@ def verify_records(base,ctrl,payload,metadata):
     with tarfile.open(mode='r:',fileobj=io.BytesIO(payload)) as t:
         items=list(t)
         added=items[27:]
-        check(len(items)==29 and tuple(i.name for i in added)==ADDED,'extra or missing entries')
+        check(len(items)==27+len(ADDED) and tuple(i.name for i in added)==ADDED,'extra or missing entries')
         check(all(i.type==tarfile.REGTYPE for i in added),'extension types')
         check(all(owner(i)==NEW and i.mode in (0o755,0o644) for i in added),'extension metadata')
         check(payload[t.offset:]==bytes(1024),'trailing data')

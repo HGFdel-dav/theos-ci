@@ -164,7 +164,7 @@ _FIXED = {2: 24, 11: 80, 0x1b: 24, 0x1d: 16, 0x80000022: 48, 0x26: 16,
           0x29: 16, 0x2a: 16, 0x2c: 24, 0x80000033: 16, 0x80000034: 16}
 
 
-def _policy(commands):
+def _policy(commands, required=_REQUIRED):
     allowed = set(_ALLOWED)
     deps, seen = set(), set()
     for cmd, c in commands:
@@ -188,7 +188,7 @@ def _policy(commands):
             _check(_FIXED.get(cmd) == len(c), f'unexpected command/size {cmd:#x}')
             if cmd == 0x2c:
                 _check(not any(c[16:]), 'encrypted image')
-    _check(0x32 in seen and _REQUIRED <= deps, 'missing build version or framework')
+    _check(0x32 in seen and required <= deps, 'missing build version or framework')
     return sorted(deps)
 
 
@@ -206,7 +206,7 @@ def _classes(data, sections):
 _REQUIRED_BINDINGS=(b'clxiExport:',b'clxiImport:',b'clxiApplyConfirmed:',b'_CFPreferencesSetMultiple',
                     b'_OBJC_CLASS_$_PSListController',b'com.wkk.copylogx.preferences.plist',
                     b'initForOpeningContentTypes:asCopy:',b'initForExportingURLs:asCopy:',
-                    b'CopylogX-local-backup',b'install ok installed',b'1.2-6+local.1',
+                    b'CopylogX-local-backup',b'install ok installed',b'1.2-6+local.2',
                     b'viewDidAppear:',b'setUserInteractionEnabled:',b'setEnabled:',b'_MSHookMessageEx')
 _FORBIDDEN_BINDINGS=(b'CLXIEntryController',b'_class_addMethod',b'_method_exchangeImplementations',
                      b'_CCCrypt',b'integrity-state',b'clxbackup',b'CLXIService')
@@ -226,4 +226,18 @@ def verify_addon(data: bytes) -> dict:
         _check(item not in data,'unexpected binding: '+str(item))
     sections=_segments(data,commands,result['signature_offset'])
     result.update(platform='iOS',minos='15.0',sdk='15.5',dependencies=deps,classes=_classes(data,sections))
+    return result
+
+def verify_runtime_addon(data: bytes) -> dict:
+    result=verify_pages(data)
+    commands=list(_commands(data))
+    _check(any(cd['hash_type'] in (2,4) for cd in result['code_directories']),'strong CD required')
+    deps=_policy(commands, {_REQUIRED & {'/System/Library/Frameworks/Foundation.framework/Foundation'}})
+    for item in (b'dataWithContentsOfFile:',b'stringWithContentsOfFile:usedEncoding:error:',b'_MSHookMessageEx',b'Package:',b'Maintainer:',b'Author:',b'X-CopylogX-Local'):
+        _check(item in data,'missing runtime binding: '+str(item))
+    _check('/usr/lib/libc++.1.dylib' not in deps,'unexpected C++ runtime dependency')
+    _check(_SUBSTRATE in deps,'missing RootHide substrate for runtime hook')
+    for item in (b'_method_exchangeImplementations',b'_class_addMethod',b'_CCCrypt',b'integrity-state'):
+        _check(item not in data,'unexpected runtime marker: '+str(item))
+    result.update(platform='iOS',minos='15.0',sdk='15.5',dependencies=deps)
     return result

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exact RootHide substrate dependency policy positives and negatives."""
+from pathlib import Path
 import struct
 import macho
 
@@ -37,4 +38,8 @@ for forbidden in (b'_class_addMethod',b'_method_exchangeImplementations',b'_CCCr
     assert forbidden in macho._FORBIDDEN_BINDINGS
 assert b'_MSHookMessageEx' not in macho._FORBIDDEN_BINDINGS
 assert b'_method_exchangeImplementations' not in macho._REQUIRED_BINDINGS
+compat=Path('source/CLXRuntimeCompat.x').read_text()
+for marker in ('/var/lib/dpkg/status','X-CopylogX-Local: CopylogX-local-backup','Version: 1.2-6+local.2','Maintainer: wkk','Author: wkk'):
+    assert marker in compat
+assert 'writeToFile:' not in compat
 print('Exact Logos runtime binding required; other swizzle/crypto markers remain forbidden.')

@@ -9,6 +9,12 @@ B='Library/PreferenceBundles/CopylogXPreferences.bundle/'
 E='Library/PreferenceLoader/Preferences/CopylogXPreferences/Root.plist'
 R=B+'Root.plist'
 L='Library/MobileSubstrate/DynamicLibraries/CLXPlainPrefs'
+RUNTIME={
+ 'Library/MobileSubstrate/DynamicLibraries/CLXRuntimeUIKit': ('CLXRuntimeUIKit.plist', {'Filter':{'Bundles':['com.apple.UIKit']}}),
+ 'Library/MobileSubstrate/DynamicLibraries/CLXRuntimePaste': ('CLXRuntimePaste.plist', {'Filter':{'Bundles':['com.apple.springboard'],'Executables':['druid','pasted']}}),
+}
+EXE_FILES=(L+'.dylib',)+tuple(k+'.dylib' for k in RUNTIME)
+ADDED=tuple([L+'.dylib',L+'.plist']+[k+'.dylib' for k in RUNTIME]+[k+'.plist' for k in RUNTIME])
 HERE=P(__file__).resolve().parent
 ROW={'cell':'PSLinkCell','label':'备份与恢复','detail':'CLXIBackupController'}
 
@@ -56,10 +62,13 @@ def plan(deb):
     f=(HERE/'CLXPlainPrefs.plist').read_bytes()
     require(plistlib.loads(f)=={'Filter':{'Bundles':['com.apple.Preferences']}},'wrong scope')
     mode,old=files[R];files[R]=(mode,inner_menu(old,row));files[L+'.plist']=(0o644,f)
+    for base,(plist_name,expected) in RUNTIME.items():
+        raw=(HERE/plist_name).read_bytes()
+        require(plistlib.loads(raw)==expected,'wrong runtime scope '+plist_name)
+        files[base+'.plist']=(0o644,raw)
     return files
 
 def verify(files,deb):
-    expected=plan(deb);exe=L+'.dylib'
-    require(exe in files and files[exe][0]==0o755,'missing page binary')
-    require(set(files)==set(expected)|{exe} and all(files[k]==v for k,v in expected.items()),'unexpected payload')
-    # Structural verifier only; the release gate additionally verifies the linked classes and signature pages.
+    expected=plan(deb)
+    require(set(files)==set(expected)|set(EXE_FILES) and all(files[k][0]==0o755 for k in EXE_FILES),'unexpected payload')
+    require(all(files[k][1] is not None for k in EXE_FILES),'missing runtime binary')

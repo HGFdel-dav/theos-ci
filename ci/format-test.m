@@ -19,8 +19,8 @@ int main(void) {
         NSData *malformed=[@"not a plist" dataUsingEncoding:NSUTF8StringEncoding];
         if (CLXIParsePlist(malformed)) return 3;
         NSDictionary *local=@{@"Package":@"com.wkk.copylogx", @"Status":@"install ok installed",
-            @"Version":@"1.2-6+local.1", @"X-CopylogX-Local":@"CopylogX-local-backup"};
-        NSString *text=[NSString stringWithFormat:@"Package: com.wkk.copylogx\nStatus: install ok installed\nVersion: 1.2-6+local.1\nX-CopylogX-Local: CopylogX-local-backup\n\nPackage: other\nStatus: install ok installed\n"];
+            @"Version":@"1.2-6+local.2", @"X-CopylogX-Local":@"CopylogX-local-backup"};
+        NSString *text=[NSString stringWithFormat:@"Package: com.wkk.copylogx\nStatus: install ok installed\nVersion: 1.2-6+local.2\nX-CopylogX-Local: CopylogX-local-backup\n\nPackage: other\nStatus: install ok installed\n"];
         if (!CLXIPackageStatusIsExactLocalRelease([text dataUsingEncoding:NSUTF8StringEncoding])) return 4;
         if (CLXIPackageStatusIsExactLocalRelease([[text stringByReplacingOccurrencesOfString:@"CopylogX-local-backup" withString:@"wkk"] dataUsingEncoding:NSUTF8StringEncoding])) return 5;
         (void)local;

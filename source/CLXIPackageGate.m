@@ -5,7 +5,7 @@
 #import <unistd.h>
 #import <errno.h>
 
-static NSString *const CLXILocalVersion = @"1.2-6+local.1";
+static NSString *const CLXILocalVersion = @"1.2-6+local.2";
 static NSString *const CLXILocalPackage = @"com.wkk.copylogx";
 static NSString *const CLXILocalStatus = @"install ok installed";
 static NSString *const CLXILocalMarker = @"CopylogX-local-backup";

@@ -4,14 +4,22 @@ import hashlib,io,json,os,plistlib,re,subprocess,tarfile,tempfile,sys,shutil
 P=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(P))
 import author as m
-from macho import verify_addon
+from macho import verify_addon, verify_runtime_addon
 BASE=m.BASE
 EXES={'CLXPlainPrefs.dylib':m.L+'.dylib'}
+RUNTIME_EXES={
+    'CLXRuntimeUIKit.dylib':'Library/MobileSubstrate/DynamicLibraries/CLXRuntimeUIKit.dylib',
+    'CLXRuntimePaste.dylib':'Library/MobileSubstrate/DynamicLibraries/CLXRuntimePaste.dylib',
+}
+ALL_EXES={**EXES,**RUNTIME_EXES}
 import preserve
-VER='1.2-6+local.1'
+VER='1.2-6+local.2'
 DEB=f'com.wkk.copylogx_{VER}_iphoneos-arm64e.deb'
-BR='copylogx-126-local-rewrite-20261224-10';WF='.github/workflows/copylogx-plain1-only.yml'
-TRIGGER_PARENT='cfbbc7c50cfaf926722327782c012637c68456d1'
+BR='copylogx-126-local-rewrite-20261224-11';WF='.github/workflows/copylogx-plain1-only.yml'
+TRIGGER_PARENT='24e6fcd41860909da556a363892a8b560f01e0d4'
+def macho_verify(key,data):
+    return verify_addon(data) if key in EXES else verify_runtime_addon(data)
+
 def require(ok,why):
     if not ok: raise ValueError(why)
 
@@ -35,7 +43,7 @@ def identity():
     parents=[line.split(b' ',1)[1].decode() for line in header.splitlines() if line.startswith(b'parent ')]
     require(parents==[TRIGGER_PARENT],'unexpected parent chain')
     pins=check_inputs()
-    files=set(pins)|{WF,'ci/inputs.json','ci/macho.py','ci/gate.py','ci/pipeline.py','ci/apple.sh','ci/preserve.py','ci/format-test.m','ci/checkout_pinned_submodules.py','ci/policy-test.py','source/CLXIPackageGate.h','source/CLXIPackageGate.m','source/CLXPackageGate.x'}
+    files=set(pins)|{WF,'ci/inputs.json','ci/macho.py','ci/gate.py','ci/pipeline.py','ci/apple.sh','ci/preserve.py','ci/format-test.m','ci/checkout_pinned_submodules.py','ci/policy-test.py','source/CLXIPackageGate.h','source/CLXIPackageGate.m','source/CLXPackageGate.x','source/CLXRuntimeCompat.x'}
     require(set(out('git','ls-files','-z').decode().split('\0')[:-1])==files and not out('git','status','--porcelain','--untracked-files=all'),'unclean tree or extra projects')
     require(all((P/f).resolve()==P/f and (P/f).is_file() for f in files),'file type')
     return dict(commit=head,run=os.environ['GITHUB_RUN_ID'],branch=BR,attempt=1,tree=out('git','rev-parse','HEAD^{tree}').decode().strip(),inputs={f:sha(read(f)) for f in sorted(files)})
@@ -69,7 +77,7 @@ def members(buf,strict):
 
 def check_inputs():
     pins=json.loads(read('ci/inputs.json'))
-    require(len(pins)==15 and not any(k.startswith('layout') for k in pins),'input count')
+    require(len(pins)==18 and not any(k.startswith('layout') for k in pins),'input count')
     for k,h in pins.items():require((P/k).resolve()==P/k and sha(read(k))==h,'pin '+k)
     require('TARGET = iphone:clang:15.5:15.0' in read('Makefile').decode(),'target')
     require('Version: '+VER in read('control').decode().splitlines(),'version')
@@ -82,7 +90,7 @@ def metadata(files):
 def plan(base):
     files=m.plan(base)
     doc=pl(files[m.R][1])
-    require(len(files)==19 and doc['items'][10]==m.ROW and len(doc['items'])==13,'menu row')
+    require(len(files)==21 and doc['items'][10]==m.ROW and len(doc['items'])==13,'menu row')
     require(sum(k.startswith('Library/PreferenceLoader/') and k.endswith('.plist') for k in files)==1,'one entry')
     return files
 
@@ -93,9 +101,9 @@ def verify_deb(deb,base,expected):
     preserve.verify_records(base,control,payload,metadata(files))
     require(ctrl=={'control':(0o644,metadata(files))},'controls, permissions or scripts')
     m.verify(files,base);orig=m.original(base);signed={};want=plan(base)
-    for key,path in EXES.items():
+    for key,path in ALL_EXES.items():
         exe=files[path][1];require(exe==expected[key],key+' changed')
-        signed[key]=verify_addon(exe);want[path]=(0o755,exe)
-    require(files==want and len(files)==20 and [k for k,v in orig.items() if files[k]!=v]==[m.R],'package delta')
+        signed[key]=macho_verify(key,exe);want[path]=(0o755,exe)
+    require(files==want and len(files)==24 and [k for k,v in orig.items() if files[k]!=v]==[m.R],'package delta')
     return dict(deb_sha256=sha(data),size=len(data),original_sha256=BASE,signature=signed,version=VER,
                 members={k:sha(b) for k,(mode,b) in files.items()},unchanged=len(orig)-1,modified=[m.R],added=sorted(set(files)-set(orig)),device_tested=False)

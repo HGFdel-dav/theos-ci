@@ -21,7 +21,7 @@ def validate_sdk(sdk):
 def panel_content(f): return g.read(f)
 
 def stage_project(panel):
-    inputs=project_files(); require(len(inputs)==15,'panel input count')
+    inputs=project_files(); require(len(inputs)==18,'panel input count')
     panel.mkdir()
     for f in inputs:
         dest=panel/f;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(panel_content(f))
@@ -35,12 +35,18 @@ def check_project(panel):
 
 def check_stage(stage):
     entries={str(p.relative_to(stage)) for p in stage.rglob('*') if not p.is_dir() or p.is_symlink()}
-    names=set(g.EXES.values())|{g.m.L+'.plist'}
+    names=set(g.ALL_EXES.values())|{g.m.L+'.plist',
+           'Library/MobileSubstrate/DynamicLibraries/CLXRuntimeUIKit.plist',
+           'Library/MobileSubstrate/DynamicLibraries/CLXRuntimePaste.plist'}
     require(entries==names,'unexpected stage: '+str(entries-names)+' missing '+str(names-entries))
     for n in names:
         f=stage/n;require(f.resolve()==f and f.is_file(),'bad stage path')
-    require(g.same(g.pl((stage/(g.m.L+'.plist')).read_bytes()),g.pl(g.read('CLXPlainPrefs.plist'))),'stage filter')
-    return {k:stage/path for k,path in g.EXES.items()}
+    filters={g.m.L+'.plist':'CLXPlainPrefs.plist',
+             'Library/MobileSubstrate/DynamicLibraries/CLXRuntimeUIKit.plist':'CLXRuntimeUIKit.plist',
+             'Library/MobileSubstrate/DynamicLibraries/CLXRuntimePaste.plist':'CLXRuntimePaste.plist'}
+    for staged,source in filters.items():
+        require(g.same(g.pl((stage/staged).read_bytes()),g.pl(g.read(source))), 'stage filter '+staged)
+    return {k:stage/path for k,path in g.ALL_EXES.items()}
 
 def toolchain(tmp):
     theos=tmp/'theos';validate_sdk(theos/'sdks/iPhoneOS15.5.sdk')
@@ -56,7 +62,7 @@ def handoff(tmp,identity):
     for k,exe in binaries.items():
         data=exe.read_bytes()
         subprocess.run(['xcrun','otool','-L',exe],check=True)
-        receipt['code'][k]=verify_addon(data);(out/k).write_bytes(data)
+        receipt['code'][k]=g.macho_verify(k,data);(out/k).write_bytes(data)
         sym=[f for f in (panel/'.theos').rglob('*.dSYM') if (f/'Contents/Resources/DWARF'/k).is_file()]
         if sym:
             uid=uuid(exe);matched=next(f for f in sym if uuid(f)==uid)
@@ -64,20 +70,20 @@ def handoff(tmp,identity):
             archive=Path(shutil.make_archive(str(out/(k+'-symbols')),'zip',matched.parent,matched.name))
             receipt['symbols'][k]=dict(uuid=uid,sha256=sha(archive.read_bytes()))
         print('Apple stage verified',k,receipt['code'][k]['sha256'],'dSYM',bool(sym))
-    require(set(receipt['symbols'])==set(g.EXES),'missing symbols')
+    require(set(receipt['symbols'])==set(g.ALL_EXES),'missing symbols')
     write_json(out/'apple.json',receipt)
     with open(os.environ['GITHUB_OUTPUT'],'a') as f:print('receipt='+sha((out/'apple.json').read_bytes()),file=f)
 
 def consume(directory,expected,identity):
     raw=(directory/'apple.json').read_bytes(); require(sha(raw)==expected,'Apple receipt digest')
     a=json.loads(raw);require(a['identity']==identity and a['toolchain']['sdk_settings_sha256']==SDK_PIN,'cross-run handoff')
-    allowed=set(g.EXES)|{'apple.json'}
+    allowed=set(g.ALL_EXES)|{'apple.json'}
     for k,v in a['symbols'].items():
-        require(k in g.EXES,'symbols target');name=k+'-symbols.zip';allowed.add(name)
+        require(k in g.ALL_EXES,'symbols target');name=k+'-symbols.zip';allowed.add(name)
         require(sha((directory/name).read_bytes())==v['sha256'],'symbols hash')
     require({f.name for f in directory.iterdir()}==allowed and all(f.is_file() and not f.is_symlink() for f in directory.iterdir()),'artifact set')
-    data={k:(directory/k).read_bytes() for k in g.EXES}
-    require({k:verify_addon(b) for k,b in data.items()}==a['code'],'Apple executable')
+    data={k:(directory/k).read_bytes() for k in g.ALL_EXES}
+    require({k:g.macho_verify(k,b) for k,b in data.items()}==a['code'],'Apple executable')
     return data,a
 
 def assemble(tmp,identity):
@@ -86,7 +92,7 @@ def assemble(tmp,identity):
     base=tmp/'base.deb'
     subprocess.run(['curl','--proto','=https','--fail','--silent','--show-error','--retry','2','--max-time','60','--max-filesize','8000000','-o',base,BASE_URL],check=True)
     files=g.plan(base)
-    for k,b in data.items():files[g.EXES[k]]=(0o755,b)
+    for k,b in data.items():files[g.ALL_EXES[k]]=(0o755,b)
     g.m.verify(files,base)
     deb=tmp/g.DEB
     g.preserve.build(base,deb,files,g.metadata(files),int(g.out('git','log','-1','--format=%ct')))

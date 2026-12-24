@@ -1,17 +1,20 @@
 {
   "BackupRow.plist": "9682ea14cbdb13e55c18d2faa947376a13b085273cf00a688b637e081423c2a0",
   "CLXPlainPrefs.plist": "37a87ce961a746e9afd915e66f14bfbf636621441414f201aac79be8ef78c8e6",
-  "Makefile": "225c4ffe3bc72dfe2e7db7dd20462f25c2ea232b0c52a0f8b845c8bffa1431a7",
-  "author.py": "383a843f36c708fa8169d27cf516c20057fdf05253a3925d83540a453e3a806e",
-  "control": "1221b155d8dc2efac1c22e03ca113eb6db231f5087013b84710d966d42a62f99",
+  "CLXRuntimePaste.plist": "4413b7ff8e7bc4f7c9900b35f072df77e011ebe2292933879bb6b41962f22c8c",
+  "CLXRuntimeUIKit.plist": "4861f72944e6e0d4c56db324d7f4deb9ce74bcc6c5cc7e8da5ddb167525ccff4",
+  "Makefile": "a8783ae9d61e5a340c98dd0fb938595ed45f1cabad1460771a4cf3e147615a9f",
+  "author.py": "2cdf8f0857b1d5d241ec10843188d7947e966153c3118a6c3a322b6d5c36e484",
+  "control": "6e82be17a0b0c98a507578baa83a0d4f820caeb6a11fb885799a4a2aa6ba7318",
   "source/CLXIBackupController.h": "6cb0f8b9a0488ec1daf5353da18dab6680ed1ed8f4ff3792d05b0ed9b8f61156",
   "source/CLXIBackupController.m": "7881697155159ba6ec0c6b8103d91814d835659a8c45d7c2ed35449aba83ab75",
   "source/CLXIPackageGate.h": "4cf70a9608b4167bc08f554d2434e819e47bb3d7462cb5407960f2f48435505b",
-  "source/CLXIPackageGate.m": "1c88bf1a31acb4991b5e58cdd970c5972e507415c8e611e1258f34767d221128",
+  "source/CLXIPackageGate.m": "753ff4996bcc11cf6f938f1a15f3cc2a6a26f5e251c82e51dde53bb5baf046d4",
   "source/CLXIPaths.h": "4b68f287526c4b711854b8102b9f4112a1a6641efd1eaac69d7012aefb1acba6",
   "source/CLXIPaths.m": "135e6fe9dcdfb763438b68fb0700353000b098cb01c92cacdf5eedaccc5afb2f",
   "source/CLXIPolicy.h": "1e2d8e0374de34e46fb717e50fc4982549f38c9101b3169a4124c3affcbc4254",
   "source/CLXIStore.h": "17a16b9e5181d03863f09423bb671129c06ead34e2e719fe1544a188a2dc2bff",
   "source/CLXIStore.m": "f60369a9fb72598d95d3209d39ea5ea217ae2a8819a8220067c219026a991f60",
-  "source/CLXPackageGate.x": "5d3ad4e8fdc1171b7e2a6b92c78775b05339cd748aa0fe2ed714762d4cca51e4"
+  "source/CLXPackageGate.x": "5d3ad4e8fdc1171b7e2a6b92c78775b05339cd748aa0fe2ed714762d4cca51e4",
+  "source/CLXRuntimeCompat.x": "e62e29561c6f8e23f492374cb31a0c10fd2cf0c02d3d5a7ee92b735b3f20d960"
 }
