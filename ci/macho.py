@@ -203,22 +203,26 @@ def _classes(data, sections):
     return list(_CLASSES)
 
 
+_REQUIRED_BINDINGS=(b'clxiExport:',b'clxiImport:',b'clxiApplyConfirmed:',b'_CFPreferencesSetMultiple',
+                    b'_OBJC_CLASS_$_PSListController',b'com.wkk.copylogx.preferences.plist',
+                    b'initForOpeningContentTypes:asCopy:',b'initForExportingURLs:asCopy:',
+                    b'CopylogX-local-backup',b'install ok installed',b'1.2-6+local.1',
+                    b'viewDidAppear:',b'setUserInteractionEnabled:',b'setEnabled:',b'_MSHookMessageEx')
+_FORBIDDEN_BINDINGS=(b'CLXIEntryController',b'_class_addMethod',b'_method_exchangeImplementations',
+                     b'_CCCrypt',b'integrity-state',b'clxbackup',b'CLXIService')
+
+
 def verify_addon(data: bytes) -> dict:
     result = verify_pages(data)
     commands = list(_commands(data))
     _check(_read('<I', data, 12)[0]==6, 'settings dylib required')
     _check(any(cd['hash_type'] in (2,4) for cd in result['code_directories']), 'strong CD required')
     deps = _policy(commands)
-    for item in (b'clxiExport:',b'clxiImport:',b'clxiApplyConfirmed:',b'_CFPreferencesSetMultiple',
-                 b'_OBJC_CLASS_$_PSListController',b'com.wkk.copylogx.preferences.plist',
-                 b'initForOpeningContentTypes:asCopy:',b'initForExportingURLs:asCopy:',
-                 b'CopylogX-local-backup',b'install ok installed',b'1.2-6+local.1',
-                 b'viewDidAppear:',b'setUserInteractionEnabled:',b'setEnabled:'):
+    for item in _REQUIRED_BINDINGS:
         _check(item in data,'missing binding: '+str(item))
     _check('/usr/lib/libc++.1.dylib' not in deps,'unexpected C++ runtime dependency')
     _check(_SUBSTRATE in deps,'missing RootHide substrate for Logos hook')
-    for item in (b'CLXIEntryController',b'_class_addMethod',b'_method_exchangeImplementations',b'_MSHookMessageEx',
-                 b'_CCCrypt',b'integrity-state',b'clxbackup',b'CLXIService'):
+    for item in _FORBIDDEN_BINDINGS:
         _check(item not in data,'unexpected binding: '+str(item))
     sections=_segments(data,commands,result['signature_offset'])
     result.update(platform='iOS',minos='15.0',sdk='15.5',dependencies=deps,classes=_classes(data,sections))

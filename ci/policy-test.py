@@ -30,4 +30,11 @@ for bad in (LIBCXX,
         pass
     else:
         raise SystemExit('unexpected dependency accepted: '+bad)
-print('RootHide substrate exact path PASS; libc++ and lookalikes rejected.')
+for required in (b'_MSHookMessageEx', b'_CFPreferencesSetMultiple'):
+    assert required in macho._REQUIRED_BINDINGS
+for forbidden in (b'_class_addMethod',b'_method_exchangeImplementations',b'_CCCrypt',
+                 b'integrity-state',b'CLXIEntryController',b'CLXIService'):
+    assert forbidden in macho._FORBIDDEN_BINDINGS
+assert b'_MSHookMessageEx' not in macho._FORBIDDEN_BINDINGS
+assert b'_method_exchangeImplementations' not in macho._REQUIRED_BINDINGS
+print('Exact Logos runtime binding required; other swizzle/crypto markers remain forbidden.')
