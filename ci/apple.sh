@@ -3,6 +3,7 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == macOS && $(uname -s) == Darwin ]]
 python3 -B ci/pipeline.py check
+python3 -B ci/policy-test.py
 export HOMEBREW_NO_AUTO_UPDATE=1 GIT_TERMINAL_PROMPT=0
 BREW_PREFIX=$(brew --prefix)
 if [[ "$BREW_PREFIX" == /usr/local ]]; then

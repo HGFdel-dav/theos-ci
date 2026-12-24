@@ -10,8 +10,8 @@ EXES={'CLXPlainPrefs.dylib':m.L+'.dylib'}
 import preserve
 VER='1.2-6+local.1'
 DEB=f'com.wkk.copylogx_{VER}_iphoneos-arm64e.deb'
-BR='copylogx-126-local-rewrite-20261224-08';WF='.github/workflows/copylogx-plain1-only.yml'
-TRIGGER_PARENT='5ae3d516bc6d29ea405380b095f75c468fb117ee'
+BR='copylogx-126-local-rewrite-20261224-09';WF='.github/workflows/copylogx-plain1-only.yml'
+TRIGGER_PARENT='2607946c03181d62ab4cbfc32b360eb8316e1575'
 def require(ok,why):
     if not ok: raise ValueError(why)
 
@@ -35,7 +35,7 @@ def identity():
     parents=[line.split(b' ',1)[1].decode() for line in header.splitlines() if line.startswith(b'parent ')]
     require(parents==[TRIGGER_PARENT],'unexpected parent chain')
     pins=check_inputs()
-    files=set(pins)|{WF,'ci/inputs.json','ci/macho.py','ci/gate.py','ci/pipeline.py','ci/apple.sh','ci/preserve.py','ci/format-test.m','ci/checkout_pinned_submodules.py','source/CLXIPackageGate.h','source/CLXIPackageGate.m','source/CLXPackageGate.x'}
+    files=set(pins)|{WF,'ci/inputs.json','ci/macho.py','ci/gate.py','ci/pipeline.py','ci/apple.sh','ci/preserve.py','ci/format-test.m','ci/checkout_pinned_submodules.py','ci/policy-test.py','source/CLXIPackageGate.h','source/CLXIPackageGate.m','source/CLXPackageGate.x'}
     require(set(out('git','ls-files','-z').decode().split('\0')[:-1])==files and not out('git','status','--porcelain','--untracked-files=all'),'unclean tree or extra projects')
     require(all((P/f).resolve()==P/f and (P/f).is_file() for f in files),'file type')
     return dict(commit=head,run=os.environ['GITHUB_RUN_ID'],branch=BR,attempt=1,tree=out('git','rev-parse','HEAD^{tree}').decode().strip(),inputs={f:sha(read(f)) for f in sorted(files)})

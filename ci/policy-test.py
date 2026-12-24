@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""Exact RootHide substrate dependency policy positives and negatives."""
+import struct
+import macho
+
+SUBSTRATE='@loader_path/.jbroot/usr/lib/libsubstrate.dylib'
+LIBCXX='/usr/lib/libc++.1.dylib'
+REQUIRED=[
+ '/System/Library/PrivateFrameworks/Preferences.framework/Preferences',
+ '/System/Library/Frameworks/UIKit.framework/UIKit',
+ '/System/Library/Frameworks/Foundation.framework/Foundation',
+]
+
+def dylib(path):
+    name=path.encode('ascii')+b'\0'
+    size=(24+len(name)+7)&~7
+    return 12,struct.pack('<IIIIII',12,size,24,0,0,0)+name+bytes(size-24-len(name))
+
+platform=(0x32,struct.pack('<II4I',0x32,24,2,0xf0000,0xf0500,0))
+base=[platform]+[dylib(p) for p in REQUIRED]
+
+ok=macho._policy(base+[dylib(SUBSTRATE)])
+assert SUBSTRATE in ok
+for bad in (LIBCXX,
+            '@loader_path/.jbroot/usr/lib/libsubstrate.dylib/extra',
+            '@loader_path/.jbroot/usr/lib/libsubstrate_debug.dylib'):
+    try:
+        macho._policy(base+[dylib(SUBSTRATE),dylib(bad)])
+    except ValueError:
+        pass
+    else:
+        raise SystemExit('unexpected dependency accepted: '+bad)
+print('RootHide substrate exact path PASS; libc++ and lookalikes rejected.')

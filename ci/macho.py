@@ -151,9 +151,11 @@ def verify_pages(data: bytes) -> dict:
 
 
 _PREFS = '/System/Library/PrivateFrameworks/Preferences.framework/Preferences'
+_SUBSTRATE = '@loader_path/.jbroot/usr/lib/libsubstrate.dylib'
 _REQUIRED = {_PREFS, '/System/Library/Frameworks/UIKit.framework/UIKit',
              '/System/Library/Frameworks/Foundation.framework/Foundation'}
 _ALLOWED = _REQUIRED | {'/usr/lib/libobjc.A.dylib', '/usr/lib/libSystem.B.dylib',
+                        _SUBSTRATE,
                         '@loader_path/.jbroot/usr/lib/libroothide.dylib'} | {
     f'/System/Library/Frameworks/{f}.framework/{f}'
     for f in ('CoreFoundation', 'UniformTypeIdentifiers', 'CoreGraphics', 'Security')}
@@ -214,6 +216,7 @@ def verify_addon(data: bytes) -> dict:
                  b'viewDidAppear:',b'setUserInteractionEnabled:',b'setEnabled:'):
         _check(item in data,'missing binding: '+str(item))
     _check('/usr/lib/libc++.1.dylib' not in deps,'unexpected C++ runtime dependency')
+    _check(_SUBSTRATE in deps,'missing RootHide substrate for Logos hook')
     for item in (b'CLXIEntryController',b'_class_addMethod',b'_method_exchangeImplementations',b'_MSHookMessageEx',
                  b'_CCCrypt',b'integrity-state',b'clxbackup',b'CLXIService'):
         _check(item not in data,'unexpected binding: '+str(item))
