@@ -21,7 +21,7 @@ if [[ "$BREW_PREFIX" == /usr/local ]]; then
 fi
 brew install ldid xz
 export THEOS="$RUNNER_TEMP/theos"
-THEOS_SHA=34f8cfeed8276626a5fcc55b205b10c9f0f1b7fc0
+THEOS_SHA=cf549d4962c50301aeec959766d838d191aca5e9
 git clone --no-checkout https://github.com/roothide/theos.git "$THEOS"
 git -C "$THEOS" fetch --no-tags origin "$THEOS_SHA"
 git -C "$THEOS" checkout --detach "$THEOS_SHA"
