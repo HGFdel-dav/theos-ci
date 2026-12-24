@@ -12,7 +12,7 @@ import preserve
 VER='1.2-6+diag.1'
 DEB=f'com.wkk.copylogx_{VER}_iphoneos-arm64e.deb'
 BR='copylogx-126-diag1-only-01';WF='.github/workflows/copylogx-plain1-only.yml'
-TRIGGER_BASE='5405f544c8cd807bc38f04e2154bf75ff8b59f91'
+TRIGGER_BASE='48c361bf8aaab11f38278c52022f989a3b85bebb'
 def require(ok,why):
     if not ok: raise ValueError(why)
 
@@ -36,9 +36,9 @@ def identity():
     parents=[line[7:].decode() for line in header.splitlines() if line.startswith(b'parent ')]
     require(parents==[TRIGGER_BASE],'unexpected trigger parent')
     changed=set(out('git','diff-tree','--no-commit-id','--name-only','-r','HEAD').decode().splitlines())
-    require(changed=={'ci/diag-test.py','ci/inputs.json','ci/gate.py','source/CLXDiagCommon.m','source/CLXDiagPrefs.xm'},'trigger commit may change only table accessor fix, pins, tests, and one-shot guard')
+    require(changed=={'ci/apple.sh','ci/checkout_pinned_submodules.py','ci/gate.py'},'trigger commit may change only pinned Theos checkout helper, script, and one-shot guard')
     pins=check_inputs()
-    files=set(pins)|{WF,'ci/inputs.json','ci/macho.py','ci/gate.py','ci/pipeline.py','ci/apple.sh','ci/preserve.py','ci/format-test.m','ci/diag-test.py','ci/diag-local-test.py','ci/filter-test.py'}
+    files=set(pins)|{WF,'ci/inputs.json','ci/macho.py','ci/gate.py','ci/pipeline.py','ci/apple.sh','ci/checkout_pinned_submodules.py','ci/preserve.py','ci/format-test.m','ci/diag-test.py','ci/diag-local-test.py','ci/filter-test.py'}
     require(set(out('git','ls-files','-z').decode().split('\0')[:-1])==files and not out('git','status','--porcelain','--untracked-files=all'),'unclean tree or extra projects')
     require(all((P/f).resolve()==P/f and (P/f).is_file() for f in files),'file type')
     return dict(commit=head,run=os.environ['GITHUB_RUN_ID'],branch=BR,attempt=1,tree=out('git','rev-parse','HEAD^{tree}').decode().strip(),inputs={f:sha(read(f)) for f in sorted(files)})

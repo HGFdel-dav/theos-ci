@@ -51,9 +51,11 @@ test_openssl_link_policy
 remove_stale_openssl_link "$expected_brew/bin/openssl" "$expected_brew/opt/openssl@1.1/bin/openssl"
 brew install ldid xz
 export THEOS="$RUNNER_TEMP/theos"
-git clone --recursive https://github.com/roothide/theos.git "$THEOS"
-git -C "$THEOS" checkout --detach 34f8cfeed8276626a5fcc55b205b10c9f0f1b7fc
-git -C "$THEOS" submodule update --init --recursive
+THEOS_REV=34f8cfeed8276626a5fcc55b205b10c9f0f1b7fc
+git clone --no-checkout https://github.com/roothide/theos.git "$THEOS"
+git -C "$THEOS" fetch --no-tags origin "$THEOS_REV"
+git -C "$THEOS" checkout --detach "$THEOS_REV"
+python3 -B ci/checkout_pinned_submodules.py "$THEOS" "$THEOS_REV"
 git clone --filter=blob:none --sparse https://github.com/xybp888/iOS-SDKs.git "$RUNNER_TEMP/iossdks"
 git -C "$RUNNER_TEMP/iossdks" checkout --detach e006ed40fc54e646622695c057bf430cc4babd57
 git -C "$RUNNER_TEMP/iossdks" sparse-checkout set iPhoneOS15.5.sdk
