@@ -7,6 +7,10 @@
 #import <errno.h>
 #import <string.h>
 
+@interface NSObject (CLXDiagPSListControllerTable)
+- (UITableView *)table;
+@end
+
 static volatile int CLXDiagNotificationCount=0;
 static volatile int CLXDiagEventCount=0;
 static volatile int CLXDiagRootCount=0;
@@ -130,7 +134,7 @@ void CLXDiagManagerState(id _Nullable source) {
 }
 void CLXDiagRootState(id controller) {
     if (__sync_fetch_and_add(&CLXDiagRootCount,1)>=16) return;
-    UITableView *table=[controller respondsToSelector:@selector(tableView)]?[controller tableView]:nil;
+    UITableView *table=[controller respondsToSelector:@selector(table)]?[controller table]:nil;
     UIBarButtonItem *right=[controller respondsToSelector:@selector(navigationItem)]?[[controller navigationItem] rightBarButtonItem]:nil;
     CLXDiagMarkerCheck marker=CLXDiagCheckMarker();
     os_log_with_type(CLXDiagLogger(),OS_LOG_TYPE_DEFAULT,

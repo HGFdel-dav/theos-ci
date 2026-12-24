@@ -22,10 +22,10 @@ static __weak UIBarButtonItem *CLXDiagObservedRootLogout=nil;
 %end
 %hook CopylogXRootListController
 - (void)viewDidAppear:(BOOL)animated {
-    CLXDiagObservedRootTable=self.tableView;
+    CLXDiagObservedRootTable=self.table;
     CLXDiagObservedRootLogout=self.navigationItem.rightBarButtonItem;
     %orig;
-    CLXDiagObservedRootTable=self.tableView;
+    CLXDiagObservedRootTable=self.table;
     CLXDiagObservedRootLogout=self.navigationItem.rightBarButtonItem;
     CLXDiagRootState(self);
 }

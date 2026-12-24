@@ -64,6 +64,9 @@ assert src['CLXDiagUIKit.xm'].count('%orig')==7
 assert 'manager_reloadPreferences_before' in src['CLXDiagSpringBoard.xm']
 assert 'manager_showPanel_before' in src['CLXDiagSpringBoard.xm'] and 'manager_togglePanel_before' in src['CLXDiagSpringBoard.xm']
 assert 'root_table_set_interaction_disabled' in src['CLXDiagPrefs.xm'] and 'root_logout_set_disabled' in src['CLXDiagPrefs.xm']
+root_hook=src['CLXDiagPrefs.xm'].split('%hook CopylogXRootListController',1)[1].split('%end',1)[0]
+assert root_hook.count('self.table')==2 and 'self.tableView' not in root_hook
+assert '@selector(table)' in common and '[controller table]' in common and '@selector(tableView)' not in common
 assert 'manager_showPanel_before' in src['CLXDiagSpringBoard.xm'] and 'manager_togglePanel_before' in src['CLXDiagSpringBoard.xm']
 assert 'keyboardExtension:(BOOL)extension' in src['CLXDiagUIKit.xm']
 assert 'shouldRecognizeSimultaneouslyWithGestureRecognizer:' in src['CLXDiagUIKit.xm']
