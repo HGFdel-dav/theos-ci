@@ -89,6 +89,7 @@ class WindowInputAdapter(unittest.TestCase):
             generate(generated)
             run([xcrun, '--sdk', 'macosx', 'clang', '-fobjc-arc', '-fblocks',
                  '-Wall', '-Wextra', '-Werror', '-framework', 'Foundation',
+                 '-framework', 'CoreGraphics',
                  '-I' + str(ROOT / 'Common'), '-I' + str(FIXTURE),
                  str(generated), '-o', str(executable)])
             for case in CASES:

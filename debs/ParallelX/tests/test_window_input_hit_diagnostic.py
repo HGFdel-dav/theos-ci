@@ -28,6 +28,11 @@ class InputHitDiagnosticContract(unittest.TestCase):
         self.assertNotIn('hitTest:',body)
         self.assertNotIn('pointInside:',body)
 
+    def test_macos_adapter_links_the_production_geometry_framework(self):
+        driver=(ROOT/'tests/test_window_input_adapter.py').read_text()
+        self.assertIn("'-framework', 'Foundation'",driver)
+        self.assertIn("'-framework', 'CoreGraphics'",driver)
+
     def test_after_dispatch_carries_same_geometry_schema(self):
         body=SRC.split('static NSDictionary *PXInputAfterDispatch(',1)[1].split('static void PXInputSendEvent(',1)[0]
         self.assertIn('PXInputTouchGeometry(c,event,host,keyboard,YES)',body)
