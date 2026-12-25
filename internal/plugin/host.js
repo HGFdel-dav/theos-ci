@@ -2362,31 +2362,42 @@ function authOf(provider) {
 
 // ---- providers and models ----------------------------------------------------
 
+// Keep just the providers this host uses (upstream 7d461ea, adapted
+// for retries). A fresh parse replaces the snapshot only on success.
 let modelsDev
 let modelsDevMtime = 0
-function mdev() {
+let modelsDevSize = 0
+const mdevIds = new Set()
+function mdev(id) {
+  const miss = id !== undefined && !mdevIds.has(id)
   if (modelsDevPath) {
     try {
       const st = fs.statSync(modelsDevPath, { throwIfNoEntry: false })
       const mtime = st ? st.mtimeMs : 0
-      if (modelsDev === undefined || (mtime > 0 && mtime !== modelsDevMtime) || (Object.keys(modelsDev).length === 0 && mtime > 0)) {
-        // a file caught half written (an older magpie's catalog.Sync wrote
-        // it in place; it goes through a rename now)
-        // reads as unknown: keep what was read before, rather than list the
-        // providers without models.dev, and read it again next time
+      const reload = modelsDev === undefined || (mtime > 0 && (mtime !== modelsDevMtime || modelsDevSize === 0))
+      if (reload || (miss && modelsDevSize > 0)) {
+        // Do not remember a missing id as looked up after a failed read:
+        // the same file (mtime unchanged) must be retried on the next ask.
         const md = readJSON(modelsDevPath)
-        if (md) {
-          modelsDev = md
-          modelsDevMtime = mtime
-        } else if (modelsDev === undefined) modelsDev = {}
+        if (md && typeof md === "object" && !Array.isArray(md)) {
+          for (const key of auths().keys()) mdevIds.add(key)
+          if (id !== undefined) mdevIds.add(id)
+          const kept = reload ? Object.create(null) : modelsDev
+          for (const key of mdevIds) {
+            if (!Object.hasOwn(kept, key) && Object.hasOwn(md, key)) kept[key] = md[key]
+          }
+          modelsDev = kept
+          if (reload) {
+            modelsDevMtime = mtime
+            modelsDevSize = Object.keys(md).length
+          }
+        }
       }
     } catch {
-      if (modelsDev === undefined) modelsDev = {}
+      // Keep the previous snapshot, including its identity for infoOf.
     }
-  } else if (modelsDev === undefined) {
-    modelsDev = {}
   }
-  return modelsDev
+  return modelsDev ??= Object.create(null)
 }
 
 function cost(c) {
@@ -2505,7 +2516,7 @@ const listErrorEvery = 6 * 60 * 60 * 1000
 const signInOf = (a) => JSON.stringify([a?.access ?? "", a?.refresh ?? "", a?.key ?? ""])
 
 async function info(id, key, strict, limit, quiet, signal, refresh) {
-  const md = mdev()[id]
+  const md = mdev(id)[id]
   const cfg = providerConfig(id)
   const out = {
     id,
@@ -2672,7 +2683,7 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
 // account, until its sign-in or the options change. What it gives is
 // shared: the caller must not change it.
 async function infoOf(id, key) {
-  const md = mdev()
+  const md = mdev(id)
   const gen = genOf(key)
   const had = infos.get(key)
   if (had && had.gen === gen && had.md === md) return had.info

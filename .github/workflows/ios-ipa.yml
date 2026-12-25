@@ -68,7 +68,7 @@ jobs:
           set -o pipefail
           mkdir -p build/app
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 \
-            go build -tags "nogui packedassets grpcnotrace" -trimpath \
+            go build -tags "nogui packedassets grpcnotrace magpiephone" -trimpath \
               -ldflags="-s -w -X main.version=${{ env.VERSION }}" \
               -o build/app/magpie-darwin .
           xcrun vtool -set-build-version ios 15.0 15.0 -replace \

@@ -2343,6 +2343,11 @@ func (p Provider) FreeBesidePaid(model string) bool {
 // notice it left under the whole key held, or showed out, the free models
 // the key still serves (xzhih on X, #7773).
 func (p Provider) ModelsRestAlone() bool {
+	// Restoring notices at startup must not load the whole catalog to
+	// decide a rule that never applies to this provider.
+	if !p.IsOpenCode() {
+		return false
+	}
 	free, paid := false, false
 	for _, m := range p.Available() {
 		if p.costsNothing(m) {
@@ -2351,7 +2356,7 @@ func (p Provider) ModelsRestAlone() bool {
 			paid = true
 		}
 	}
-	return free && paid && p.IsOpenCode()
+	return free && paid
 }
 
 // freeBeside is whether p lists model, whether it costs nothing there

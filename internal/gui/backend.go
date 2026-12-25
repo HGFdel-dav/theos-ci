@@ -8,11 +8,13 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/codexrelay"
 	"github.com/yetone/magpie/internal/egress"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/phonework"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -54,13 +56,9 @@ func startBackend() (gw *gateway.Server) {
 	// line over Providers and the tray, when another magpie serves the
 	// gateway too (egress.Keep: one at a time with the gateway's)
 	go egress.Keep(backendCtx, provider.ClaudeProxies)
-	// the usage log parsed now, not when the tray panel first asks for
-	// today's calls (CyberCaius)
-	go func() {
-		// its files looked at once a second, as the warm-up's (#1665)
-		defer filememo.Hold()()
-		usage.ReadAhead()
-	}()
+	// Record launch hints off the listener's path. A page can always read
+	// its usage on demand; only the speculative read waits.
+	go warmBackend(backendCtx, gw != nil)
 	// Codex's background app-server, restarted when it has the list from
 	// before a change and no codex session is on it (luci)
 	go agent.KeepCodexDaemonCurrent(backendCtx)
@@ -71,36 +69,42 @@ func startBackend() (gw *gateway.Server) {
 	// --web's backend too (#7399): read from conversations by the one
 	// serving the gateway
 	memoryKept = keepMemory(backendCtx, served.Load)
-	// Model lists are fetched, never compiled in: whatever the agents can see
-	// comes from the models.dev catalog plus each vendor's own /models answer.
-	// Keep both halves warm without making the user click anything.
-	go func() {
-		// the copy magpie ships with, on a first run or over an older
-		// one: models.dev may not be reachable (creeksuen on X)
-		catalog.Seed()
-		if catalog.Source() == "" {
-			// no catalog file at all (the copy couldn't be written):
-			// fetched before the lists below are made of it
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			if err := catalog.Sync(ctx); err != nil {
-				log.Println("catalog:", err)
-			}
-			cancel()
-		}
-		// fetched now when stale, beside the lists below rather than
-		// before them, so a models.dev that hangs holds nothing up; a
-		// fetch tells the agents (catalog.Changed). Then again each day
-		// it stays open, for new models' prices, and soon after a fetch
-		// that failed.
-		go catalog.KeepFresh()
-		// A signed-in agent's list exists only at the vendor; fill it in the
-		// first time so the picker never shows a stale snapshot.
-		provider.FetchNew(20 * time.Second)
-		// lists an older magpie wrote into agents' files, without what
-		// it has learnt since (context windows, providers added)
-		agent.SyncCatalog()
-	}()
 	return gw
+}
+
+// warmBackend never waits in the request path. Keep the vendor listing,
+// shipped fallback and updates requested by users available immediately.
+func warmBackend(ctx context.Context, ownsGateway bool) {
+	if ctx.Err() != nil {
+		return
+	}
+	var plan phonework.Plan
+	if phonework.Enabled && ownsGateway {
+		plan = phonework.Start(appdir.Cache(), time.Now())
+	}
+	go func() {
+		if phonework.Ready(ctx, plan.Usage) {
+			defer filememo.Hold()()
+			usage.ReadAhead()
+		}
+	}()
+	catalog.Seed()
+	if catalog.Source() == "" {
+		// No usable cached file: retain the original immediate fallback.
+		syncCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		if err := catalog.Sync(syncCtx); err != nil {
+			log.Println("catalog:", err)
+		}
+		cancel()
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	go catalog.KeepFreshWhen(func() bool { return phonework.Ready(ctx, plan.Refresh) })
+	provider.FetchNew(20 * time.Second)
+	if phonework.Ready(ctx, plan.Sync) {
+		agent.SyncCatalog()
+	}
 }
 
 // gatewayWatch is how often a magpie without the gateway looks for it gone.

@@ -41,8 +41,15 @@ var (
 // network or its proxy was up has the catalog fetched soon after
 // (creeksuen on X). Until then the catalog read before answers, or the
 // one magpie ships with (bundled.go).
-func KeepFresh() {
+func KeepFresh() { KeepFreshWhen(nil) }
+
+// KeepFreshWhen enables Asked and Missing immediately. Only the automatic
+// first check waits; false means the backend closed during the wait.
+func KeepFreshWhen(ready func() bool) {
 	keeping.Store(true)
+	if ready != nil && !ready() {
+		return
+	}
 	var retry time.Duration
 	for {
 		wait := freshEvery
