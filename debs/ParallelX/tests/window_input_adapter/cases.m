@@ -185,7 +185,7 @@ static void PXIFakeCaseScope(void) {
     PXIFakeView *outside=[PXIFakeView new];outside.bounds=CGRectMake(0,0,40,40);[qx.window addSubview:outside];
     PXIFakeWrites=0;
     PXIFakeTouch *outsideTouch=PXIFakeTouchAt(qx,outside,UITouchPhaseBegan);
-    outsideTouch.point=CGPointMake(360,820);
+    outsideTouch.point=CGPointMake(100,100); // within the hosted geometry, but receiver is another sibling view
     PXIFakeEvent *outsideEvent=[PXIFakeEvent new];outsideEvent.type=UIEventTypeTouches;
     outsideEvent.allTouches=[NSSet setWithObject:outsideTouch];
     CHECK(PXIFakeSend(qx.window,outsideEvent)==nil);
@@ -196,10 +196,11 @@ static void PXIFakeCaseScope(void) {
     NSDictionary *outsideGeometry=[note[@"touches"] firstObject];
     CHECK([note[@"receiverMask"] unsignedIntValue]==16);
     CHECK([outsideGeometry[@"viewCategory"] unsignedIntValue]==4);
-    CHECK([outsideGeometry[@"pointInCard"] isEqual:@NO]);
-    CHECK([outsideGeometry[@"pointInCanvas"] isEqual:@NO]);
-    CHECK([outsideGeometry[@"pointInHost"] isEqual:@NO]);
-    CHECK([outsideGeometry[@"pointWindow"][@"xy"][0] isEqual:@360]);
+    CHECK([outsideGeometry[@"viewInHost"] isEqual:@NO]);
+    CHECK([outsideGeometry[@"pointInCard"] isEqual:@YES]);
+    CHECK([outsideGeometry[@"pointInCanvas"] isEqual:@YES]);
+    CHECK([outsideGeometry[@"pointInHost"] isEqual:@YES]);
+    CHECK([outsideGeometry[@"pointWindow"][@"xy"][0] isEqual:@100]);
     CHECK([note[@"receiverAfterMask"] unsignedIntValue]==16);
     CHECK(PXIFakeWrites==0); PXIFakeValidateLogs();
 }
