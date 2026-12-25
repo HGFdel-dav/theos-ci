@@ -83,6 +83,7 @@ static void PXIFakeValidateLogs(void) {
         for (NSString *key in record) {
             CHECK([allowed containsObject:key]);
             if ([key isEqual:@"touches"]) { CHECK([record[key] isKindOfClass:NSArray.class]); continue; }
+            if ([key isEqual:@"windowClass"]) { CHECK([record[key] isKindOfClass:NSString.class]); continue; }
             if ([key isEqual:@"windowBounds"] || [key isEqual:@"cardRectInWindow"] ||
                 [key isEqual:@"canvasRectInWindow"] || [key isEqual:@"hostRectInWindow"] ||
                 [key isEqual:@"touchGeometryAfter"]) { CHECK([record[key] isKindOfClass:NSDictionary.class]); continue; }
