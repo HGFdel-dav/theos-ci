@@ -6,14 +6,17 @@ static NSException *PXIFakeOriginalException;
 #define CHECK(expr) do { PXIFakeChecks++; if (!(expr)) { \
     fprintf(stderr,"FAIL %s:%d: %s\n",__FILE__,__LINE__,#expr); exit(2); } } while (0)
 
+@interface PXHostCardFake : PXIFakeView @end
 @interface PXIFakeRig : NSObject
 @property(nonatomic,strong) PXIFakeWindow *window;
+@property(nonatomic,strong) PXHostCardFake *card;
 @property(nonatomic,strong) PXIFakeView *canvas;
 @property(nonatomic,strong) PXIFakeView *host;
 @property(nonatomic,strong) PXIFakeView *keyboard;
 @property(nonatomic,strong) PXIFakeBridge *bridge;
 @end
 @implementation PXIFakeRig @end
+@implementation PXHostCardFake @end
 
 static void PXIFakeOriginal(id object,SEL command,id event) {
     PXIFakeOriginalCalls++;
@@ -26,9 +29,11 @@ static void PXIFakeDrain(NSArray<dispatch_block_t> *jobs) {
 }
 static PXIFakeRig *PXIFakeMake(NSString *bundle) {
     PXIFakeRig *r=[PXIFakeRig new];
-    r.window=[PXIFakeWindow new]; r.canvas=[PXIFakeView new];
-    r.host=[PXIFakeView new]; r.keyboard=[PXIFakeView new];
-    [r.window addSubview:r.canvas]; [r.canvas addSubview:r.host]; [r.canvas addSubview:r.keyboard];
+    r.window=[PXIFakeWindow new]; r.window.bounds=CGRectMake(0,0,390,844);
+    r.card=[PXHostCardFake new];r.card.bounds=CGRectMake(0,0,312,675.2);[r.window addSubview:r.card];
+    r.canvas=[PXIFakeView new];r.canvas.bounds=CGRectMake(0,0,312,675.2);[r.card addSubview:r.canvas];
+    r.host=[PXIFakeView new];r.host.bounds=CGRectMake(0,0,390,844);r.keyboard=[PXIFakeView new];
+    [r.canvas addSubview:r.host]; [r.canvas addSubview:r.keyboard];
     r.bridge=[PXIFakeBridge new]; r.bridge.canvas=r.canvas; r.bridge.hostView=r.host;
     r.bridge.keyboardOverlay=r.keyboard; r.bridge.bundleID=bundle;
     PXIFakeScene *scene=[PXIFakeScene new]; scene.settings=[NSObject new]; scene.clientProcess=[NSObject new];
@@ -38,7 +43,8 @@ static void PXIFakeBind(PXIFakeRig *r,uint64_t serial) {
     PXWindowInputDiagnosticsBind(r.bridge,r.canvas,r.bridge.bundleID,serial,PXIFakeNow-1);
 }
 static PXIFakeTouch *PXIFakeTouchAt(PXIFakeRig *r,PXIFakeView *view,UITouchPhase phase) {
-    PXIFakeTouch *touch=[PXIFakeTouch new]; touch.window=r.window; touch.view=view; touch.phase=phase; return touch;
+    PXIFakeTouch *touch=[PXIFakeTouch new]; touch.window=r.window; touch.view=view;
+    touch.point=CGPointMake(100,100);touch.phase=phase; return touch;
 }
 static PXIFakeEvent *PXIFakeEventFor(PXIFakeRig *r,PXIFakeView *view,UITouchPhase phase) {
     PXIFakeEvent *event=[PXIFakeEvent new]; event.type=UIEventTypeTouches;
@@ -67,13 +73,27 @@ static void PXIFakeValidateLogs(void) {
         @"currentBinding",@"stateSamples",@"stateSuppressed",@"eventsObserved",@"suppressed",@"observerExceptions",@"phaseMask",@"receiverMask",
         @"touchCount",@"touchesTruncated",@"diagIncident",@"dispatchReturned",@"dispatchMs",@"bindingCurrentAfter",
         @"requestedEnabled",@"nativeResult",@"hostDispatch",@"interaction",@"foreground",@"sceneUpdate",
-        @"hostPhaseKnown",@"hostGateClosed",@"observationOnly",@"launchToken",@"movesSuppressed",@"receiverAfterKnown",@"receiverAfterMask"]];
+        @"hostPhaseKnown",@"hostGateClosed",@"observationOnly",@"launchToken",@"movesSuppressed",@"receiverAfterKnown",@"receiverAfterMask",
+        @"touchGeometrySchema",@"touchGeometryAfter",@"windowClass",@"windowBounds",@"cardRectInWindow",@"canvasRectInWindow",@"hostRectInWindow",@"touches",
+        @"phase",@"pointWindow",@"viewClass",@"viewCategory",@"viewChain",@"viewInHost",@"viewInCanvas",@"pointInCard",@"pointInCanvas",@"pointInHost",@"valid",@"xywh",@"xy"]];
     CHECK(PXIFakeDetails.count==PXIFakeEvents.count);
     for (NSDictionary *record in PXIFakeDetails) {
         CHECK([record[@"remoteReceiptKnown"] isEqual:@NO]);
         CHECK([record[@"appResponsivenessKnown"] isEqual:@NO]);
         for (NSString *key in record) {
-            CHECK([allowed containsObject:key]); CHECK([record[key] isKindOfClass:NSNumber.class]);
+            CHECK([allowed containsObject:key]);
+            if ([key isEqual:@"touches"]) { CHECK([record[key] isKindOfClass:NSArray.class]); continue; }
+            if ([key isEqual:@"windowBounds"] || [key isEqual:@"cardRectInWindow"] ||
+                [key isEqual:@"canvasRectInWindow"] || [key isEqual:@"hostRectInWindow"] ||
+                [key isEqual:@"touchGeometryAfter"]) { CHECK([record[key] isKindOfClass:NSDictionary.class]); continue; }
+            CHECK([record[key] isKindOfClass:NSNumber.class]);
+        }
+        NSArray *touches=record[@"touches"];
+        for (NSDictionary *touch in touches) {
+            CHECK([touch[@"pointWindow"] isKindOfClass:NSDictionary.class]);
+            CHECK([touch[@"viewClass"] isKindOfClass:NSString.class]);
+            CHECK([touch[@"viewChain"] isKindOfClass:NSArray.class]);
+            for (NSString *key in touch) CHECK([allowed containsObject:key]);
         }
     }
     CHECK(PXIFakeForbiddenReads==0);
@@ -95,10 +115,23 @@ static void PXIFakeExpectHostPair(NSUInteger end, uint64_t serial, NSString *bun
         NSDictionary *record=PXIFakeDetails[i];
         CHECK([record[@"openSerial"] isEqual:@(serial)]);
         CHECK([record[@"appHash"] isEqual:@(PXWMIdentifierHash(bundle.UTF8String))]);
-        CHECK([record[@"inputSchema"] isEqual:@2]);
+        CHECK([record[@"inputSchema"] isEqual:@3]);
         CHECK([record[@"phaseMask"] isEqual:@(1u<<(unsigned)phase)]);
         CHECK([record[@"receiverMask"] isEqual:@2]);
         CHECK([record[@"touchCount"] isEqual:@1]);
+        CHECK([record[@"touchGeometrySchema"] isEqual:@1]);
+        CHECK([record[@"cardRectInWindow"][@"valid"] isEqual:@YES]);
+        CHECK([record[@"canvasRectInWindow"][@"valid"] isEqual:@YES]);
+        CHECK([record[@"hostRectInWindow"][@"valid"] isEqual:@YES]);
+        NSDictionary *touch=record[@"touches"][0];
+        CHECK([touch[@"pointInHost"] isEqual:@YES]);
+        CHECK([touch[@"pointInCanvas"] isEqual:@YES]);
+        CHECK([touch[@"pointInCard"] isEqual:@YES]);
+        CHECK([touch[@"viewInHost"] isEqual:@YES]);
+        CHECK([touch[@"viewCategory"] isEqual:@1]);
+        CHECK([touch[@"viewClass"] isEqual:@"PXIFakeView"]);
+        CHECK([touch[@"viewChain"] count]>=3);
+        CHECK([touch[@"pointWindow"][@"xy"][0] isEqual:@100]);
     }
     CHECK(PXIFakeDetails[end-2][@"dispatchReturned"]==nil);
     NSDictionary *done=PXIFakeLastDispatch();
@@ -148,6 +181,25 @@ static void PXIFakeCaseScope(void) {
     CHECK([note[@"openSerial"] isEqual:@13]); CHECK([note[@"dispatchReturned"] isEqual:@YES]);
     CHECK([note[@"phaseMask"] unsignedIntValue]==(1u<<UITouchPhaseBegan));
     CHECK([note[@"receiverMask"] unsignedIntValue]==2); CHECK([note[@"receiverAfterMask"] unsignedIntValue]==2);
+    PXIFakeView *outside=[PXIFakeView new];outside.bounds=CGRectMake(0,0,40,40);[qx.window addSubview:outside];
+    PXIFakeWrites=0;
+    PXIFakeTouch *outsideTouch=PXIFakeTouchAt(qx,outside,UITouchPhaseBegan);
+    outsideTouch.point=CGPointMake(360,820);
+    PXIFakeEvent *outsideEvent=[PXIFakeEvent new];outsideEvent.type=UIEventTypeTouches;
+    outsideEvent.allTouches=[NSSet setWithObject:outsideTouch];
+    CHECK(PXIFakeSend(qx.window,outsideEvent)==nil);
+    CHECK(PXIFakeEvents.count==5 && PXIFakeDetails.count==5);
+    CHECK([PXIFakeEvents[3] isEqual:@"input_host_arrived"] && [PXIFakeEvents[4] isEqual:@"input_host_dispatch"]);
+    CHECK([PXIFakeLastDispatch()[@"openSerial"] isEqual:@13]);
+    note=PXIFakeLastDispatch();
+    NSDictionary *outsideGeometry=[note[@"touches"] firstObject];
+    CHECK([note[@"receiverMask"] unsignedIntValue]==16);
+    CHECK([outsideGeometry[@"viewCategory"] unsignedIntValue]==4);
+    CHECK([outsideGeometry[@"pointInCard"] isEqual:@NO]);
+    CHECK([outsideGeometry[@"pointInCanvas"] isEqual:@NO]);
+    CHECK([outsideGeometry[@"pointInHost"] isEqual:@NO]);
+    CHECK([outsideGeometry[@"pointWindow"][@"xy"][0] isEqual:@360]);
+    CHECK([note[@"receiverAfterMask"] unsignedIntValue]==16);
     CHECK(PXIFakeWrites==0); PXIFakeValidateLogs();
 }
 

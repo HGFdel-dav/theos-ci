@@ -3,6 +3,7 @@
 #import <dispatch/dispatch.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <CoreGraphics/CoreGraphics.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,6 +47,8 @@ static void PXIFakeAfter(dispatch_time_t time, dispatch_queue_t queue, dispatch_
 @property(nonatomic, weak) PXIFakeView *superview;
 @property(nonatomic, strong) NSMutableArray<PXIFakeView *> *children;
 @property(nonatomic, readonly) PXIFakeWindow *window;
+@property(nonatomic) CGRect bounds;
+- (CGRect)convertRect:(CGRect)rect toView:(PXIFakeView *)view;
 @property(nonatomic) BOOL userInteractionEnabled;
 @property(nonatomic) BOOL hidden;
 @property(nonatomic) double alpha;
@@ -66,8 +69,9 @@ static void PXIFakeAfter(dispatch_time_t time, dispatch_queue_t queue, dispatch_
 @property(nonatomic) UITouchPhase phase;
 @property(nonatomic) BOOL throwReads;
 @property(nonatomic) NSUInteger reads;
-- (id)locationInView:(id)view;
-- (id)preciseLocationInView:(id)view;
+@property(nonatomic) CGPoint point;
+- (CGPoint)locationInView:(PXIFakeView *)view;
+- (CGPoint)preciseLocationInView:(PXIFakeView *)view;
 @end
 @interface PXIFakeEvent : NSObject
 @property(nonatomic) UIEventType type;
@@ -103,9 +107,9 @@ static void PXIFakePoison(void) {
     @throw [NSException exceptionWithName:@"ForbiddenInputRead" reason:@"coordinates/text/hitTest are forbidden" userInfo:nil];
 }
 @implementation PXIFakeView
-@synthesize userInteractionEnabled = _userInteractionEnabled, hidden = _hidden, alpha = _alpha;
+@synthesize userInteractionEnabled = _userInteractionEnabled, hidden = _hidden, alpha = _alpha, bounds = _bounds;
 - (instancetype)init {
-    if ((self = [super init])) { _userInteractionEnabled=YES; _alpha=1; _children=[NSMutableArray new]; }
+    if ((self = [super init])) { _userInteractionEnabled=YES; _alpha=1; _bounds=CGRectMake(0,0,320,680); _children=[NSMutableArray new]; }
     return self;
 }
 - (void)read {
@@ -129,6 +133,7 @@ static void PXIFakePoison(void) {
     for (PXIFakeView *v=self; v; v=v.superview) if (v==view) return YES;
     return NO;
 }
+- (CGRect)convertRect:(CGRect)rect toView:(PXIFakeView *)view { [self read]; (void)view; return rect; }
 - (id)hitTest:(id)point withEvent:(id)event { (void)point; (void)event; PXIFakePoison(); return nil; }
 - (id)text { PXIFakePoison(); return nil; }
 @end
@@ -145,8 +150,8 @@ static void PXIFakePoison(void) {
 - (void)setView:(PXIFakeView *)value { _view=value; }
 - (UITouchPhase)phase { _reads++; return _phase; }
 - (void)setPhase:(UITouchPhase)value { _phase=value; }
-- (id)locationInView:(id)view { (void)view; PXIFakePoison(); return nil; }
-- (id)preciseLocationInView:(id)view { (void)view; PXIFakePoison(); return nil; }
+- (CGPoint)locationInView:(PXIFakeView *)view { (void)view; _reads++; return _point; }
+- (CGPoint)preciseLocationInView:(PXIFakeView *)view { (void)view; _reads++; return _point; }
 @end
 @implementation PXIFakeEvent
 @synthesize allTouches = _allTouches;

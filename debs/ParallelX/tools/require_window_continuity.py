@@ -12,7 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
 RECEIPT = ROOT / 'build-window-native.json'
-VERSION = '0.1.0~alpha511+clone0.135'
+VERSION = '0.1.0~alpha511+clone0.136'
 DRIVER = 'tests/test_window_continuity_adapter.py'
 TEST = 'WindowContinuityAdapter.test_native_foundation_behavior'
 # Independent of the driver's CASES: silently truncating its loop is not a pass.

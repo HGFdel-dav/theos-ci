@@ -3,6 +3,7 @@
 #import "PXWindowMemoryStore.h"
 #import "PXCloneRuntime.h"
 #import <QuartzCore/QuartzCore.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
@@ -78,6 +79,62 @@ static NSInteger PXInputPID(id scene) {
     } @catch(__unused NSException *exception) { }
     return -1;
 }
+static NSDictionary *PXInputRect(CGRect rect) {
+    BOOL valid=!CGRectIsNull(rect) && !CGRectIsInfinite(rect) &&
+        isfinite(rect.origin.x) && isfinite(rect.origin.y) &&
+        isfinite(rect.size.width) && isfinite(rect.size.height);
+    return valid ? @{ @"valid":@YES, @"xywh":@[@(rect.origin.x),@(rect.origin.y),@(rect.size.width),@(rect.size.height)] }
+                 : @{ @"valid":@NO };
+}
+static NSDictionary *PXInputPoint(CGPoint point) {
+    BOOL valid=isfinite(point.x) && isfinite(point.y);
+    return valid ? @{ @"valid":@YES, @"xy":@[@(point.x),@(point.y)] } : @{ @"valid":@NO };
+}
+static NSArray *PXInputClassChain(UIView *view) {
+    NSMutableArray *chain=[NSMutableArray array];NSUInteger depth=0;
+    for (UIView *node=view; node && depth<12; node=node.superview,++depth)
+        [chain addObject:NSStringFromClass(node.class) ?: @"(unknown)"];
+    if (view && depth==12) [chain addObject:@"(truncated)"];
+    return chain;
+}
+static UIView *PXInputHostCard(PXInputContext *c) {
+    for (UIView *node=c.canvas; node; node=node.superview) {
+        NSString *name=NSStringFromClass(node.class);
+        if ([name containsString:@"PXHostCard"]) return node;
+    }
+    return nil;
+}
+static CGRect PXInputRectInWindow(UIView *view,UIWindow *window) {
+    if (!view || !window || view.window!=window) return CGRectNull;
+    @try { return [view convertRect:view.bounds toView:window]; }
+    @catch(__unused NSException *exception) { return CGRectNull; }
+}
+static NSDictionary *PXInputTouchGeometry(PXInputContext *c,UIEvent *event,UIView *host,
+                                          UIView *keyboard,BOOL after) {
+    UIWindow *window=c.window;UIView *card=PXInputHostCard(c);
+    CGRect cardRect=PXInputRectInWindow(card,window),canvasRect=PXInputRectInWindow(c.canvas,window),hostRect=PXInputRectInWindow(host,window);
+    NSMutableArray *touches=[NSMutableArray array];NSUInteger count=0;
+    for (UITouch *touch in event.allTouches) {
+        if (![touch isKindOfClass:UITouch.class] || touch.window!=window || ++count>8) continue;
+        UIView *view=touch.view;CGPoint point=CGPointZero;
+        @try { point=[touch locationInView:window]; } @catch(__unused NSException *exception) { point=CGPointMake(NAN,NAN); }
+        unsigned category=!view ? 0 : keyboard && [view isDescendantOfView:keyboard] ? 3 :
+            host && [view isDescendantOfView:host] ? 1 : [view isDescendantOfView:c.canvas] ? 2 : 4;
+        [touches addObject:@{ @"phase":@(touch.phase), @"pointWindow":PXInputPoint(point),
+            @"viewClass":view ? (NSStringFromClass(view.class) ?: @"(unknown)") : @"(nil)",
+            @"viewCategory":@(category), @"viewChain":PXInputClassChain(view),
+            @"viewInHost":@(view && host && [view isDescendantOfView:host]),
+            @"viewInCanvas":@(view && [view isDescendantOfView:c.canvas]),
+            @"pointInCard":@(CGRectContainsPoint(cardRect,point)),
+            @"pointInCanvas":@(CGRectContainsPoint(canvasRect,point)),
+            @"pointInHost":@(CGRectContainsPoint(hostRect,point)) }];
+    }
+    return @{ @"touchGeometrySchema":@1, @"touchGeometryAfter":@(after),
+        @"windowClass":window ? (NSStringFromClass(window.class) ?: @"(unknown)") : @"(nil)",
+        @"windowBounds":PXInputRect(window ? window.bounds : CGRectNull),
+        @"cardRectInWindow":PXInputRect(cardRect), @"canvasRectInWindow":PXInputRect(canvasRect),
+        @"hostRectInWindow":PXInputRect(hostRect), @"touches":touches };
+}
 static BOOL PXInputCurrent(PXInputContext *c) {
     return c && PXInputScopeCurrent(c.registered,c.window && c.canvas.window==c.window,
         PXInputObject(c.bridge,@"canvas")==c.canvas,[PXInputObject(c.bridge,@"bundleID") isEqual:c.bundle],
@@ -88,7 +145,7 @@ static void PXInputRecord(PXInputContext *c,NSString *event,NSDictionary *detail
     NSMutableDictionary *state=[details mutableCopy] ?: [NSMutableDictionary dictionary];
     state[@"appHash"]=@(PXWMIdentifierHash(c.bundle.UTF8String));state[@"openSerial"]=@(c.serial);
     state[@"launchToken"]=@(c.launchToken); // Zero means ordinary native open, not a missing plugin route.
-    state[@"inputSchema"]=@2;state[@"elapsedMs"]=@(PXInputMilliseconds(c.openedAt,CACurrentMediaTime()));
+    state[@"inputSchema"]=@3;state[@"elapsedMs"]=@(PXInputMilliseconds(c.openedAt,CACurrentMediaTime()));
     state[@"hostDispatch"]=@(PXInputOriginalSendEvent!=NULL);
     state[@"interaction"]=@(PXInputOriginalInteraction!=NULL);
     state[@"foreground"]=@(PXInputOriginalForeground!=NULL);
@@ -247,6 +304,7 @@ static NSDictionary *PXInputTouchSnapshot(PXInputContext *c,UIEvent *event) {
     note[@"movesSuppressed"]=@(c->boundary.suppressedMoves);
     c->rate.suppressed=0;c->boundary.suppressedMoves=0;
     note[@"hostGateClosed"]=@(gate);
+    [note addEntriesFromDictionary:PXInputTouchGeometry(c,event,host,keyboard,NO)];
     // This is a bounded observation, not proof of app-thread responsiveness.
     note[@"diagIncident"]=@YES;note[@"observationOnly"]=@YES;
     return note;
@@ -265,7 +323,8 @@ static NSDictionary *PXInputAfterDispatch(PXInputContext *c,UIEvent *event) {
             host && [view isDescendantOfView:host] ? 1 : [view isDescendantOfView:c.canvas] ? 2 : 4;
         receivers|=1u<<category;
     }
-    return @{@"receiverAfterKnown":@YES,@"receiverAfterMask":@(receivers)};
+    return @{@"receiverAfterKnown":@YES,@"receiverAfterMask":@(receivers),
+             @"touchGeometryAfter":PXInputTouchGeometry(c,event,host,keyboard,YES)};
 }
 static void PXInputSendEvent(id self,SEL command,id event) {
     PXInputContext *c=nil;NSDictionary *note=nil;double start=0;BOOL returned=NO;

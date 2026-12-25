@@ -23,14 +23,15 @@ class InputPolicy(unittest.TestCase):
    with self.subTest(mutation=a):self.assertNotEqual(self.exercise(a,b).returncode,0)
  def test_observer_forwards_original_without_input_or_layout_mutation(self):
   s=(ROOT/'Common/PXWindowInputDiagnostics.m').read_text()
-  for forbidden in ['locationInView:', 'hitTest:', 'touchesBegan:', 'setUserInteractionEnabled:', '.frame=', '.transform=', 'setAllowsSelection:', 'activateApplication:', 'kill(']:
+  for forbidden in ['hitTest:', 'touchesBegan:', 'setUserInteractionEnabled:', '.frame=', '.transform=', 'setAllowsSelection:', 'activateApplication:', 'kill(']:
    self.assertNotIn(forbidden,s)
-  for required in ['touch.view','PXInputOriginalSendEvent(self,command,event)','@finally','input_host_arrived','input_host_dispatch',
+  for required in ['touch.view','locationInView:','PXInputTouchGeometry','PXInputOriginalSendEvent(self,command,event)','@finally','input_host_arrived','input_host_dispatch',
                    'state[@"remoteReceiptKnown"]=@NO','state[@"appResponsivenessKnown"]=@NO','state[@"hostPhaseKnown"]=@NO']:
    self.assertIn(required,s)
   self.assertEqual(s.count('PXInputOriginalSendEvent(self,command,event)'),1)
   self.assertNotIn('PXInputTarget(bundle)',s)
   self.assertIn('inputDiagnostic:event details:state',s)
-  self.assertIn('state[@"inputSchema"]=@2',s)
+  self.assertIn('state[@"inputSchema"]',s)
+  self.assertIn('@3',s)
   self.assertIn('PXInputRateLimit=2', (ROOT/'Common/PXWindowInputPolicy.h').read_text())
 if __name__=='__main__':unittest.main(verbosity=2)
