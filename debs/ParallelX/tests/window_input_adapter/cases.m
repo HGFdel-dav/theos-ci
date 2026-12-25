@@ -84,9 +84,9 @@ static void PXIFakeValidateLogs(void) {
             CHECK([allowed containsObject:key]);
             if ([key isEqual:@"touches"]) { CHECK([record[key] isKindOfClass:NSArray.class]); continue; }
             if ([key isEqual:@"windowClass"]) { CHECK([record[key] isKindOfClass:NSString.class]); continue; }
+            if ([key isEqual:@"touchGeometryAfter"]) continue; // Nested per-touch dictionary is validated below.
             if ([key isEqual:@"windowBounds"] || [key isEqual:@"cardRectInWindow"] ||
-                [key isEqual:@"canvasRectInWindow"] || [key isEqual:@"hostRectInWindow"] ||
-                [key isEqual:@"touchGeometryAfter"]) { CHECK([record[key] isKindOfClass:NSDictionary.class]); continue; }
+                [key isEqual:@"canvasRectInWindow"] || [key isEqual:@"hostRectInWindow"]) { CHECK([record[key] isKindOfClass:NSDictionary.class]); continue; }
             CHECK([record[key] isKindOfClass:NSNumber.class]);
         }
         NSArray *touches=record[@"touches"];
