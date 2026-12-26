@@ -1,0 +1,193 @@
+#import "KeyboardPrewarmConfig.h"
+#import "KeyboardPrewarmPaths.h"
+#import <fcntl.h>
+#import <unistd.h>
+#import <stdatomic.h>
+#import <stdio.h>
+#import "KeyboardPrewarmRules.h"
+
+// 1.x text wire format. The summary plist is separate from editable settings.
+// No input content, app list, active-application identity or raw device paths.
+static atomic_bool enabledLog;
+static atomic_bool logError;
+static dispatch_queue_t kpw_two_writer(void) {
+    static dispatch_queue_t q;static dispatch_once_t once;
+    dispatch_once(&once,^{q=dispatch_queue_create("com.stobhk.keyboardprewarm.journal",dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,QOS_CLASS_UTILITY,0));});
+    return q;
+}
+void kpw_two_logging(BOOL on) {atomic_store(&enabledLog,on);}
+BOOL kpw_two_ioFailed(void) {return atomic_load(&logError);}
+static NSString *kpw_two_dir(BOOL create) {
+    NSString *p=kpw_two_preferencesPath();
+    if (!p.length || !kpw_two_writablePreferencePath(p)) return nil;
+    NSString *base=p.stringByDeletingLastPathComponent;
+    NSString *dir=[base stringByAppendingPathComponent:@"KeyboardPrewarm"];
+    struct stat st;
+    if (create && ![NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:NULL]) return nil;
+    if (lstat(dir.fileSystemRepresentation,&st) || !S_ISDIR(st.st_mode) || !kpw_two_writablePreferencePath(p)) return nil;
+    return dir;
+}
+static NSString *kpw_two_stamp(NSDate *date) {
+    NSDateFormatter *fmt=[NSDateFormatter new];fmt.locale=[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    fmt.dateFormat=@"yyyy-MM-dd HH:mm:ss.SSS";
+    return [fmt stringFromDate:date];
+}
+static BOOL kpw_two_append(NSString *line) {
+    NSString *dir=kpw_two_dir(YES);
+    if (!dir) return NO;
+    NSString *p=[dir stringByAppendingPathComponent:@"kpw.log"];
+    NSData *data=[line dataUsingEncoding:NSUTF8StringEncoding];
+    if (!data.length || data.length>2048) return NO;
+    int fd=open(p.fileSystemRepresentation,O_WRONLY|O_APPEND|O_CREAT|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK,0600);
+    if (fd<0) return NO;
+    struct stat st;
+    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_nlink!=1) {close(fd);return NO;}
+    if (st.st_size+(off_t)data.length>65536) {
+        close(fd);
+        NSString *prev=[dir stringByAppendingPathComponent:@"kpw.log.1"];
+        if (rename(p.fileSystemRepresentation,prev.fileSystemRepresentation)!=0) return NO;
+        fd=open(p.fileSystemRepresentation,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
+        if (fd<0) return NO;
+    }
+    BOOL ok=write(fd,data.bytes,data.length)==(ssize_t)data.length;
+    close(fd);return ok;
+}
+void kpw_two_log(NSString *tag,NSString *format,...) {
+    if (!atomic_load(&enabledLog)) return;
+    va_list args;va_start(args,format);
+    NSString *message=[[NSString alloc] initWithFormat:format arguments:args];va_end(args);
+    if (message.length>500 || [message rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location!=NSNotFound) return;
+    NSDate *when=NSDate.date;
+    dispatch_async(kpw_two_writer(),^{ @autoreleasepool {
+        if (!atomic_load(&enabledLog)) return;
+        NSString *entry=[NSString stringWithFormat:@"[%@] [%@] sb=%d %@\n",kpw_two_stamp(when),tag,getpid(),message];
+        if (!kpw_two_append(entry)) atomic_store(&logError,true);
+    }});
+}
+void kpw_two_snapshot(NSString *bid,BOOL matches,BOOL shown,BOOL own,int pid,int attempt,NSString *reason) {
+    if (!atomic_load(&enabledLog) || !bid.length) return;
+    NSString *name=kpw_two_cleanID(bid);
+    BOOL ok=kpw_two_ready(own,shown,matches,pid);
+    NSDate *when=NSDate.date;
+    kpw_two_log(@"result",@"success=%d modeSwitched=%d keyboardShown=%d extensionRunning=%d pid=%d own=%d attempt=%d note=%@",ok,matches,shown,pid>0,pid,own,attempt,reason);
+    dispatch_async(kpw_two_writer(),^{ @autoreleasepool {
+        if (!atomic_load(&enabledLog)) return;
+        NSString *p=[kpw_two_dir(YES) stringByAppendingPathComponent:@"last-result.txt"];
+        NSString *content=[NSString stringWithFormat:@"# KeyboardPrewarm 2.0.0 visible\ntime=%@\nbundle=%@\ninputMode=%@\nmodeSwitched=%d\nkeyboardShown=%d\nextensionRunning=%d\nsuccess=%d\nnote=%@\nsession=%d\npid=%d\nattempt=%d\nowned=%d\n",kpw_two_stamp(when),name,matches?name:@"(nil)",matches,shown,pid>0,ok,reason,getpid(),pid,attempt,own];
+        if (!p || ![content writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:NULL] || ![[NSString stringWithContentsOfFile:p encoding:NSUTF8StringEncoding error:NULL] isEqual:content]) atomic_store(&logError,true);
+    }});
+}
+
+NSString *kpw_two_cleanID(NSString *s) {
+    if (![s isKindOfClass:NSString.class] || !s.length || s.length>180) return @"(nil)";
+    NSCharacterSet *bad=[NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_"].invertedSet;
+    return [s rangeOfCharacterFromSet:bad].location==NSNotFound?s:@"(invalid)";
+}
+static NSString *kpw_two_readText(NSString *file) {
+    if (!file.length || !kpw_two_regularFile(file)) return nil;
+    int fd=open(file.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+    if (fd<0) return nil;
+    struct stat st;NSString *text=nil;
+    if (!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_nlink==1 && st.st_size>0 && st.st_size<=65536) {
+        NSMutableData *data=[NSMutableData dataWithLength:(NSUInteger)st.st_size];
+        if (read(fd,data.mutableBytes,data.length)==st.st_size) text=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    }
+    close(fd);return text;
+}
+static NSString *kpw_two_flags(NSDictionary *r) {
+    NSMutableArray *result=[NSMutableArray array];
+    for (NSString *k in @[@"ModeSwitched",@"KeyboardShown",@"ExtensionRunning"]) {
+        id n=r[k];[result addObject:[n isKindOfClass:NSNumber.class]?([n boolValue]?@"是":@"否"):@"未知"];
+    }
+    return [NSString stringWithFormat:@"切到目标 %@ / 弹出 %@ / 检测到进程 %@",result[0],result[1],result[2]];
+}
+// Read only the original, fixed filenames. Never export old free-form log content.
+static NSString *kpw_two_oldFolder(NSString *value) {
+    if (![value isKindOfClass:NSString.class] || ![value.lastPathComponent isEqual:@"kpw.log"]) return nil;
+    NSString *path=value.stringByDeletingLastPathComponent.stringByStandardizingPath;
+    if ([path hasPrefix:@"/private/var/"]) path=[path substringFromIndex:8];
+    if ([path isEqual:@"/var/mobile/Library/KeyboardPrewarm"] || [path isEqual:@"/var/mobile/Library/Logs/KeyboardPrewarm"] || [path isEqual:@"/tmp/KeyboardPrewarm"]) return path;
+    NSString *prefix=@"/var/mobile/Containers/Data/Application/";
+    if ([path hasPrefix:prefix]) {
+        NSArray *parts=[[path substringFromIndex:prefix.length] pathComponents];
+        if (parts.count==4 && [[NSUUID alloc] initWithUUIDString:parts[0]] && [path hasSuffix:@"/Library/Caches/KeyboardPrewarm"]) return path;
+    }
+    return nil;
+}
+static NSString *kpw_two_legacyFiles(NSString *target) {
+    id stored=kpw_two_readPlist(kpw_two_preferencesPath())[@"LogFile"] ?: CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("LogFile"),(__bridge CFStringRef)KPW_DOMAIN));
+    NSString *hint=kpw_two_oldFolder(stored);
+    NSMutableOrderedSet *dirs=[NSMutableOrderedSet orderedSet];
+    if (hint) [dirs addObject:hint];
+    [dirs addObjectsFromArray:@[@"/var/mobile/Library/KeyboardPrewarm",@"/var/mobile/Library/Logs/KeyboardPrewarm",@"/tmp/KeyboardPrewarm"]];
+    for (NSString *dir in dirs) {
+        struct stat st;if (lstat(dir.fileSystemRepresentation,&st) || !S_ISDIR(st.st_mode)) continue;
+        NSString *snap=kpw_two_readText([dir stringByAppendingPathComponent:@"last-result.txt"]);
+        NSMutableDictionary *data=[NSMutableDictionary dictionary];
+        for (NSString *line in [snap componentsSeparatedByString:@"\n"]) {
+            NSArray *pair=[line componentsSeparatedByString:@"="];
+            if (pair.count==2) data[pair[0]]=pair[1];
+        }
+        if (![data[@"bundle"] isEqual:target]) continue;
+        NSMutableDictionary *facts=[NSMutableDictionary dictionary];
+        for (NSString *key in @[@"modeSwitched",@"keyboardShown",@"extensionRunning"]) {
+            NSString *flag=data[key];
+            if (![flag isEqual:@"1"] && ![flag isEqual:@"0"]) continue;
+            NSString *title=[[[key substringToIndex:1] uppercaseString] stringByAppendingString:[key substringFromIndex:1]];
+            facts[title]=@(flag.boolValue);
+        }
+        NSString *raw=kpw_two_readText([dir stringByAppendingPathComponent:@"kpw.log"]);
+        NSMutableArray *seen=[NSMutableArray array];
+        for (NSString *tag in @[@"[ctor]",@"[begin]",@"[mode]",@"[window]",@"[evidence]",@"[result]"]) if ([raw containsString:tag]) [seen addObject:tag];
+        return [NSString stringWithFormat:@"\n1.x 旧快照：%@。旧日志能读到的步骤（不一定同一轮）：%@",kpw_two_flags(facts),seen.count?[seen componentsJoinedByString:@" "]:@"无"];
+    }
+    return @"";
+}
+static NSString *kpw_two_prior(NSString *target) {
+    NSDictionary *prior=kpw_two_readPlist(kpw_two_preferencesPath())[@"LastPreheatResult"];
+    if (![prior isKindOfClass:NSDictionary.class]) prior=CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("LastPreheatResult"),(__bridge CFStringRef)KPW_DOMAIN));
+    if ([prior isKindOfClass:NSDictionary.class] && [prior[@"BundleID"] isEqual:target] && [prior[@"Time"] isKindOfClass:NSDate.class])
+        return [NSString stringWithFormat:@"\n1.x 历史（不代表当前状态）%@：%@",kpw_two_stamp(prior[@"Time"]),kpw_two_flags(prior)];
+    return @"";
+}
+BOOL kpw_two_matched(NSDictionary *v, NSDictionary *s) {
+    return s.count && [v[@"Revision"] isEqual:s[@"Revision"]] && [v[@"KeyboardBundleID"] isEqual:s[@"Target"]] &&
+        [v[@"Enabled"] isEqual:s[@"Enabled"]] && [v[@"Silent"] isEqual:s[@"Silent"]] && [v[@"Diagnostics"] isEqual:s[@"Diagnostics"]];
+}
+NSString *kpw_two_diagnose(NSDictionary *v,NSDictionary *s,BOOL detailed) {
+    NSString *target=kpw_two_cleanID(v[@"KeyboardBundleID"]);
+    BOOL match=kpw_two_matched(v,s);
+    BOOL logging=[v[@"Diagnostics"] boolValue];
+    NSMutableString *out=[NSMutableString stringWithFormat:@"键盘预热 2.0.0 · %@\n目标 %@ · 启用 %d · 日常 %d · 日志 %d\n",kpw_two_stamp(NSDate.date),target,[v[@"Enabled"] boolValue],[v[@"Silent"] boolValue],logging];
+    if (!kpw_two_hiddenRoot().length) [out appendString:@"尚未找到当前插件目录，无法读取设置或结果。\n"];
+    if (![v[@"Enabled"] boolValue]) [out appendString:@"总开关已关。\n"];
+    else if (![v[@"KeyboardBundleID"] length]) [out appendString:@"还没有选择输入法。\n"];
+    if (!match) [out appendString:@"没有符合当前设置的桌面回报；检查桌面插件是否加载、通知和读写权限。历史不当成当前结果。"];
+    else {
+        [out appendString:kpw_two_summary(s)];
+        if ([s[@"IOFailed"] boolValue]) [out appendString:@"\n曾有日志写入失败，记录可能不完整。"];
+        if ([s[@"Exit"] isKindOfClass:NSString.class]) [out appendFormat:@"\n%@",s[@"Exit"]];
+    }
+    if (!detailed || !logging) return out;
+    NSString *dir=kpw_two_dir(NO);
+    [out appendString:kpw_two_prior(target)];
+    [out appendString:kpw_two_legacyFiles(target)];
+    NSString *snap=kpw_two_readText([dir stringByAppendingPathComponent:@"last-result.txt"]);
+    if ([snap hasPrefix:@"# KeyboardPrewarm 2.0.0 visible\n"] && snap.length<1600 && ![snap containsString:@"/"])
+        [out appendFormat:@"\n\n最近一次前台记录（按时间、桌面编号和目标核对，可能是历史）\n%@",snap];
+    else [out appendString:@"\n未读到有效的前台预热快照。\n"];
+    NSMutableArray *lines=[NSMutableArray array];
+    for (NSString *name in @[@"kpw.log.1",@"kpw.log"]) {
+        NSString *text=kpw_two_readText([dir stringByAppendingPathComponent:name]);
+        for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+            if (line.length<24 || line.length>620 || ![line hasPrefix:@"["] || ![line containsString:@"] sb="] || [line containsString:@"/"]) continue;
+            [lines addObject:line];
+        }
+    }
+    if (!lines.count) [out appendString:@"\n暂无可读日志。可能尚未记录，或目录不可访问。"];
+    else {
+        if (lines.count>40) [lines removeObjectsInRange:NSMakeRange(0,lines.count-40)];
+        [out appendFormat:@"\n最近过程（按时间排列）\n%@",[lines componentsJoinedByString:@"\n"]];
+    }
+    return out;
+}

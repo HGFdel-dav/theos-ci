@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "KeyboardPrewarm",
+  "id": "keyboardprewarm",
+  "display_name": "键盘预热",
+  "class_prefix": "KeyboardPrewarm",
+  "symbol_prefix": "kpw_two",
+  "package": "com.stobhk.keyboardprewarm",
+  "bundle": "com.apple.springboard",
+  "sdk_version": "15.5",
+  "minimum_ios": "15.0",
+  "preferences": true,
+  "slider": false,
+  "github_actions": false,
+  "icon_design": "keyboard"
+}

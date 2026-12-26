@@ -1,0 +1,102 @@
+name: KeyboardPrewarm 2.0.0
+on:
+  push:
+    branches: ['kpw/2.0.0-20261227']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check rules and resources
+        working-directory: debs/KeyboardPrewarm
+        run: |
+          set -euo pipefail
+          python3 -B scripts/doctor.py .
+          cc -std=c11 -Wall -Wextra -Werror tests/rules.c -o "$RUNNER_TEMP/kpw-rules"
+          "$RUNNER_TEMP/kpw-rules"
+      - name: Setup Apple toolchain and RootHide Theos
+        run: |
+          set -euo pipefail
+          # Homebrew may not track a runner-image symlink in the keg's link set;
+          # `brew unlink` can therefore report success while removing zero links.
+          # Only touch the exact PATH entry after its resolved target is verified.
+          # The runner is ephemeral; the old formula itself remains installed.
+          if brew list --versions openssl@1.1 >/dev/null 2>&1; then
+            legacy_openssl_prefix="$(brew --prefix openssl@1.1)"
+            legacy_openssl_prefix="$(python3 -S -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$legacy_openssl_prefix")"
+            openssl_command="$(command -v openssl || true)"
+            if [ -n "$openssl_command" ] && [ -L "$openssl_command" ]; then
+              openssl_target="$(python3 -S -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$openssl_command")"
+              case "$openssl_target" in
+                "$legacy_openssl_prefix"/*)
+                  brew unlink openssl@1.1 || echo 'brew unlink returned non-zero; checking the exact conflicting link safely.'
+                  python3 -S - "$openssl_command" "$legacy_openssl_prefix" <<'PY'
+          import os, stat, sys
+          link_path, legacy_prefix = sys.argv[1:]
+          link_path = os.path.abspath(link_path)
+          legacy_prefix = os.path.realpath(legacy_prefix)
+          try:
+              link_stat = os.lstat(link_path)
+          except FileNotFoundError:
+              print('The conflicting openssl link is already absent after brew unlink.')
+              raise SystemExit(0)
+          if not stat.S_ISLNK(link_stat.st_mode):
+              raise SystemExit('Refusing to remove openssl path: it is no longer a symlink.')
+          target = os.path.realpath(link_path)
+          if target == legacy_prefix or os.path.commonpath((legacy_prefix, target)) != legacy_prefix:
+              raise SystemExit('Refusing to remove openssl symlink: its target is outside openssl@1.1.')
+          current_stat = os.lstat(link_path)
+          if (current_stat.st_dev, current_stat.st_ino) != (link_stat.st_dev, link_stat.st_ino):
+              raise SystemExit('Refusing to remove openssl path: the symlink changed during verification.')
+          current_target = os.path.realpath(link_path)
+          if current_target != target:
+              raise SystemExit('Refusing to remove openssl path: its target changed during verification.')
+          os.unlink(link_path)
+          if os.path.lexists(link_path):
+              raise SystemExit('Failed to remove the exact openssl@1.1 symlink.')
+          print('Removed only the verified openssl@1.1 symlink from the ephemeral runner.')
+          PY
+                  ;;
+              esac
+            fi
+          fi
+          brew install ldid xz dpkg
+          git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+          git clone --depth 1 --filter=blob:none --sparse --branch iOS27.2-SDKs https://github.com/xybp888/iOS-SDKs.git "$HOME/iossdks"
+          test "$(git -C "$HOME/iossdks" rev-parse HEAD)" = 4a48e5409f8ea6ac422c44d91b86fa0f8ae010ff
+          git -C "$HOME/iossdks" sparse-checkout set iPhoneOS15.5.sdk
+          mkdir -p "$HOME/theos/sdks"
+          cp -R "$HOME/iossdks/iPhoneOS15.5.sdk" "$HOME/theos/sdks/"
+          test -d "$HOME/theos/sdks/iPhoneOS15.5.sdk"
+      - name: Build only RootHide arm64e
+        working-directory: debs/KeyboardPrewarm
+        run: |
+          set -euo pipefail
+          mkdir -p ci-out
+          git rev-parse HEAD > ci-out/commit.txt
+          git -C "$THEOS" rev-parse HEAD > ci-out/theos.txt
+          sh build.sh 2>&1 | tee ci-out/build.log
+          debs=(packages/*.deb)
+          test "${#debs[@]}" = 1
+          d="${debs[0]}"
+          dpkg-deb -I "$d" | tee ci-out/control.txt
+          dpkg-deb -c "$d" | tee ci-out/contents.txt
+          python3 -B tests/package.py "$d"
+          python3 -B scripts/doctor.py . --scheme roothide --deb "$d"
+          cp "$d" ci-out/
+          find . -name '*.dSYM' -type d -prune -print > ci-out/symbols.txt
+          if test -s ci-out/symbols.txt; then tar -czf ci-out/symbols.tgz -T ci-out/symbols.txt; fi
+          (cd ci-out && shasum -a 256 ./*.deb > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KeyboardPrewarm-2.0.0-${{ github.sha }}
+          path: debs/KeyboardPrewarm/ci-out/
+          if-no-files-found: error
