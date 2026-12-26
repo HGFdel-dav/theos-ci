@@ -55,12 +55,24 @@ class WindowMemoryCycles(unittest.TestCase):
         self.assertIn('![confirmed isEqual:next]',fn)
         self.assertIn('notify_post(PXWindowMemoryNotification.UTF8String)',fn)
     def test_expansion_scope_is_native_event_not_a_frame_timer(self):
-        expand=SOURCE.split('static BOOL PXWMIsParked(',1)[1].split('/* The alpha455 open path',1)[0]
-        self.assertIn('context.canvas.window != triggerWindow',expand)
-        self.assertIn('PXWMMayApplyExpansion',expand)
-        self.assertIn('@finally { PXWMExpansionScope = previous;',expand)
-        for forbidden in ('dispatch_after','dispatch_async','saveGeometry:','savePosition:', 'card.frame =', 'object_getIvar','PXCloneFunctionAt','objc_msgSend','context.resolved = NO'):
-            self.assertNotIn(forbidden,expand)
+        begin=SOURCE.split('static NSArray<PXWMExpansion *> *PXWMBeginExpansion(',1)[1].split('static void PXWMEndExpansion(',1)[0]
+        target=SOURCE.split('static BOOL PXWMExpansionTarget(',1)[1].split('static void PXWMRestoreDockTapped(',1)[0]
+        self.assertIn('context.canvas.window != triggerWindow',begin)
+        self.assertIn('PXWMIsParked(context,allowKeyboard)',begin)
+        self.assertIn('event.visibilityOnly = YES',begin)
+        for forbidden in ('dispatch_after','dispatch_async','saveGeometry:','savePosition:', 'card.frame =', 'object_getIvar','PXCloneFunctionAt','objc_msgSend'):
+            self.assertNotIn(forbidden,begin)
+        # Only post-park observation is delayed; geometry restoration remains
+        # tied to the synchronous native expansion frame setter.
+        self.assertIn('PXWMVisibilityAfterParkWindow(window)',SOURCE)
+        settled=SOURCE.split('static void PXWMVisibilityAfterPark(',1)[1].split('static void PXWMVisibilityAfterParkWindow',1)[0]
+        self.assertEqual(settled.count('dispatch_after('),3)
+        self.assertIn('live.visibilityParkSettled = YES',settled)
+        self.assertIn('PXWMVisibilityReconcile(live)',settled)
+        self.assertIn('PXWMMayApplyExpansion',target)
+        self.assertIn('event.visibilityOnly ||',target)
+        self.assertIn('event.applied = YES;',target)
+        self.assertIn('PXWMRestore(saved, geometry.reference, nativeFrame, &restored)',target)
         hook=SOURCE.split('static void PXWMCardSetFrame(',1)[1].split('/* One settle pass',1)[0]
         self.assertIn('PXWMExpansionTarget(context, frame, &expandedTarget)',hook)
         self.assertLess(hook.index('PXWMExpansionTarget(context, frame, &expandedTarget)'),hook.index('PXWMOriginalCardSetFrame(self, command, frame)'))
@@ -70,8 +82,7 @@ class WindowMemoryCycles(unittest.TestCase):
         self.assertIn('PXWMPrepareInitialLayoutWithNativeFrame(context, &initialNative, YES)',hook)
         self.assertLess(hook.index('PXWMPrepareInitialLayoutWithNativeFrame(context, &initialNative, YES)'),hook.index('PXWMOriginalCardSetFrame(self, command, frame)'))
         self.assertLess(hook.index('first_frame_memory_ready'),hook.index('PXWMOriginalCardSetFrame(self, command, frame)'))
-        self.assertIn('event.applied = YES;',expand)
-        self.assertIn('PXWMRestore(saved, geometry.reference, nativeFrame, &restored)',expand)
+        self.assertIn('@finally { PXWMExpansionScope = previous;',SOURCE)
         self.assertIn('PXCloneClassInstanceMethodMatches(dockCoordinator, restoreDock, @encode(void), objects)',SOURCE)
     def test_park_cancels_late_save_without_replacing_the_native_gesture(self):
         park=SOURCE.split('static void PXWMPrepareForNativePark(',1)[1].split('static PXWMContext *PXWMDetachBinding(',1)[0]

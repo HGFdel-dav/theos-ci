@@ -63,7 +63,14 @@ class WindowVisibilityPolicy(unittest.TestCase):
         self.assertIn('PXWMSceneVisibilitySurface(',reconcile)
         self.assertIn('PXWMVisibilityDecide(',reconcile)
         self.assertIn('isForeground',reconcile)
-        self.assertIn('context.deferredDockFrame || context.visibilityParkPending || context->native.entering',reconcile)
+        self.assertIn('context.deferredDockFrame || context->native.entering',reconcile)
+        self.assertIn('context.visibilityParkSettled && PXWMIsParked(context, NO)',reconcile)
+        self.assertIn('BOOL parkingTransition = context.visibilityParkPending && !parked',reconcile)
+        park_retry=source.split('static void PXWMVisibilityAfterPark(',1)[1].split('static void PXWMVisibilityAfterParkWindow',1)[0]
+        self.assertIn('visibilityParkSettled = YES',park_retry)
+        self.assertIn('const unsigned checkpoints[] = {180, 430, 850, 1250}',park_retry)
+        self.assertLess(source.index('static void PXWMVisibilityAfterParkWindow'),
+                        source.index('static void PXWMVisibilityReconcileWindow'))
         self.assertLess(source.index('if (context.visibilityHandle && context.visibilityHandle != handle)'),
                         source.index('SEL add = NSSelectorFromString(@"_addReportedForegroundExternalApplicationSceneHandle:")'))
         self.assertIn('existingSceneHandleForScene:',source)

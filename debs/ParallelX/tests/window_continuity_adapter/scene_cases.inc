@@ -42,19 +42,38 @@ static void ADSceneOwner(void) {
  f.bridge.fullscreenHandoff=YES;PXWMVisibilityReconcile(f.context);
  CHECK(m.member==m.handle&&m.removes==0);
 }
+static void ADSceneParkStable(void) {
+ ADFixture *f=ADVisibleFixture();SBMainDisplaySceneManager *m=ADVisibleManager();
+ f.context.visibilityParkPending=YES;f.context.visibilityParkSettled=NO;
+ PXWMVisibilityAfterParkWindow(f.window);
+ CHECK(m.adds==0);CHECK(!f.context.visibilityOwned);
+ CHECK([ADDetails.lastObject[@"visibilityGate"] unsignedIntValue]==PXWMVisibilityGateParkTransition);
+ // The app layer is still full-size; only the native card transform produces
+ // the 56x121pt visible tile inside a full-screen window.
+ f.card.transform=CGAffineTransformMakeScale(.18,.18);
+ PXWMVisibilityAfterPark(f.context);ADDrain();
+ CHECK(f.context.visibilityParkSettled);CHECK(f.context.visibilityOwned);
+ CHECK(m.adds==1&&m.member==m.handle);
+ CHECK([ADDetails.lastObject[@"visibilityGate"] unsignedIntValue]==PXWMVisibilityGateRegistered);
+}
 static void ADSceneParkRestore(void) {
  ADFixture *f=ADVisibleFixture();PXWMVisibilityReconcile(f.context);
  SBMainDisplaySceneManager *m=ADVisibleManager();CHECK(m.adds==1&&f.context.visibilityOwned);
- PXWMPrepareForNativePark(f.window);CHECK(f.context.visibilityParkPending);
- ADDrain();CHECK(m.member==nil&&!f.context.visibilityOwned);
+ PXWMPrepareForNativePark(f.window);CHECK(f.context.visibilityParkPending&&!f.context.visibilityParkSettled);
+ f.card.transform=CGAffineTransformMakeScale(.18,.18);
+ PXWMVisibilityAfterPark(f.context);ADDrain();
+ CHECK(f.context.visibilityParkSettled);CHECK(m.member==m.handle&&f.context.visibilityOwned);
+ CHECK(m.adds==2&&m.removes==1);
  PXWindowMemoryStore.shared.snapshot=@{@"enabled":@NO,@"epoch":@7,@"diagnostics":@YES};
- f.window.bounds=CGRectMake(0,0,56,121);NSArray *scope=PXWMBeginExpansion(nil,f.window,NO);
+ NSArray *scope=PXWMBeginExpansion(nil,f.window,NO);
  CHECK(scope.count==1);CHECK(((PXWMExpansion *)scope[0]).visibilityOnly);
- CGRect proposed=CGRectMake(0,0,56,121),ignored=CGRectZero;PXWMExpansionScope=scope;
+ CGRect proposed=f.card.frame,ignored=CGRectZero;PXWMExpansionScope=scope;
  CHECK(!PXWMExpansionTarget(f.context,proposed,&ignored));PXWMExpansionScope=nil;
- f.window.bounds=CGRectMake(0,0,400,800);
+ f.card.transform=CGAffineTransformIdentity;f.card.frame=CGRectMake(0,0,400,800);
+ f.canvas.frame=CGRectMake(0,0,400,800);f.host.frame=CGRectMake(0,0,400,800);
  PXWMEndExpansion(scope);ADDrain();
- CHECK(!f.context.visibilityParkPending);CHECK(m.adds==2&&m.member==m.handle);
+ CHECK(!f.context.visibilityParkPending&&!f.context.visibilityParkSettled);
+ CHECK(m.adds==2&&m.member==nil&&m.removes==2);
  CHECK(PXWindowMemoryStore.shared.geometrySaves==0&&PXWindowMemoryStore.shared.positionSaves==0);
 }
 static void ADSceneSurfaceGuards(void) {
@@ -71,14 +90,14 @@ static void ADSceneControlLevel(void) {
  UIWindow *handle=[UIWindow new];handle.screen=UIScreen.mainScreen;handle.windowLevel=2;
  owner.handleWindow=handle;PXUQPanelOwner=owner;
  f.window.windowLevel=8;f.card.transform=CGAffineTransformMakeScale(.18,.18);
- f.context.visibilityParkPending=YES;
+ f.context.visibilityParkPending=YES;f.context.visibilityParkSettled=YES;
  BOOL appInteraction=f.window.userInteractionEnabled,canvasInteraction=f.canvas.userInteractionEnabled;
  PXWMRefreshDockControlLevel();CHECK(handle.windowLevel==9);
  f.window.windowLevel=14;PXWMRefreshDockControlLevel();CHECK(handle.windowLevel==15);
  CHECK(f.window.userInteractionEnabled==appInteraction);
  CHECK(f.canvas.userInteractionEnabled==canvasInteraction);
  f.window.windowLevel=UIWindowLevelAlert;PXWMRefreshDockControlLevel();CHECK(handle.windowLevel==15);
- f.context.visibilityParkPending=NO;f.card.transform=CGAffineTransformIdentity;
+ f.context.visibilityParkPending=NO;f.context.visibilityParkSettled=NO;f.card.transform=CGAffineTransformIdentity;
  PXWMRefreshDockControlLevel();CHECK(handle.windowLevel==2);
  CHECK(PXWindowMemoryStore.shared.geometrySaves==0);
 }
