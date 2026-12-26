@@ -100,7 +100,7 @@ class Vendor474(unittest.TestCase):
         make=(ROOT/'Makefile').read_text();self.assertIn('vendor/alpha511/',make);self.assertNotIn('vendor/alpha455/',make)
         self.assertIn('tools/stage_vendor_main.py --image main --destination',make);self.assertIn('tools/stage_vendor_main.py --image prefs --destination',make)
         self.assertIn('TARGET = iphone:15.5:15.0',make);self.assertIn('FINALPACKAGE = 1',make)
-        self.assertEqual((ROOT/'control').read_text().split('Version: ')[1].splitlines()[0],'0.1.0~alpha511+clone0.137')
+        self.assertEqual((ROOT/'control').read_text().split('Version: ')[1].splitlines()[0],'0.1.0~alpha511+clone0.138')
         for conflict in ('com.m4fn3.myrtle','com.moxuan.myrtleswitcherfix','com.moxuan.moxuansplit','com.moxuan.swipeback'):
             self.assertIn(conflict,(ROOT/'control.in').read_text())
 

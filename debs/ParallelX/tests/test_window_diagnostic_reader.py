@@ -135,7 +135,7 @@ class IndependentInputRingReader(unittest.TestCase):
    a=self.event('input_host_arrived',2*n+1,**common)
    b=self.event('input_host_dispatch',2*n+2,bindingCurrentAfter=True,
                 receiverAfterKnown=True,receiverAfterMask=2,dispatchReturned=True,**common)
-   a['build']=b['build']='clone0.137'; rows.extend((a,b))
+   a['build']=b['build']='clone0.138'; rows.extend((a,b))
   with tempfile.TemporaryDirectory() as tmp:
    p=Path(tmp)/'ring.plist'; self.write(p,list(reversed(rows)))
    ring=r.summarize_input(r.load_input(p))

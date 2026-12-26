@@ -128,6 +128,10 @@ static void PXWMLog(PXWMContext *context, NSString *event, NSDictionary *details
 static void PXWMProbeContentGeometry(PXWMContext *context, unsigned stage) {
     (void)context; (void)stage; ADProbeCalls++;
 }
+/* The continuity adapter isolates the visibility service boundary. Its
+ * production state transitions are exercised by test_window_scene_visibility. */
+static void PXWMVisibilityUnreport(PXWMContext *context) { (void)context; }
+static void PXWMVisibilityReconcile(PXWMContext *context) { (void)context; }
 '''
     text = '#import "fake_uikit.h"\n' + prelude + '\n'.join(classes) + '\n' + gate[0] + glue
     text += '\n'.join(extract_function(source, name) for name in FUNCTIONS)

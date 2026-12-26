@@ -12,7 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
 RECEIPT = ROOT / 'build-window-native.json'
-VERSION = '0.1.0~alpha511+clone0.137'
+VERSION = '0.1.0~alpha511+clone0.138'
 DRIVER = 'tests/test_window_continuity_adapter.py'
 TEST = 'WindowContinuityAdapter.test_native_foundation_behavior'
 # Independent of the driver's CASES: silently truncating its loop is not a pass.
@@ -21,8 +21,9 @@ REQUIRED = ('begin', 'move_cancel', 'queue', 'content', 'reconcile_resize',
             'expanded_settle', 'stale_settle', 'canvas_repair', 'canvas_cancel',
             'canvas_refuses', 'canvas_expansion', 'canvas_two_windows', 'canvas_verifier', 'canvas_keyboard_restore', 'canvas_keyboard_revoked')
 INPUTS = ('control', 'control.in', 'Common/PXCloneLaunch.m', 'Common/PXWindowMemoryStore.m',
-          'Common/PXWindowMemory.m', 'Common/PXWindowCanvasPolicy.h',
-          'Common/PXWindowContinuity.h', 'Common/PXWindowMemoryPolicy.h',
+          'Common/PXWindowMemory.m', 'Common/PXWindowMemory.h', 'Common/PXWindowInputDiagnostics.m',
+          'Common/PXWindowCanvasPolicy.h',
+          'Common/PXWindowVisibilityPolicy.h', 'Common/PXWindowContinuity.h', 'Common/PXWindowMemoryPolicy.h',
           'Common/PXWindowDiagnosticPolicy.h', DRIVER, 'tests/window_continuity_adapter/cases.m',
           'tests/window_continuity_adapter/canvas_cases.inc', 'tests/window_continuity_adapter/fake_uikit.h',
           'tools/require_window_continuity.py')

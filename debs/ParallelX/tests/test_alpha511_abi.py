@@ -138,7 +138,7 @@ class Alpha511ABI(unittest.TestCase):
     def test_both_diagnostic_writers_match_the_package(self):
         import re
         version = (ROOT / 'control').read_text().split('Version: ')[1].splitlines()[0]
-        self.assertEqual(version, '0.1.0~alpha511+clone0.137')
+        self.assertEqual(version, '0.1.0~alpha511+clone0.138')
         for filename in ('PXWindowMemoryStore.m', 'PXCloneLaunch.m'):
             writer = (ROOT / 'Common' / filename).read_text()
             self.assertEqual(re.findall(r'@"build"\s*:\s*@"(clone[0-9.]+)"', writer),

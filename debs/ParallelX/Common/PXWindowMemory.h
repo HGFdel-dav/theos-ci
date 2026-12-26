@@ -9,3 +9,5 @@ FOUNDATION_EXPORT unsigned PXWindowMemoryCloseOldSplit(NSString *bundle, id brid
                                                        BOOL (^stillRequested)(void),
                                                        UIWindow **observedWindow);
 FOUNDATION_EXPORT BOOL PXWindowMemoryInstall(Class panel, Class bridge, Class hostController);
+/* Reconcile only the exact scene already attached to a current mini-window. */
+FOUNDATION_EXPORT void PXWindowMemorySceneDidUpdate(id scene);

@@ -16,6 +16,8 @@
 #define UITouch PXIFakeTouch
 #define UIEvent PXIFakeEvent
 #define PXWindowMemoryStore PXIFakeStore
+/* Production scene lifecycle callback is isolated in this input-only adapter. */
+static inline void PXWindowMemorySceneDidUpdate(id scene) { (void)scene; }
 
 typedef NS_ENUM(NSInteger, UITouchPhase) {
     UITouchPhaseBegan, UITouchPhaseMoved, UITouchPhaseStationary,

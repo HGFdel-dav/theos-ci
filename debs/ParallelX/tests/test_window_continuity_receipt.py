@@ -30,7 +30,7 @@ class WindowContinuityReceipt(unittest.TestCase):
         self.assertEqual(ast.literal_eval(decl.value), gate.REQUIRED)
         self.assertEqual(len(set(gate.REQUIRED)), 19)
         self.assertEqual(len([k for k in gate.REQUIRED if k.startswith('canvas_')]), 8)
-        self.assertEqual(len(gate.file_hashes()), 15)
+        self.assertEqual(len(gate.file_hashes()), 18)
 
     def test_complete_example_is_parseable(self):
         self.assertEqual(gate.parse_result(0, self.out, self.err, 'sample'), dict.fromkeys(gate.REQUIRED, 2))

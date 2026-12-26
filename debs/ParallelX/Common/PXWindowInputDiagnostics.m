@@ -1,4 +1,5 @@
 #import "PXWindowInputDiagnostics.h"
+#import "PXWindowMemory.h"
 #import "PXWindowInputPolicy.h"
 #import "PXWindowMemoryStore.h"
 #import "PXCloneRuntime.h"
@@ -375,6 +376,7 @@ static BOOL PXInputForeground(id self,SEL command,id scene) {
 }
 static void PXInputSceneUpdate(id self,SEL command,id scene,id diff,id old,id transition) {
     if(PXInputOriginalSceneUpdate)PXInputOriginalSceneUpdate(self,command,scene,diff,old,transition);
+    PXWindowMemorySceneDidUpdate(scene);
     PXWindowInputDiagnosticsObserve(self,5);
 }
 BOOL PXWindowInputDiagnosticsInstall(Class bridgeClass) {
