@@ -56,7 +56,9 @@ typedef NS_OPTIONS(NSUInteger,UIViewAutoresizing) {
 @end
 @interface UIWindow : UIView
 @property(nonatomic, strong) UIScreen *screen;
+@property(nonatomic) CGFloat windowLevel;
 @end
+#define UIWindowLevelAlert 2000.0
 @interface ADCard : UIView
 @property(nonatomic) BOOL autofitsCanvas;
 @end

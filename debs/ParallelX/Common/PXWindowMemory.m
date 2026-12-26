@@ -53,6 +53,11 @@ __attribute__((objc_direct_members))
 @property(nonatomic, weak) id visibilityScene;
 @property(nonatomic) BOOL visibilityOwned;
 @property(nonatomic) BOOL visibilityParkPending;
+@property(nonatomic) BOOL visibilityRestorePending;
+@property(nonatomic) BOOL visibilityCancelled;
+@property(nonatomic) BOOL visibilityAwaitingOpen;
+@property(nonatomic) BOOL visibilityReleasing;
+@property(nonatomic) NSUInteger visibilityEpoch;
 @property(nonatomic) NSUInteger visibilityGeneration;
 @property(nonatomic) BOOL diagnosticProbeEligible;
 @property(nonatomic) NSUInteger diagnosticProbeNext;
@@ -123,6 +128,7 @@ __attribute__((objc_direct_members))
 @property(nonatomic) NSUInteger generation;
 @property(nonatomic) uint64_t epoch;
 @property(nonatomic) BOOL keyboardWasVisible;
+@property(nonatomic) BOOL visibilityOnly;
 @property(nonatomic) BOOL applied;
 @end
 @implementation PXWMExpansion
@@ -200,6 +206,7 @@ static const void *PXWMGestureKey = &PXWMGestureKey;
 static uint64_t PXWMNextSerial;
 static uint64_t PXWMNextEdgeTraceID;
 static NSUInteger PXWMActiveEdgeTraceCount;
+static void PXWMRefreshDockControlLevel(void);
 static NSHashTable<PXWMContext *> *PXWMContexts;
 static Class PXWMCardClass;
 static BOOL PXWMForegroundNotifying;
@@ -400,7 +407,7 @@ static BOOL PXWMBindingIsActive(PXWMContext *context) {
 }
 
 /* SpringBoard already displays the app's real scene in the PXHostCard. The
- * missing state is SpringBoard's reported-external-foreground scene list.
+ * registry is a presentation observation, NOT evidence an open will succeed.
  * Register only a verified, foreground scene whose live card is physically
  * reduced and visible; never create an app scene or replay its open request. */
 static id PXWMVisibilityManager(void) {
@@ -463,6 +470,7 @@ static void PXWMVisibilityUnreportAttempt(PXWMContext *context, NSUInteger gener
         }
     }
     if (known && !present) {
+        context.visibilityReleasing = NO;
         context.visibilityOwned = NO;
         context.visibilityHandle = nil;
         context.visibilityScene = nil;
@@ -480,12 +488,13 @@ static void PXWMVisibilityUnreportAttempt(PXWMContext *context, NSUInteger gener
             PXWMVisibilityUnreportAttempt(context, generation, attempt + 1);
         });
     } else {
+        context.visibilityReleasing = NO;
         PXWMLog(context, @"scene_visibility_unreport_unverified", @{@"attempt":@(attempt)});
     }
 }
 
 static void PXWMVisibilityUnreport(PXWMContext *context) {
-    if (!context) return;
+    if (!context || context.visibilityReleasing) return;
     NSUInteger generation = ++context.visibilityGeneration;
     if (!context.visibilityOwned || !context.visibilityHandle) {
         context.visibilityOwned = NO;
@@ -493,6 +502,7 @@ static void PXWMVisibilityUnreport(PXWMContext *context) {
         context.visibilityScene = nil;
         return;
     }
+    context.visibilityReleasing = YES;
     PXWMVisibilityUnreportAttempt(context, generation, 0);
 }
 
@@ -503,6 +513,8 @@ static BOOL PXWMSceneVisibilitySurface(PXWMContext *context, BOOL *reducedWindow
     UIView *host = PXWMObject(context.bridge, @"hostView");
     UIView *card = PXWMFindCard(canvas);
     if (!canvas || PXWMObject(context.bridge, @"canvas") != canvas || !card ||
+        ![PXWMObject(context.bridge, @"bundleID") isEqual:context.bundle] ||
+        !PXWMCardInNormalSpace(card) || !PXWMBool(context.bridge, @"hasHostedSurface") ||
         ![host isKindOfClass:UIView.class] || host == canvas ||
         ![host isDescendantOfView:canvas]) return NO;
     UIWindow *window = card.window;
@@ -518,55 +530,81 @@ static BOOL PXWMSceneVisibilitySurface(PXWMContext *context, BOOL *reducedWindow
     CGRect hostRect = [host convertRect:host.bounds toView:window];
     CGRect shownCard = CGRectIntersection(cardRect, window.bounds);
     CGRect shownHost = CGRectIntersection(hostRect, window.bounds);
-    if (CGRectIsNull(shownCard) || CGRectIsEmpty(shownCard) ||
+    if (!CGRectIntersectsRect(shownCard,shownHost) ||
+        CGRectIsNull(shownCard) || CGRectIsEmpty(shownCard) ||
         CGRectIsNull(shownHost) || CGRectIsEmpty(shownHost)) return NO;
     CGSize screen = UIScreen.mainScreen.bounds.size;
-    BOOL reduced = fabs(fmin(cardRect.size.width,cardRect.size.height) - fmin(screen.width,screen.height)) > 3 ||
-                   fabs(fmax(cardRect.size.width,cardRect.size.height) - fmax(screen.width,screen.height)) > 3 ||
-                   fabs(fmin(hostRect.size.width,hostRect.size.height) - fmin(screen.width,screen.height)) > 3 ||
-                   fabs(fmax(hostRect.size.width,hostRect.size.height) - fmax(screen.width,screen.height)) > 3 ||
-                   !CGAffineTransformIsIdentity(card.transform);
+    // A letterboxed app, enlarged surface or transformed dock is not a small card.
+    CGFloat shortSide = fmin(cardRect.size.width,cardRect.size.height);
+    CGFloat longSide = fmax(cardRect.size.width,cardRect.size.height);
+    CGFloat shortScreen = fmin(screen.width,screen.height);
+    CGFloat longScreen = fmax(screen.width,screen.height);
+    BOOL reduced = shortSide <= shortScreen + 3 && longSide <= longScreen + 3 &&
+                   (shortSide < shortScreen - 3 || longSide < longScreen - 3);
     if (reducedWindow) *reducedWindow = reduced;
     return YES;
 }
 
 static void PXWMVisibilityReconcile(PXWMContext *context) {
     if (!NSThread.isMainThread || !context || !PXWMBindingIsActive(context)) return;
+    if (context.visibilityCancelled || context.visibilityReleasing || context.visibilityAwaitingOpen) return;
     BOOL fullscreen = PXWMBool(context.bridge, @"fullscreenHandoff");
-    BOOL transitioning = context.interacting || context.savePending || context.continuityMove ||
-                         context.deferredDockFrame || context.visibilityParkPending || context->native.entering;
-    if (transitioning && !fullscreen) {
-        if (context.visibilityOwned) context.visibilityGeneration++;
+    if (fullscreen) {
+        context.visibilityEpoch++;
+        PXWMVisibilityUnreport(context);
         return;
     }
-    BOOL reduced = NO;
-    BOOL attached = PXWMSceneVisibilitySurface(context, &reduced);
+    if (context.visibilityRestorePending && !context.deferredDockFrame &&
+        PXWMCardInNormalSpace(PXWMFindCard(context.canvas))) {
+        context.visibilityRestorePending = NO;
+        context.visibilityParkPending = NO;
+    }
+    BOOL transitioning = context.interacting || context.savePending || context.continuityMove ||
+                         context.deferredDockFrame || context.visibilityParkPending || context->native.entering;
+    // A live drag can transiently detach the view. A genuinely background
+    // scene is different: never keep our report merely because layout is busy.
     id scene = PXWMObject(context.bridge, @"scene");
     id settings = PXWMObject(scene, @"settings");
     BOOL foreground = PXWMBool(settings, @"isForeground");
+    if (context.visibilityOwned && (!foreground || context.visibilityScene != scene)) {
+        PXWMVisibilityUnreport(context);
+        return;
+    }
+    if (transitioning || !foreground) return;
+    BOOL reduced = NO;
+    BOOL attached = PXWMSceneVisibilitySurface(context, &reduced);
+    if (!attached && !context.visibilityOwned) return;
     id manager = PXWMVisibilityManager();
     id handle = manager && scene ? PXWMVisibilityHandle(manager, scene) : nil;
     BOOL sceneMatches = handle && PXWMObject(handle, @"scene") == scene;
     if (context.visibilityHandle && context.visibilityHandle != handle) {
+        BOOL releaseFirst = context.visibilityOwned;
         PXWMVisibilityUnreport(context);
-        return;
+        if (releaseFirst) return; // Re-read after verified cleanup, never overlap owners.
     }
     BOOL owned = context.visibilityOwned && context.visibilityHandle == handle;
     PXWMVisibilityPlan plan = PXWMVisibilityDecide(
         YES, transitioning, attached, reduced, sceneMatches, foreground, fullscreen, owned);
     if (plan == PXWMVisibilityRemoveReport) { PXWMVisibilityUnreport(context); return; }
-    if (plan == PXWMVisibilityKeep && owned) { context.visibilityGeneration++; return; }
-    if (plan != PXWMVisibilityReport || !manager || !sceneMatches) return;
+    // Keep during transient detach is NOT permission to add. Re-check membership
+    // only on a fully eligible live surface, even when our last read was positive.
+    if (plan == PXWMVisibilityKeep && !(owned && attached && reduced && foreground)) return;
+    if (!manager || !sceneMatches) return;
     BOOL known = NO;
     BOOL present = PXWMVisibilityContains(manager, handle, &known);
     if (!known) { PXWMLog(context, @"scene_visibility_state_unavailable", @{}); return; }
     if (present) {
+        if (owned || (context.visibilityHandle == handle && context.visibilityScene == scene)) return;
         context.visibilityHandle = handle;
         context.visibilityScene = scene;
         context.visibilityOwned = NO;
         PXWMLog(context, @"scene_visibility_already_reported", @{});
         return;
     }
+    if (owned) PXWMLog(context, @"scene_visibility_membership_lost", @{});
+    context.visibilityOwned = NO;
+    context.visibilityHandle = nil;
+    context.visibilityScene = nil;
     SEL add = NSSelectorFromString(@"_addReportedForegroundExternalApplicationSceneHandle:");
     if (!PXCloneInstanceMethodMatches(manager, add, @encode(void), @[@"@"])) return;
     @try { PXCloneSendVoid1(manager, add, handle); }
@@ -584,10 +622,44 @@ static void PXWMVisibilityReconcile(PXWMContext *context) {
     PXWMLog(context, @"scene_visibility_reported", @{});
 }
 
+/* The native completion may run inline (before binding) or after a cold start.
+ * Never retain a card or scene for a delayed callback. No repeating timer. */
+static void PXWMVisibilityAfterReveal(PXWMContext *context, BOOL ok) {
+    if (!context) return;
+    __weak PXWMContext *weak = context;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        PXWMContext *current = weak;
+        if (!PXWMBindingIsActive(current) || current.visibilityCancelled) return;
+        current.visibilityAwaitingOpen = NO;
+        if (!ok) {
+            current.visibilityCancelled = YES;
+            current.visibilityEpoch++;
+            PXWMVisibilityUnreport(current);
+            return;
+        }
+        if (current.visibilityParkPending && !current.visibilityRestorePending) return;
+        NSUInteger epoch = ++current.visibilityEpoch;
+        uint64_t serial = current->native.serial;
+        PXWMVisibilityReconcile(current);
+        // Catch the end of reveal/attachment and slow cold starts; read live state every time.
+        const unsigned checkpoints[] = {160, 550, 1250, 2300};
+        for (unsigned i = 0; i < sizeof(checkpoints)/sizeof(checkpoints[0]); i++) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, checkpoints[i] * NSEC_PER_MSEC),
+                           dispatch_get_main_queue(), ^{
+                PXWMContext *live = weak;
+                if (!PXWMBindingIsActive(live) || live->native.serial != serial ||
+                    live.visibilityEpoch != epoch || live.visibilityCancelled) return;
+                PXWMVisibilityReconcile(live);
+            });
+        }
+    });
+}
+
 static void PXWMVisibilityReconcileWindow(UIWindow *window) {
     if (!NSThread.isMainThread) return;
     for (PXWMContext *context in PXWMContexts.allObjects)
-        if (!window || context.canvas.window == window) PXWMVisibilityReconcile(context);
+        if (window ? context.canvas.window == window : context.visibilityParkPending)
+            PXWMVisibilityReconcile(context);
 }
 
 void PXWindowMemorySceneDidUpdate(id scene) {
@@ -599,6 +671,7 @@ void PXWindowMemorySceneDidUpdate(id scene) {
             if (PXWMObject(context.bridge, @"scene") == scene || context.visibilityScene == scene)
                 PXWMVisibilityReconcile(context);
         }
+        PXWMRefreshDockControlLevel();
     });
 }
 
@@ -1384,18 +1457,65 @@ static BOOL PXWMIsParked(PXWMContext *context, BOOL allowKeyboard) {
     return smallWindow || !CGAffineTransformIsIdentity(card.transform);
 }
 
+/* The vendor keeps the dock controls in a separate, normally transparent
+ * UIWindow. When a hosted scene becomes key after a two-dock side swap, UIKit
+ * can order that app window ahead of an equal-level handle window: taps inside
+ * the scaled card then land in app content, not the existing PXDock recognizer.
+ * Keep the real handle window just above the parked scene windows (but below
+ * app/system alerts). PXHandleWindow's native hitTest remains the pass-through
+ * policy outside its own controls. Never make it key or synthesize a touch. */
+static const void *PXWMDockControlBaseLevelKey = &PXWMDockControlBaseLevelKey;
+static void PXWMRefreshDockControlLevel(void) {
+    if (!NSThread.isMainThread || !PXWMContexts || !PXUQPanelOwner) return;
+    UIWindow *control = PXWMObject(PXUQPanelOwner, @"handleWindow");
+    if (![control isKindOfClass:UIWindow.class] || control.screen != UIScreen.mainScreen) return;
+    NSNumber *saved = objc_getAssociatedObject(control, PXWMDockControlBaseLevelKey);
+    CGFloat base = saved ? saved.doubleValue : control.windowLevel;
+    BOOL parked = NO;
+    CGFloat highestHost = -CGFLOAT_MAX;
+    NSHashTable<PXWMContext *> *contexts = PXWMContexts;
+    if (contexts.allObjects.count > 32) return;
+    for (PXWMContext *context in contexts.allObjects) {
+        if (!context.visibilityParkPending || !PXWMIsParked(context, NO)) continue;
+        UIWindow *host = context.card.window;
+        if (!host || host.hidden || host.alpha <= 0.1 || host.screen != UIScreen.mainScreen) continue;
+        parked = YES;
+        highestHost = fmax(highestHost, host.windowLevel);
+    }
+    if (!parked) {
+        if (!saved) return;
+        control.windowLevel = base;
+        objc_setAssociatedObject(control, PXWMDockControlBaseLevelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    if (!saved) objc_setAssociatedObject(control, PXWMDockControlBaseLevelKey, @(base),
+                                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    // Alert-level windows own their overlays. Do not compete with them.
+    if (highestHost >= UIWindowLevelAlert - 1) return;
+    CGFloat target = fmax(base, highestHost + 1);
+    if (target < UIWindowLevelAlert && control.windowLevel < target)
+        control.windowLevel = target;
+}
+
 static NSArray<PXWMExpansion *> *PXWMBeginExpansion(NSString *bundle, UIWindow *triggerWindow, BOOL allowKeyboard) {
-    if (!NSThread.isMainThread || !PXWindowMemoryStore.shared.isLoaded) return @[];
-    NSDictionary *snapshot = PXWindowMemoryStore.shared.snapshot;
-    if (![snapshot[@"enabled"] boolValue]) return @[];
+    if (!NSThread.isMainThread) return @[];
+    NSDictionary *snapshot = PXWindowMemoryStore.shared.isLoaded ? PXWindowMemoryStore.shared.snapshot : nil;
+    BOOL remember = [snapshot[@"enabled"] boolValue];
     NSMutableArray *scope = [NSMutableArray array];
     @try {
     for (PXWMContext *context in PXWMContexts.allObjects) {
-        if ((bundle && ![context.bundle isEqual:bundle]) ||
+        if ((!remember && !context.visibilityParkPending) || (bundle && ![context.bundle isEqual:bundle]) ||
             (triggerWindow && context.canvas.window != triggerWindow) || !PXWMIsParked(context,allowKeyboard)) continue;
-        context.keyboardRestorePending=NO;
         PXWMExpansion *event = [PXWMExpansion new];
         event.context = context; event.generation = context.generation;
+        if (!remember) {
+            // Visibility follows the native restore even if frame memory is off.
+            // Never let this event apply geometry, even if enabled mid-animation.
+            event.visibilityOnly = YES;
+            [scope addObject:event];
+            continue;
+        }
+        context.keyboardRestorePending=NO;
         event.epoch = [snapshot[@"epoch"] unsignedLongLongValue];
         event.keyboardWasVisible=PXWMBool(context.bridge,@"isHostedKeyboardVisible");
         context.initialTargetActive = NO;
@@ -1413,16 +1533,21 @@ static NSArray<PXWMExpansion *> *PXWMBeginExpansion(NSString *bundle, UIWindow *
 static void PXWMEndExpansion(NSArray<PXWMExpansion *> *scope) {
     for (PXWMExpansion *event in scope) {
         PXWMContext *context = event.context;
-                PXWMEdgeTrace *trace=context.edgeExpansionTrace;
+        PXWMEdgeTrace *trace=event.visibilityOnly ? nil : context.edgeExpansionTrace;
         if (trace && trace.openSerial==context->native.serial && trace.generation==context.generation) {
             trace.nativeReturned=YES;
             trace.phase=3;
             [trace setTargetFrame:context.card.layer.frame applied:event.applied];
         }
-        PXWMLog(context, @"expansion_native_returned", @{ @"targetApplied":@(event.applied) });
-        if (PXWMBindingIsActive(context) && !context.deferredDockFrame &&
-            PXWMCardInNormalSpace(context.card)) context.visibilityParkPending=NO;
+        if (!event.visibilityOnly) PXWMLog(context, @"expansion_native_returned", @{ @"targetApplied":@(event.applied) });
+        if (!PXWMBindingIsActive(context) || event.generation != context.generation) continue;
+        context.visibilityRestorePending = context.visibilityParkPending;
+        if (!context.deferredDockFrame && PXWMCardInNormalSpace(context.card)) {
+            context.visibilityParkPending=NO;
+            context.visibilityRestorePending=NO;
+        }
         PXWMVisibilityReconcile(context);
+        if (!context.visibilityAwaitingOpen) PXWMVisibilityAfterReveal(context, YES);
     }
 }
 
@@ -1432,7 +1557,7 @@ static BOOL PXWMExpansionTarget(PXWMContext *context, CGRect incoming, CGRect *r
     for (PXWMExpansion *candidate in PXWMExpansionScope)
         if (candidate.context == context) { event = candidate; break; }
     NSDictionary *snapshot = PXWindowMemoryStore.shared.snapshot;
-    if (!event || !PXWindowMemoryStore.shared.isLoaded || ![snapshot[@"enabled"] boolValue] ||
+    if (!event || event.visibilityOnly || !PXWindowMemoryStore.shared.isLoaded || ![snapshot[@"enabled"] boolValue] ||
         !PXWMMayApplyExpansion(PXWMExpansionScope != nil, YES,
          PXWMBindingIsActive(context), event.generation == context.generation,
          context.interacting, context.savePending,
@@ -1491,7 +1616,11 @@ static void PXWMRestoreDockTapped(id self, SEL command, id gesture) {
     NSArray *scope = PXWMBeginExpansion(nil, triggerWindow, YES);
     PXWMExpansionScope = scope;
     @try { PXWMOriginalRestoreDockTapped(self, command, gesture); }
-    @finally { PXWMExpansionScope = previous; PXWMEndExpansion(scope); }
+    @finally {
+        PXWMExpansionScope = previous;
+        PXWMEndExpansion(scope);
+        PXWMRefreshDockControlLevel();
+    }
 }
 static void PXWMExternalOpen(id self, SEL command, id bundle, id source) {
     if (!PXWMOriginalExternalOpen) return;
@@ -2397,7 +2526,6 @@ static void PXWMPrepareForNativePark(UIWindow *window) {
     NSMutableArray<PXWMContext *> *matches = [NSMutableArray array];
     for (PXWMContext *context in PXWMContexts.allObjects) {
         if (!PXWMBindingIsActive(context) || (window && context.canvas.window != window)) continue;
-        if (context.visibilityOwned) PXWMVisibilityUnreport(context);
         UIView *card = PXWMFindCard(context.canvas);
         UIWindow *hostWindow = card.window;
         if (!card || !hostWindow || hostWindow.hidden || hostWindow.alpha <= 0.1 ||
@@ -2413,6 +2541,9 @@ static void PXWMPrepareForNativePark(UIWindow *window) {
         PXWMSettleSave(context.pendingGesture,0);
     context.generation++;
     context.visibilityParkPending = YES;
+    context.visibilityRestorePending = NO;
+    context.visibilityEpoch++;
+    PXWMVisibilityUnreport(context);
     context.keyboardRestorePending=NO;
     context.savePending = NO; context.pendingGesture = nil;
     context.interacting = NO; context.initialTargetActive = NO;
@@ -2426,12 +2557,14 @@ static void PXWMDockTapped(id self, SEL command, id sender) {
     PXWMPrepareForNativePark(window);
     if (PXWMOriginalDockTapped) PXWMOriginalDockTapped(self, command, sender);
     PXWMVisibilityReconcileWindow(window);
+    PXWMRefreshDockControlLevel();
 }
 static void PXWMBottomDoubleTapped(id self, SEL command) {
     if (NSThread.isMainThread) PXUQPanelOwner=self;
     PXWMPrepareForNativePark(nil);
     if (PXWMOriginalBottomDoubleTapped) PXWMOriginalBottomDoubleTapped(self, command);
     PXWMVisibilityReconcileWindow(nil);
+    PXWMRefreshDockControlLevel();
 }
 static void PXWMBottomHeld(id self, SEL command, id gesture) {
     if (NSThread.isMainThread) PXUQPanelOwner=self;
@@ -2442,6 +2575,7 @@ static void PXWMBottomHeld(id self, SEL command, id gesture) {
         PXWMPrepareForNativePark(window);
     if (PXWMOriginalBottomHeld) PXWMOriginalBottomHeld(self, command, gesture);
     PXWMVisibilityReconcileWindow(window);
+    PXWMRefreshDockControlLevel();
 }
 
 static PXWMContext *PXWMDetachBinding(id bridge) {
@@ -2454,6 +2588,8 @@ static PXWMContext *PXWMDetachBinding(id bridge) {
             context.exitSource = nil;
             PXWMLog(context, @"exit_watch_detached", @{});
         }
+        context.visibilityCancelled = YES;
+        context.visibilityEpoch++;
         PXWMVisibilityUnreport(context);
         PXWMNativeClose(&context->native);
         context.generation++;
@@ -2489,6 +2625,9 @@ static void PXWMOpen(id self,SEL command,id bundle,id canvas,id overlay,void (^c
     if (ticket && PXWMContexts) [PXWMContexts addObject:ticket];
     void (^forwardCompletion)(BOOL) = completion;
     if (ticket && completion) {
+        // Native can return with an attached canvas before a deferred rejection.
+        // Until this exact open completes, layout callbacks must not publish it.
+        ticket.visibilityAwaitingOpen = YES;
         void (^nativeCompletion)(BOOL) = [completion copy];
         NSUInteger openingGeneration=ticket.generation;
         forwardCompletion = ^(BOOL ok) {
@@ -2504,6 +2643,7 @@ static void PXWMOpen(id self,SEL command,id bundle,id canvas,id overlay,void (^c
                 PXWMLog(ticket, @"restore_initial_geometry_exception", @{});
             }
             nativeCompletion(ok);
+            PXWMVisibilityAfterReveal(ticket, ok);
             if (NSThread.isMainThread && ticket.generation==openingGeneration && PXWMBindingIsActive(ticket))
                 PXWindowInputDiagnosticsObserve(self,6);
         };
@@ -2600,7 +2740,10 @@ static void PXWMOpen(id self,SEL command,id bundle,id canvas,id overlay,void (^c
             }
         }
     }
-    if (PXWMBindingIsActive(ticket)) PXWMVisibilityReconcile(ticket);
+    if (PXWMBindingIsActive(ticket)) {
+        PXWMVisibilityReconcile(ticket);
+        if (!completion) PXWMVisibilityAfterReveal(ticket, YES);
+    }
     BOOL knownSize = NO;
     if (ticket.bundle.length) {
         NSDictionary *snapshot = PXWindowMemoryStore.shared.snapshot;
@@ -2661,6 +2804,7 @@ static void PXWMClose(id self,SEL command) {
             PXWMLog(context ?: ticket, @"native_close_no_transient_save", @{});
     }
     if (PXWMOriginalClose) PXWMOriginalClose(self,command);
+    PXWMRefreshDockControlLevel();
 }
 static void PXWMControllerLayout(id self,SEL command) {
     if (PXWMOriginalControllerLayout) PXWMOriginalControllerLayout(self,command);

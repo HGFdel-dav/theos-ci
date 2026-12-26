@@ -23,13 +23,18 @@ FUNCTIONS = (
     'PXWMObject', 'PXWMBool', 'PXWMAppHash', 'PXWMFromRect', 'PXWMToRect', 'PXWMFindCard',
     'PXWMOpeningTicketOwnsCanvas', 'PXWMInitialFrameMayPrepare',
     'PXWMInitialHandoffOwnsCard', 'PXWMTicketMayUseIncomingAssociation',
-    'PXWMBindingIsActive', 'PXWMCardInNormalSpace', 'PXWMDeferDockFrame',
+    'PXWMBindingIsActive', 'PXWMCardInNormalSpace',
+    'PXWMVisibilityManager', 'PXWMVisibilityHandle', 'PXWMVisibilityContains',
+    'PXWMVisibilityUnreportAttempt', 'PXWMVisibilityUnreport',
+    'PXWMSceneVisibilitySurface', 'PXWMVisibilityReconcile', 'PXWMVisibilityAfterReveal',
+    'PXWMVisibilityReconcileWindow', 'PXWindowMemorySceneDidUpdate',
+    'PXWMDeferDockFrame',
     'PXWMReadGeometry', 'PXWMNormalGeometry',
     'PXWMDiagnosticReasonLog', 'PXWMFirstFrameSnapshot',
     'PXWMArmContinuity', 'PXWMKeyboardExpansionAuthorized', 'PXWMContinuityReady', 'PXWMContentGeometryDetailed', 'PXWMContentGeometry',
     'PXWMContentSyncOwns', 'PXWMCanvasCarrier', 'PXWMCanvasMatchesCard', 'PXWMRepairHostedCanvas',
     'PXWMReconcileRuntimeFrame', 'PXWMQueueContentSync', 'PXWMVerifyRestore',
-    'PXWMIsParked', 'PXWMBeginExpansion', 'PXWMEndExpansion', 'PXWMExpansionTarget',
+    'PXWMIsParked', 'PXWMRefreshDockControlLevel', 'PXWMBeginExpansion', 'PXWMEndExpansion', 'PXWMExpansionTarget',
     'PXWMPrepareForNativePark',
     'PXWMCaptureGestureOrientation', 'PXWMCaptureGestureFrame',
     'PXWMContextForGesture', 'PXWMSettleSave', 'PXWMGestureAction',
@@ -38,7 +43,9 @@ FUNCTIONS = (
 CASES = ('begin', 'move_cancel', 'queue', 'content', 'reconcile_resize', 'frame_failure', 'diagnostics',
          'normal_settle', 'dock_settle', 'expanded_settle', 'stale_settle',
          'canvas_repair', 'canvas_cancel', 'canvas_refuses', 'canvas_expansion',
-         'canvas_two_windows', 'canvas_verifier', 'canvas_keyboard_restore', 'canvas_keyboard_revoked')
+         'canvas_two_windows', 'canvas_verifier', 'canvas_keyboard_restore', 'canvas_keyboard_revoked',
+         'scene_reveal', 'scene_lost', 'scene_failure', 'scene_owner', 'scene_park_restore', 'scene_surface_guards',
+         'scene_control_level')
 
 
 def extract_function(source, name):
@@ -46,7 +53,8 @@ def extract_function(source, name):
     # or comments must not truncate the actual compiled production body.
     masked = re.sub(r'//[^\n]*|/\*[\s\S]*?\*/|@?"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
                     lambda m: ''.join('\n' if c == '\n' else ' ' for c in m[0]), source)
-    pattern = r'^static\s+[^;{}]*?\b' + re.escape(name) + r'\s*\([^;{}]*?\)\s*\{'
+    prefix = r'^void\s+' if name == 'PXWindowMemorySceneDidUpdate' else r'^static\s+'
+    pattern = prefix + r'[^;{}]*?\b' + re.escape(name) + r'\s*\([^;{}]*?\)\s*\{'
     matches = list(re.finditer(pattern, masked, re.M))
     if len(matches) != 1:
         raise RuntimeError(f'{name}: expected one production definition, got {len(matches)}')
@@ -107,6 +115,10 @@ static PXWMContext *PXWMContextForCardFrame(UIView *card) {
  return nil;
 }
 static BOOL PXWMExpansionTarget(PXWMContext *context,CGRect incoming,CGRect *result);
+static void PXWMRefreshDockControlLevel(void);
+static void PXWMVisibilityReconcile(PXWMContext *context);
+static void PXWMVisibilityUnreport(PXWMContext *context);
+static const void *PXWMDockControlBaseLevelKey = &PXWMDockControlBaseLevelKey;
 static void PXWMVerifyRestore(PXWMContext *context,PXWMRect restored,unsigned key,uint64_t epoch);
 static void PXWMScheduleExpansionProbe(PXWMContext *context,unsigned phase) { (void)context;(void)phase; }
 static BOOL PXWMPrepareInitialLayoutWithNativeFrame(PXWMContext *context,const PXWMRect *frame,BOOL visible) {
@@ -128,12 +140,10 @@ static void PXWMLog(PXWMContext *context, NSString *event, NSDictionary *details
 static void PXWMProbeContentGeometry(PXWMContext *context, unsigned stage) {
     (void)context; (void)stage; ADProbeCalls++;
 }
-/* The continuity adapter isolates the visibility service boundary. Its
- * production state transitions are exercised by test_window_scene_visibility. */
-static void PXWMVisibilityUnreport(PXWMContext *context) { (void)context; }
-static void PXWMVisibilityReconcile(PXWMContext *context) { (void)context; }
+/* The scene manager boundary below is the only fake; reconciliation bodies are extracted from production. */
 '''
     text = '#import "fake_uikit.h"\n' + prelude + '\n'.join(classes) + '\n' + gate[0] + glue
+    text += '\n#include "scene_boundary.h"\n'
     text += '\n'.join(extract_function(source, name) for name in FUNCTIONS)
     text += '\n#line 1 "cases.m"\n' + (FIXTURE / 'cases.m').read_text()
     destination.write_text(text)

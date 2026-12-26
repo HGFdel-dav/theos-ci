@@ -297,6 +297,7 @@ static void ADSettleCase(const char *mode) {
  }
 }
 #include "canvas_cases.inc"
+#include "scene_cases.inc"
 
 int main(int argc,const char *argv[]) {
  @autoreleasepool {
@@ -316,6 +317,13 @@ int main(int argc,const char *argv[]) {
   else if(!strcmp(argv[1],"canvas_verifier")) ADCanvasVerifier();
   else if(!strcmp(argv[1],"canvas_keyboard_restore")) ADCanvasKeyboardRestore();
   else if(!strcmp(argv[1],"canvas_keyboard_revoked")) ADCanvasKeyboardRevoked();
+  else if(!strcmp(argv[1],"scene_reveal")) ADSceneReveal();
+  else if(!strcmp(argv[1],"scene_lost")) ADSceneLost();
+  else if(!strcmp(argv[1],"scene_failure")) ADSceneFailure();
+  else if(!strcmp(argv[1],"scene_owner")) ADSceneOwner();
+  else if(!strcmp(argv[1],"scene_park_restore")) ADSceneParkRestore();
+  else if(!strcmp(argv[1],"scene_surface_guards")) ADSceneSurfaceGuards();
+  else if(!strcmp(argv[1],"scene_control_level")) ADSceneControlLevel();
   else if(!strcmp(argv[1],"normal_settle") || !strcmp(argv[1],"dock_settle") ||
           !strcmp(argv[1],"expanded_settle") || !strcmp(argv[1],"stale_settle")) ADSettleCase(argv[1]);
   else return 2;
