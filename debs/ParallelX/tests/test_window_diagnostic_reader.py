@@ -83,6 +83,27 @@ class IndependentInputRingReader(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,'inputSchema 2'):r.load_input(p)
    self.write(p,[{'event':'input_host_arrived','state':{'inputSchema':2,'private':['nested']}}])
    with self.assertRaisesRegex(ValueError,'scalar numbers'):r.load_input(p)
+ def test_schema3_geometry_records_parse_without_accepting_arbitrary_nested_data(self):
+  import tempfile
+  point={'valid':True,'xy':[100.0,200.0]}
+  rect={'valid':True,'xywh':[10.0,20.0,312.0,675.0]}
+  touch={'phase':0,'pointWindow':point,'viewClass':'PXIFakeView','viewCategory':1,
+         'viewChain':['PXIFakeView','PXHostCard'],'viewInHost':True,'viewInCanvas':True,
+         'pointInCard':True,'pointInCanvas':True,'pointInHost':True}
+  geometry={'touchGeometrySchema':1,'touchGeometryAfter':False,'windowClass':'UIWindow',
+            'windowBounds':rect,'cardRectInWindow':rect,'canvasRectInWindow':rect,
+            'hostRectInWindow':rect,'touches':[touch]}
+  event=self.event(inputSchema=3,windowClass='UIWindow',windowBounds=rect,
+       cardRectInWindow=rect,canvasRectInWindow=rect,hostRectInWindow=rect,
+       touches=[touch],touchGeometryAfter=geometry)
+  with tempfile.TemporaryDirectory() as tmp:
+   p=Path(tmp)/'input.plist'; self.write(p,[event]); loaded=r.load_input(p)
+  self.assertEqual(loaded[0]['state']['touchGeometryAfter'],geometry)
+  self.assertEqual(r.summarize_input(loaded)['recordCount'],1)
+  bad=dict(event);bad['state']=dict(event['state']);bad['state']['touchGeometryAfter']=dict(geometry,private='message text')
+  with tempfile.TemporaryDirectory() as tmp:
+   p=Path(tmp)/'bad.plist';self.write(p,[bad])
+   with self.assertRaisesRegex(ValueError,'shape'):r.load_input(p)
  def test_null_malformed_and_empty_exports(self):
   import tempfile
   with tempfile.TemporaryDirectory() as tmp:
@@ -114,7 +135,7 @@ class IndependentInputRingReader(unittest.TestCase):
    a=self.event('input_host_arrived',2*n+1,**common)
    b=self.event('input_host_dispatch',2*n+2,bindingCurrentAfter=True,
                 receiverAfterKnown=True,receiverAfterMask=2,dispatchReturned=True,**common)
-   a['build']=b['build']='clone0.136'; rows.extend((a,b))
+   a['build']=b['build']='clone0.137'; rows.extend((a,b))
   with tempfile.TemporaryDirectory() as tmp:
    p=Path(tmp)/'ring.plist'; self.write(p,list(reversed(rows)))
    ring=r.summarize_input(r.load_input(p))

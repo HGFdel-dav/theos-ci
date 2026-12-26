@@ -2,6 +2,71 @@
 #import <Foundation/Foundation.h>
 #import "PXWindowDiagnosticPolicy.h"
 
+static inline BOOL PXWMDiagnosticFiniteNumber(id value) {
+    return [value isKindOfClass:NSNumber.class] && isfinite([value doubleValue]);
+}
+static inline BOOL PXWMDiagnosticClassName(id value) {
+    if (![value isKindOfClass:NSString.class] || ![value length] || [value length]>128) return NO;
+    if ([value isEqual:@"(nil)"] || [value isEqual:@"(unknown)"] || [value isEqual:@"(truncated)"]) return YES;
+    NSCharacterSet *allowed=[NSCharacterSet characterSetWithCharactersInString:
+        @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.$"];
+    return [value rangeOfCharacterFromSet:allowed.invertedSet].location==NSNotFound;
+}
+static inline BOOL PXWMDiagnosticCoordinateArray(id value, NSUInteger count) {
+    if (![value isKindOfClass:NSArray.class] || [value count]!=count) return NO;
+    for (id number in value) if (!PXWMDiagnosticFiniteNumber(number)) return NO;
+    return YES;
+}
+static inline BOOL PXWMDiagnosticGeometryRect(id value, NSUInteger coordinateCount) {
+    if (![value isKindOfClass:NSDictionary.class] || ![value[@"valid"] isKindOfClass:NSNumber.class]) return NO;
+    BOOL valid=[value[@"valid"] boolValue];
+    if (!valid) return [value count]==1;
+    return [value count]==2 && PXWMDiagnosticCoordinateArray(value[coordinateCount==2 ? @"xy" : @"xywh"],coordinateCount);
+}
+static inline BOOL PXWMDiagnosticInputTouch(id value) {
+    if (![value isKindOfClass:NSDictionary.class] || [value count]!=10) return NO;
+    for (NSString *key in @[@"viewInHost",@"viewInCanvas",@"pointInCard",@"pointInCanvas",@"pointInHost"])
+        if (!PXWMDiagnosticFiniteNumber(value[key]) || ([value[key] doubleValue]!=0 && [value[key] doubleValue]!=1)) return NO;
+    if (!PXWMDiagnosticFiniteNumber(value[@"phase"]) || [value[@"phase"] integerValue]<0 || [value[@"phase"] integerValue]>4 ||
+        !PXWMDiagnosticFiniteNumber(value[@"viewCategory"]) || [value[@"viewCategory"] integerValue]<0 || [value[@"viewCategory"] integerValue]>4 ||
+        !PXWMDiagnosticGeometryRect(value[@"pointWindow"],2) || !PXWMDiagnosticClassName(value[@"viewClass"])) return NO;
+    id chain=value[@"viewChain"];
+    if (![chain isKindOfClass:NSArray.class] || [chain count]>13) return NO;
+    for (id name in chain) if (!PXWMDiagnosticClassName(name)) return NO;
+    return YES;
+}
+static inline BOOL PXWMDiagnosticInputGeometry(id value) {
+    if (![value isKindOfClass:NSDictionary.class] || ![value[@"touchGeometrySchema"] isEqual:@1] ||
+        !PXWMDiagnosticFiniteNumber(value[@"touchGeometryAfter"]) ||
+        ([value[@"touchGeometryAfter"] doubleValue]!=0 && [value[@"touchGeometryAfter"] doubleValue]!=1) ||
+        !PXWMDiagnosticClassName(value[@"windowClass"]) ||
+        !PXWMDiagnosticGeometryRect(value[@"windowBounds"],4) ||
+        !PXWMDiagnosticGeometryRect(value[@"cardRectInWindow"],4) ||
+        !PXWMDiagnosticGeometryRect(value[@"canvasRectInWindow"],4) ||
+        !PXWMDiagnosticGeometryRect(value[@"hostRectInWindow"],4)) return NO;
+    id touches=value[@"touches"];
+    if (![touches isKindOfClass:NSArray.class] || [touches count]>8) return NO;
+    for (id touch in touches) if (!PXWMDiagnosticInputTouch(touch)) return NO;
+    return [value count]==8;
+}
+static inline BOOL PXWMDiagnosticInputStateValue(NSString *key,id value,BOOL schema3) {
+    if (PXWMDiagnosticFiniteNumber(value)) return YES;
+    if (!schema3) return NO;
+    if ([key isEqual:@"windowClass"]) return PXWMDiagnosticClassName(value);
+    if ([key isEqual:@"touchGeometryAfter"]) return PXWMDiagnosticInputGeometry(value);
+    if ([key isEqual:@"touches"]) {
+        if (![value isKindOfClass:NSArray.class] || [value count]>8) return NO;
+        for (id touch in value) if (!PXWMDiagnosticInputTouch(touch)) return NO;
+        return YES;
+    }
+    if ([@[@"windowBounds",@"cardRectInWindow",@"canvasRectInWindow",@"hostRectInWindow"] containsObject:key])
+        return PXWMDiagnosticGeometryRect(value,4);
+    return NO;
+}
+static inline id PXWMDiagnosticSanitizeInputValue(NSString *key,id value,BOOL schema3) {
+    return PXWMDiagnosticInputStateValue(key,value,schema3) ? value : nil;
+}
+
 static inline BOOL PXWMDiagnosticValidEvent(id item) {
     if (![item isKindOfClass:NSDictionary.class]) return NO;
     NSString *event=item[@"event"], *build=item[@"build"], *session=item[@"session"];
@@ -13,9 +78,13 @@ static inline BOOL PXWMDiagnosticValidEvent(id item) {
         ![item[@"pid"] isKindOfClass:NSNumber.class] ||
         (session && ![item[@"sequence"] isKindOfClass:NSNumber.class]) ||
         ![state isKindOfClass:NSDictionary.class] || state.count>128) return NO;
+    id inputSchema=state[@"inputSchema"];
+    if (inputSchema && (![inputSchema isKindOfClass:NSNumber.class] ||
+        (! [inputSchema isEqual:@2] && ![inputSchema isEqual:@3]))) return NO;
+    BOOL schema3=[inputSchema isEqual:@3];
     for (id key in state)
         if (![key isKindOfClass:NSString.class] || [key length]>64 ||
-            ![state[key] isKindOfClass:NSNumber.class] || !isfinite([state[key] doubleValue])) return NO;
+            !PXWMDiagnosticInputStateValue(key,state[key],schema3)) return NO;
     return YES;
 }
 static inline BOOL PXWMDiagnosticValidRecent(id value) {

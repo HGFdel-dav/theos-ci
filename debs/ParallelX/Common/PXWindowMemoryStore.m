@@ -379,7 +379,7 @@ static BOOL PXWMValidState(id value) {
 }
 - (NSDictionary *)diagnosticEntryForEvent:(NSString *)name details:(NSDictionary *)safe
                                 observed:(NSTimeInterval)observed {
-    return @{@"time":@(observed),@"build":@"clone0.136",@"pid":@(getpid()),
+    return @{@"time":@(observed),@"build":@"clone0.137",@"pid":@(getpid()),
         @"session":_diagnosticSession,@"sequence":@(++_diagnosticSequence),
         @"event":name.length && name.length<=96 ? name : @"invalid_event",@"state":safe ?: @{}};
 }
@@ -447,14 +447,16 @@ static BOOL PXWMValidState(id value) {
     NSTimeInterval observed=NSDate.date.timeIntervalSince1970;
     dispatch_async(_worker, ^{
         if (![[self snapshot][@"diagnostics"] boolValue]) return;
+        BOOL schema3=[values[@"inputSchema"] isEqual:@3];
         NSMutableDictionary *safe=[NSMutableDictionary dictionary];
-        for (NSString *key in values) {
+        for (id key in values) {
             if (safe.count>=64) break;
-            if ([key isKindOfClass:NSString.class] && key.length<=64 &&
-                [values[key] isKindOfClass:NSNumber.class] && isfinite([values[key] doubleValue]))
-                safe[key]=values[key];
+            if (![key isKindOfClass:NSString.class] || [key length]>64) continue;
+            id value=PXWMDiagnosticSanitizeInputValue(key,values[key],schema3);
+            if (value) safe[key]=value;
         }
         NSDictionary *entry=[self diagnosticEntryForEvent:name details:safe observed:observed];
+        if (!PXWMDiagnosticValidEvent(entry)) return;
         NSError *error=nil; int lock=[self lockDocument:&error];
         if (lock<0) return;
         @try {

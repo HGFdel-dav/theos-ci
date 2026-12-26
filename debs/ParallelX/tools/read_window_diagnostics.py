@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read ONLY local exported diagnostics; never connect to or modify a device."""
-import argparse,json,math,plistlib
+import argparse,json,math,plistlib,re
 from pathlib import Path
 REASONS=['none','inactive','restoring','binding','geometry','disabled','epoch','generation',
  'identity','direction','reference','transient','queued','syncing','no_layout','resize',
@@ -13,6 +13,28 @@ def load(path):
  raw=Path(path).read_bytes()
  if len(raw)>2*1024*1024:raise ValueError('export exceeds 2 MiB')
  return json.loads(raw) if raw.lstrip().startswith((b'{',b'[')) else plistlib.loads(raw)
+def _finite_number(value):
+ return isinstance(value,(int,float)) and not isinstance(value,bool) and (not isinstance(value,float) or math.isfinite(value))
+def _class_name(value):
+ return isinstance(value,str) and len(value)<=128 and (value in ('(nil)','(unknown)','(truncated)') or re.fullmatch(r'[A-Za-z0-9_.$]+',value) is not None)
+def _rect_record(value,coordinate_key,count):
+ if not isinstance(value,dict) or not isinstance(value.get('valid'),bool):return False
+ if value['valid'] is False:return set(value)=={'valid'}
+ coords=value.get(coordinate_key)
+ return set(value)=={'valid',coordinate_key} and isinstance(coords,list) and len(coords)==count and all(_finite_number(x) for x in coords)
+def _input_touch(value):
+ keys={'phase','pointWindow','viewClass','viewCategory','viewChain','viewInHost','viewInCanvas','pointInCard','pointInCanvas','pointInHost'}
+ if not isinstance(value,dict) or set(value)!=keys:return False
+ if not _finite_number(value['phase']) or value['phase'] not in range(5):return False
+ if not _finite_number(value['viewCategory']) or value['viewCategory'] not in range(5):return False
+ if not _rect_record(value['pointWindow'],'xy',2) or not _class_name(value['viewClass']):return False
+ if not isinstance(value['viewChain'],list) or len(value['viewChain'])>13 or not all(_class_name(x) for x in value['viewChain']):return False
+ return all(isinstance(value[k],bool) for k in ('viewInHost','viewInCanvas','pointInCard','pointInCanvas','pointInHost'))
+def _input_geometry(value):
+ keys={'touchGeometrySchema','touchGeometryAfter','windowClass','windowBounds','cardRectInWindow','canvasRectInWindow','hostRectInWindow','touches'}
+ if not isinstance(value,dict) or set(value)!=keys or value.get('touchGeometrySchema')!=1 or not isinstance(value.get('touchGeometryAfter'),bool) or not _class_name(value.get('windowClass')):return False
+ if not all(_rect_record(value[k],'xywh',4) for k in ('windowBounds','cardRectInWindow','canvasRectInWindow','hostRectInWindow')):return False
+ return isinstance(value['touches'],list) and len(value['touches'])<=8 and all(_input_touch(t) for t in value['touches'])
 def load_input(path):
  raw=Path(path).read_bytes()
  if len(raw)>INPUT_RING_BYTES:raise ValueError('input export exceeds 96 KiB')
@@ -33,11 +55,17 @@ def load_input(path):
    if name in e and (not isinstance(numeric,(int,float)) or isinstance(numeric,bool) or
        isinstance(numeric,float) and not math.isfinite(numeric)):
     raise ValueError('invalid input numeric metadata')
-  state=e['state']
-  if state.get('inputSchema')!=2:raise ValueError('input export requires inputSchema 2')
+  state=e['state'];schema=state.get('inputSchema')
+  if schema not in (2,3):raise ValueError('input export requires inputSchema 2 or 3')
   for k,v in state.items():
-   if not isinstance(k,str) or not isinstance(v,(int,float,bool)) or (isinstance(v,float) and not math.isfinite(v)):
-    raise ValueError('input state must contain finite scalar numbers only')
+   if not isinstance(k,str):raise ValueError('invalid input state key')
+   if isinstance(v,bool) or _finite_number(v):continue
+   if schema!=3:raise ValueError('input schema2 requires scalar numbers only')
+   if k=='windowClass' and _class_name(v):continue
+   if k=='touchGeometryAfter' and _input_geometry(v):continue
+   if k in ('windowBounds','cardRectInWindow','canvasRectInWindow','hostRectInWindow') and _rect_record(v,'xywh',4):continue
+   if k=='touches' and isinstance(v,list) and len(v)<=8 and all(_input_touch(t) for t in v):continue
+   raise ValueError('schema3 input field has invalid or unapproved shape: '+k)
  return value
 def key(event):
  s=event.get('state',{})

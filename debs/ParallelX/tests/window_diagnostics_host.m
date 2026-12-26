@@ -170,6 +170,35 @@ static int quitValidation(void) {
  // Newly created archives always carry finite metadata and numeric-only details.
  printf("PASS quitValidation checks=%u\n",checks);return 0;
 }
+static NSDictionary *inputSchema3Geometry(void) {
+    NSDictionary *rect=@{ @"valid":@YES,@"xywh":@[@0,@0,@390,@844] };
+    NSDictionary *point=@{ @"valid":@YES,@"xy":@[@100,@200] };
+    NSDictionary *touch=@{ @"phase":@0,@"pointWindow":point,@"viewClass":@"PXIFakeView",@"viewCategory":@1,
+      @"viewChain":@[@"PXIFakeView",@"PXHostCard"],@"viewInHost":@YES,@"viewInCanvas":@YES,
+      @"pointInCard":@YES,@"pointInCanvas":@YES,@"pointInHost":@YES };
+    return @{ @"touchGeometrySchema":@1,@"touchGeometryAfter":@NO,@"windowClass":@"UIWindow",
+      @"windowBounds":rect,@"cardRectInWindow":rect,@"canvasRectInWindow":rect,@"hostRectInWindow":rect,@"touches":@[touch] };
+}
+static NSDictionary *inputSchema3State(void) {
+    NSMutableDictionary *state=[@{ @"inputSchema":@3,@"appHash":@88,@"openSerial":@19,
+      @"launchToken":@0,@"appPID":@420,@"phaseMask":@1,@"receiverMask":@2,
+      @"scenePresent":@1,@"hostPresent":@1,@"ignoredAncestors":@0,@"ancestorDepth":@3,
+      @"hostInteractive":@1,@"canvasInteractive":@1 } mutableCopy];
+    NSDictionary *geometry=inputSchema3Geometry();
+    state[@"windowClass"]=@"UIWindow";state[@"windowBounds"]=geometry[@"windowBounds"];
+    state[@"cardRectInWindow"]=geometry[@"cardRectInWindow"];state[@"canvasRectInWindow"]=geometry[@"canvasRectInWindow"];
+    state[@"hostRectInWindow"]=geometry[@"hostRectInWindow"];state[@"touches"]=geometry[@"touches"];state[@"touchGeometryAfter"]=geometry;return state;
+}
+static int inputSchema3(void) {
+    NSDictionary *e=@{ @"event":@"input_host_dispatch",@"build":@"clone0.136",@"pid":@7,
+      @"session":@"00000000-0000-0000-0000-000000000001",@"sequence":@1,@"time":@1,
+      @"state":inputSchema3State() };
+    CHECK(PXWMDiagnosticValidEvent(e));
+    NSData *encoded=[NSPropertyListSerialization dataWithPropertyList:@[e] format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+    CHECK(encoded!=nil);id decoded=[NSPropertyListSerialization propertyListWithData:encoded options:0 format:NULL error:NULL];CHECK(PXWMDiagnosticValidRecent(decoded));
+    NSMutableDictionary *bad=[e mutableCopy];NSMutableDictionary *state=[e[@"state"] mutableCopy];state[@"touchGeometryAfter"]=@{ @"private":@"text" };bad[@"state"]=state;CHECK(!PXWMDiagnosticValidEvent(bad));
+    printf("PASS inputSchema3 checks=%u\n",checks);return 0;
+}
 static int history(void) {
  NSString *session=@"00000000-0000-0000-0000-000000000001";
  NSMutableArray *recent=[NSMutableArray array];NSDictionary *archive=@{@"schema":@1,@"incidents":@[]};
@@ -280,6 +309,7 @@ int main(int argc,const char **argv) { @autoreleasepool {
  if(!strcmp(argv[1],"history"))return history();
  if(!strcmp(argv[1],"quitHistory"))return quitHistory();
  if(!strcmp(argv[1],"quitValidation"))return quitValidation();
+ if(!strcmp(argv[1],"inputSchema3"))return inputSchema3();
  PXWMDiagnosticTestStore *store=[PXWMDiagnosticTestStore new];
  spin(^BOOL{return store.isLoaded || store.errorText.length>0;});CHECK(store.isLoaded);
  NSString *action=[NSString stringWithUTF8String:argv[1]];

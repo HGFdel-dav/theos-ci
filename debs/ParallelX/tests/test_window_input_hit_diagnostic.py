@@ -39,4 +39,14 @@ class InputHitDiagnosticContract(unittest.TestCase):
         self.assertIn('receiverAfterMask',body)
         self.assertIn('receiverAfterKnown',body)
 
+    def test_persistent_input_ring_allows_only_schema3_geometry_shapes(self):
+        store=(ROOT/'Common/PXWindowMemoryStore.m').read_text()
+        history=(ROOT/'Common/PXWindowDiagnosticHistory.h').read_text()
+        self.assertIn('PXWMDiagnosticSanitizeInputValue',store)
+        self.assertIn('PXWMDiagnosticValidEvent(entry)',store)
+        for marker in ('PXWMDiagnosticInputGeometry','PXWMDiagnosticInputTouch',
+                       'PXWMDiagnosticClassName','touchGeometrySchema'):
+            self.assertIn(marker,history)
+        self.assertIn('schema3',history)
+
 if __name__=='__main__':unittest.main(verbosity=2)
