@@ -260,9 +260,11 @@ NSString *kpw_two_diagnose(NSDictionary *v,NSDictionary *s,BOOL detailed) {
     [out appendString:kpw_two_legacyFiles(target)];
     NSString *snap=kpw_two_readText([dir stringByAppendingPathComponent:@"last-result.txt"]);
     BOOL current=[snap hasPrefix:@"# KeyboardPrewarm " KPW_VERSION @" visible\n"];
-    BOOL prior=[snap hasPrefix:@"# KeyboardPrewarm 2.0.0 visible\n"];
+    BOOL prior=[snap hasPrefix:@"# KeyboardPrewarm 2.0.0 visible\n"] ||
+        [snap hasPrefix:@"# KeyboardPrewarm 2.0.1 visible\n"] ||
+        [snap hasPrefix:@"# KeyboardPrewarm 2.0.2 visible\n"];
     if ((current || prior) && snap.length<1600 && ![snap containsString:@"/"]) {
-        NSString *heading=prior ? @"2.0.0 历史快照（不是当前版本的结果）" : @"最近一次前台记录（按时间、桌面编号和目标核对，可能是历史）";
+        NSString *heading=prior ? @"2.0.x 历史快照（不是当前版本的结果）" : @"最近一次前台记录（按时间、桌面编号和目标核对，可能是历史）";
         [out appendFormat:@"\n\n%@\n%@",heading,snap];
     }
     else [out appendString:@"\n未读到有效的前台预热快照。\n"];

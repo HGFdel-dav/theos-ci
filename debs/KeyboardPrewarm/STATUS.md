@@ -1,4 +1,8 @@
-# KeyboardPrewarm 2.0.2 local diagnostic prototype · RootHide / arm64e
+# KeyboardPrewarm 2.0.3 · local recovery candidate / RootHide / arm64e
+
+Based on the verified 2.0.2 release (490b9ee). Keeps the original startup-only visible path. Daily work is a cancellable, one-shot idle check, never a request to start the keyboard. A clear dispatch NORMAL after pressure starts a 30-second awake-time guard; severe heat and repeated warnings remain independent blockers. If no clear arrives, a dispatch warning stays latched; a standalone UIKit warning retains the 180-second fallback. An observed exit leaves a pending check, not proof the process is still absent. A positive or uncertain PID check prevents pre-reading. Time limits are per SpringBoard process. Real scheduling, notifications and performance remain to be validated on device.
+
+## 2.0.2 historical notes
 
 Local follow-up to `e1b4275467222aa4c095d4f86f8e2bfd38842fe0` (based on 2.0.1 `76f988ec875dbbb5fa3a96232dc3068e0c47ed25`). The first Intel build failed in the trace subproject: its Makefile commented out the shared settings, so it compiled for arm64 without ARC. The follow-up restores the same include as the other subprojects. The first build produced no package.
 

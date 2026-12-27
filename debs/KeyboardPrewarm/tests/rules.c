@@ -1,6 +1,40 @@
 #include <assert.h>
 #include "../Sources/KeyboardPrewarmRules.h"
+#include "../Sources/KeyboardPrewarmRecovery.h"
+static void recoveryCases(void) {
+    KPWRecovery r={0};
+    assert(!kpw_two_normal(&r,1));
+    kpw_two_memoryWarning(&r,2,1);
+    assert(kpw_two_unsafe(&r,400,0));
+    assert(kpw_two_due(&r,400,1,0,0,0,0)==-1);
+    assert(kpw_two_normal(&r,401));
+    assert(!kpw_two_normal(&r,409));
+    assert(kpw_two_due(&r,411,1,0,0,0,0)==431);
+    assert(kpw_two_unsafe(&r,430.999,0));
+    assert(!kpw_two_unsafe(&r,431,0));
+    kpw_two_memoryWarning(&r,440,1);
+    assert(kpw_two_normal(&r,441));
+    kpw_two_memoryWarning(&r,470,1);
+    kpw_two_memoryWarning(&r,471,0);
+    assert(kpw_two_unsafe(&r,680,0));
+    kpw_two_thermalWarning(&r,681);
+    assert(kpw_two_normal(&r,682));
+    assert(kpw_two_due(&r,682,1,0,0,0,0)==861);
+    assert(kpw_two_unsafe(&r,860,0));
+    assert(kpw_two_unsafe(&r,861,1));
+    assert(!kpw_two_unsafe(&r,861,0));
+    kpw_two_memoryWarning(&r,900,0);
+    assert(kpw_two_due(&r,905,1,0,0,0,0)==1080);
+    assert(kpw_two_unsafe(&r,1079.999,0));
+    assert(!kpw_two_unsafe(&r,1080,0));
+    assert(!kpw_two_normal(&r,1081));
+    assert(kpw_two_due(&r,1090,1,0,1900,1150,1100)==1900);
+    assert(kpw_two_due(&r,1090,0,0,1900,1150,1100)==-1);
+    assert(kpw_two_due(&r,1900,1,1,0,0,0)==-1);
+    assert(kpw_two_due(&r,1900,1,0,0,0,0)==1903);
+}
 int main(void) {
+    recoveryCases();
     for (int i=0;i<64;i++) for (int p=-1;p<2;p++) {
         assert(kpw_two_allowRead(i&1,i&2,i&4,i&8,i&16,i&32,p,900,900)==(i==15 && !p));
         assert(!kpw_two_allowRead(i&1,i&2,i&4,i&8,i&16,i&32,p,899,900));

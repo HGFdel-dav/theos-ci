@@ -1,7 +1,7 @@
-name: KeyboardPrewarm 2.0.2
+name: KeyboardPrewarm 2.0.3
 on:
   push:
-    branches: ['kpw/2.0.2-20261227']
+    branches: ['kpw/2.0.3-20261228']
 permissions:
   contents: read
 jobs:
@@ -101,6 +101,6 @@ jobs:
           (cd ci-out && shasum -a 256 ./*.deb > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: KeyboardPrewarm-2.0.2-${{ github.sha }}
+          name: KeyboardPrewarm-2.0.3-${{ github.sha }}
           path: debs/KeyboardPrewarm/ci-out/
           if-no-files-found: error
