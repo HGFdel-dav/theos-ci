@@ -276,10 +276,22 @@ class LaunchSourceGuards(unittest.TestCase):
         self.assertIn('_handleTrustedOpenRequestForApplication:options:activationSettings:origin:withResult:', TWEAK)
         self.assertIn('PXTrustedWorkspaceRequestInstalled', TWEAK)
         self.assertIn('PXTrustedWorkspaceSelector', TWEAK)
+        self.assertIn('PXTrustedApplicationForRequest', TWEAK)
+        self.assertIn('PXTrustedOriginBundle(origin)', TWEAK)
+        self.assertIn('applicationWithPid:', TWEAK)
+        self.assertIn('[sourceBundle isEqualToString:bundle]', TWEAK)
+        helper = TWEAK.split('static BOOL PXTryTrustedHostedSelfOpen', 1)[1].split('static void PXHandleWorkspaceRequest', 1)[0]
+        self.assertLess(helper.index('[sourceBundle isEqualToString:bundle]'),
+                        helper.index('hasVisibleHostedBridgeForBundle:bundle'))
+        self.assertLess(helper.index('hasVisibleHostedBridgeForBundle:bundle'),
+                        helper.index('PXOrigTrustedWorkspaceRequest(self, PXTrustedWorkspaceSelector'))
         self.assertIn('PXCloneLaunchController.shared hasVisibleHostedBridgeForBundle:bundle', TWEAK)
         self.assertIn('PXOrigTrustedWorkspaceRequest(self, PXTrustedWorkspaceSelector', TWEAK)
+        handler = TWEAK.split('static void PXHandleWorkspaceRequest', 1)[1].split('// The URL-bearing', 1)[0]
+        self.assertLess(handler.index('PXTryTrustedHostedSelfOpen(self, request'),
+                        handler.index('id ownedResult = [result copy]'))
         self.assertNotIn('hasVisibleHostedBridgeForBundle:bundle] ||', TWEAK)
-        self.assertNotIn('openURL:', TWEAK.split('static BOOL PXTryTrustedHostedSelfOpen', 1)[1].split('static void PXHandleWorkspaceRequest', 1)[0])
+        self.assertNotIn('openURL:', helper)
 
     def test_no_unscoped_fullscreen_or_url_launch_hooks(self):
         blocked = LAUNCH.split('- (BOOL)blocksFullscreen:(NSString *)bundle {')[1].split('\n}', 1)[0]

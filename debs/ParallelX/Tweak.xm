@@ -287,18 +287,86 @@ static void PXHandleTrustedWorkspaceRequest(id self, SEL command, id application
                                                  settings, origin, result));
 }
 
-static BOOL PXTryTrustedHostedSelfOpen(id self, id application, id options,
+static id PXTrustedApplicationForPID(int pid) {
+    if (pid <= 1 || !NSThread.isMainThread) return nil;
+    Class controllerClass = NSClassFromString(@"SBApplicationController");
+    if (!controllerClass) return nil;
+    id controller = nil;
+    for (NSString *name in @[@"sharedInstanceIfExists", @"sharedInstance"]) {
+        SEL shared = NSSelectorFromString(name);
+        if (!PXCloneClassMethodMatches(controllerClass, shared, @encode(id), @[], NULL)) continue;
+        @try { controller = PXCloneSendId((id)controllerClass, shared); }
+        @catch (__unused NSException *exception) { controller = nil; }
+        if (controller) break;
+    }
+    if (!controller) return nil;
+    SEL lookup = NSSelectorFromString(@"applicationWithPid:");
+    NSString *intType = [NSString stringWithUTF8String:@encode(int)];
+    if (!PXCloneInstanceMethodMatches(controller, lookup, @encode(id), @[intType])) return nil;
+    @try { return ((id (*)(id, SEL, int))objc_msgSend)(controller, lookup, pid); }
+    @catch (__unused NSException *exception) { return nil; }
+}
+
+static NSString *PXTrustedOriginBundle(id origin) {
+    if (!origin || !NSThread.isMainThread) return nil;
+    SEL pidSelector = NSSelectorFromString(@"pid");
+    if (!PXCloneInstanceMethodMatches(origin, pidSelector, @encode(int), @[])) return nil;
+    int pid = 0;
+    @try { pid = ((int (*)(id, SEL))objc_msgSend)(origin, pidSelector); }
+    @catch (__unused NSException *exception) { return nil; }
+    id sourceApplication = PXTrustedApplicationForPID(pid);
+    if (!sourceApplication) return nil;
+    SEL bundleSelector = NSSelectorFromString(@"bundleIdentifier");
+    if (!PXCloneInstanceMethodMatches(sourceApplication, bundleSelector, @encode(id), @[])) return nil;
+    id bundle = PXCloneSendId(sourceApplication, bundleSelector);
+    return [bundle isKindOfClass:NSString.class] && [(NSString *)bundle length] ? bundle : nil;
+}
+
+static id PXTrustedApplicationForRequest(id request, NSString **bundleOut) {
+    if (!request || !NSThread.isMainThread) return nil;
+    NSString *bundle = nil;
+    if ([request isKindOfClass:NSString.class]) {
+        bundle = (NSString *)request;
+    } else {
+        SEL bundleSelector = NSSelectorFromString(@"bundleIdentifier");
+        if (!PXCloneInstanceMethodMatches(request, bundleSelector, @encode(id), @[])) return nil;
+        id value = PXCloneSendId(request, bundleSelector);
+        if (![value isKindOfClass:NSString.class]) return nil;
+        bundle = value;
+    }
+    if (!bundle.length) return nil;
+    Class controllerClass = NSClassFromString(@"SBApplicationController");
+    if (!controllerClass) return nil;
+    id controller = nil;
+    for (NSString *name in @[@"sharedInstanceIfExists", @"sharedInstance"]) {
+        SEL shared = NSSelectorFromString(name);
+        if (!PXCloneClassMethodMatches(controllerClass, shared, @encode(id), @[], NULL)) continue;
+        @try { controller = PXCloneSendId((id)controllerClass, shared); }
+        @catch (__unused NSException *exception) { controller = nil; }
+        if (controller) break;
+    }
+    if (!controller) return nil;
+    SEL lookup = NSSelectorFromString(@"applicationWithBundleIdentifier:");
+    if (!PXCloneInstanceMethodMatches(controller, lookup, @encode(id), @[@"@"])) return nil;
+    id application = PXCloneSendId1(controller, lookup, bundle);
+    if (!application) return nil;
+    if (bundleOut) *bundleOut = bundle;
+    return application;
+}
+
+static BOOL PXTryTrustedHostedSelfOpen(id self, id request, id options,
                                        id settings, id origin, id result) {
     if (!PXOrigTrustedWorkspaceRequest || !PXTrustedWorkspaceSelector ||
-        !NSThread.isMainThread || PXURLForwardDepth || !application) return NO;
+        !NSThread.isMainThread || PXURLForwardDepth || !request) return NO;
     @try {
-        SEL bundleSelector = NSSelectorFromString(@"bundleIdentifier");
-        if (!PXCloneInstanceMethodMatches(application, bundleSelector, @encode(id), @[])) return NO;
-        id bundle = PXCloneSendId(application, bundleSelector);
-        if (![bundle isKindOfClass:NSString.class] || ![(NSString *)bundle length]) return NO;
+        NSString *bundle = nil;
+        id application = PXTrustedApplicationForRequest(request, &bundle);
+        if (!application || !bundle.length) return NO;
+        NSString *sourceBundle = PXTrustedOriginBundle(origin);
+        if (!sourceBundle || ![sourceBundle isEqualToString:bundle]) return NO;
         if (![PXCloneLaunchController.shared hasVisibleHostedBridgeForBundle:bundle]) return NO;
         id ownedResult = [result copy];
-        [PXCloneProbe log:@"SBREQ trusted_self bundle=%@", bundle];
+        [PXCloneProbe log:@"SBREQ trusted_self source_and_target_match=1"];
         PX_FORWARD_URL(PXOrigTrustedWorkspaceRequest(self, PXTrustedWorkspaceSelector, application,
                                                      options, settings, origin, ownedResult));
         return YES;
