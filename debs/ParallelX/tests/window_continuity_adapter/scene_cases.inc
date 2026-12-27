@@ -2,7 +2,7 @@ static ADFixture *ADVisibleFixture(void) {
  ADFixture *f=ADNew();
  ADVisibleScene *scene=[ADVisibleScene new];scene.foreground=YES;f.bridge.scene=scene;
  ADVisibleHandle *handle=[ADVisibleHandle new];handle.scene=scene;
- SBMainDisplaySceneManager *manager=[SBMainDisplaySceneManager new];manager.handle=handle;manager.member=nil;
+ SBSceneManager *manager=[SBMainDisplaySceneManager new];manager.handle=handle;manager.member=nil;
  SBMainWorkspace.sharedInstance.sceneManager=manager;
  // A half-size window card with an attached hosted surface on a full-size scene.
  f.window.frame=CGRectMake(0,0,400,800);f.window.screen=UIScreen.mainScreen;
@@ -11,7 +11,7 @@ static ADFixture *ADVisibleFixture(void) {
  f.bridge.hasHostedSurface=YES;
  return f;
 }
-static SBMainDisplaySceneManager *ADVisibleManager(void) { return SBMainWorkspace.sharedInstance.sceneManager; }
+static SBSceneManager *ADVisibleManager(void) { return SBMainWorkspace.sharedInstance.sceneManager; }
 static void ADSceneReveal(void) {
  ADFixture *f=ADVisibleFixture();f.context.visibilityAwaitingOpen=YES;
  PXWMVisibilityReconcile(f.context);CHECK(ADVisibleManager().adds==0);
@@ -25,7 +25,7 @@ static void ADSceneReveal(void) {
 }
 static void ADSceneLost(void) {
  ADFixture *f=ADVisibleFixture();PXWMVisibilityReconcile(f.context);
- SBMainDisplaySceneManager *m=ADVisibleManager();CHECK(m.adds==1&&f.context.visibilityOwned);
+ SBSceneManager *m=ADVisibleManager();CHECK(m.adds==1&&f.context.visibilityOwned);
  m.member=nil;PXWMVisibilityReconcile(f.context);
  CHECK(m.adds==2&&f.context.visibilityOwned&&m.member==m.handle);
  CHECK(m.reads>=4);
@@ -36,14 +36,14 @@ static void ADSceneFailure(void) {
  CHECK(ADJobs.count==0);
 }
 static void ADSceneOwner(void) {
- ADFixture *f=ADVisibleFixture();SBMainDisplaySceneManager *m=ADVisibleManager();
+ ADFixture *f=ADVisibleFixture();SBSceneManager *m=ADVisibleManager();
  m.member=m.handle;PXWMVisibilityReconcile(f.context);
  CHECK(!f.context.visibilityOwned);CHECK(m.adds==0&&m.removes==0);
  f.bridge.fullscreenHandoff=YES;PXWMVisibilityReconcile(f.context);
  CHECK(m.member==m.handle&&m.removes==0);
 }
 static void ADSceneParkStable(void) {
- ADFixture *f=ADVisibleFixture();SBMainDisplaySceneManager *m=ADVisibleManager();
+ ADFixture *f=ADVisibleFixture();SBSceneManager *m=ADVisibleManager();
  f.context.visibilityParkPending=YES;f.context.visibilityParkSettled=NO;
  PXWMVisibilityReconcile(f.context);
  PXWMVisibilityAfterParkWindow(f.window);
@@ -59,7 +59,7 @@ static void ADSceneParkStable(void) {
 }
 static void ADSceneParkRestore(void) {
  ADFixture *f=ADVisibleFixture();PXWMVisibilityReconcile(f.context);
- SBMainDisplaySceneManager *m=ADVisibleManager();CHECK(m.adds==1&&f.context.visibilityOwned);
+ SBSceneManager *m=ADVisibleManager();CHECK(m.adds==1&&f.context.visibilityOwned);
  PXWMPrepareForNativePark(f.window);CHECK(f.context.visibilityParkPending&&!f.context.visibilityParkSettled);
  f.card.transform=CGAffineTransformMakeScale(.18,.18);
  PXWMVisibilityAfterPark(f.context);ADDrain();
@@ -78,7 +78,7 @@ static void ADSceneParkRestore(void) {
  CHECK(PXWindowMemoryStore.shared.geometrySaves==0&&PXWindowMemoryStore.shared.positionSaves==0);
 }
 static void ADSceneSurfaceGuards(void) {
- ADFixture *f=ADVisibleFixture();SBMainDisplaySceneManager *m=ADVisibleManager();
+ ADFixture *f=ADVisibleFixture();SBSceneManager *m=ADVisibleManager();
  f.bridge.fullscreenHandoff=YES;PXWMVisibilityReconcile(f.context);CHECK(m.adds==0);
  f.bridge.fullscreenHandoff=NO;f.context.visibilityAwaitingOpen=NO;PXWMVisibilityReconcile(f.context);
  CHECK(m.adds==1);
@@ -101,4 +101,26 @@ static void ADSceneControlLevel(void) {
  f.context.visibilityParkPending=NO;f.context.visibilityParkSettled=NO;f.card.transform=CGAffineTransformIdentity;
  PXWMRefreshDockControlLevel();CHECK(handle.windowLevel==2);
  CHECK(PXWindowMemoryStore.shared.geometrySaves==0);
+}
+static void ADSceneManagerResolution(void) {
+    ADExistingWorkspace=nil;ADCreatingWorkspace=nil;
+    ADFixture *f=ADVisibleFixture();
+    SBSceneManager *base=[SBSceneManager new];base.handle=ADVisibleManager().handle;base.member=nil;
+    ADVisibleScene *scene=(ADVisibleScene *)f.bridge.scene;
+    SBMainWorkspace *existing=[SBMainWorkspace new];existing.sceneManager=nil;
+    SBMainWorkspace *created=[SBMainWorkspace new];created.sceneManager=base;
+    ADExistingWorkspace=existing;ADCreatingWorkspace=created;
+    PXWMVisibilityReconcile(f.context);
+    CHECK(base.adds==1&&base.member==base.handle&&f.context.visibilityOwned);
+    CHECK(f.context.visibilityManagerFailure==0);
+    ADExistingWorkspace=nil;ADCreatingWorkspace=nil;
+    f.context.visibilityOwned=NO;f.context.visibilityHandle=nil;f.context.visibilityScene=nil;
+    SBMainWorkspace *wrongWorkspace=[SBMainWorkspace new];wrongWorkspace.sceneManager=[NSObject new];
+    ADExistingWorkspace=wrongWorkspace;
+    PXWMVisibilityReconcile(f.context);
+    CHECK(!f.context.visibilityOwned&&f.context.visibilityManagerFailure==7);
+    CHECK([ADDetails.lastObject[@"visibilityGate"] unsignedIntValue]==PXWMVisibilityGateManagerMissing);
+    CHECK([ADDetails.lastObject[@"managerFailure"] unsignedIntValue]==7);
+    (void)scene;
+    ADExistingWorkspace=nil;
 }

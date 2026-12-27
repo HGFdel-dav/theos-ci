@@ -12,7 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
 RECEIPT = ROOT / 'build-window-native.json'
-VERSION = '0.1.0~alpha511+clone0.140'
+VERSION = '0.1.0~alpha511+clone0.141'
 DRIVER = 'tests/test_window_continuity_adapter.py'
 TEST = 'WindowContinuityAdapter.test_native_foundation_behavior'
 # Independent of the driver's CASES: silently truncating its loop is not a pass.
@@ -22,7 +22,8 @@ REQUIRED = ('begin', 'move_cancel', 'queue', 'content', 'reconcile_resize',
             'canvas_refuses', 'canvas_expansion', 'canvas_two_windows', 'canvas_verifier',
             'canvas_keyboard_restore', 'canvas_keyboard_revoked',
             'scene_reveal', 'scene_lost', 'scene_failure', 'scene_owner', 'scene_park_restore',
-            'scene_surface_guards', 'scene_control_level', 'scene_park_stable')
+            'scene_surface_guards', 'scene_control_level', 'scene_park_stable',
+            'scene_manager_resolution')
 INPUTS = ('control', 'control.in', 'Common/PXCloneLaunch.m', 'Common/PXWindowMemoryStore.m',
           'Common/PXWindowMemory.m', 'Common/PXWindowMemory.h', 'Common/PXWindowInputDiagnostics.m',
           'Common/PXWindowCanvasPolicy.h',

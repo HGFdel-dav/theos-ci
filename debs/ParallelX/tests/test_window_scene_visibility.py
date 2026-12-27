@@ -22,6 +22,10 @@ int main(void) {
     assert(PLAN(1,0,1,1,1,1,1,0)==PXWMVisibilityKeep); /* never remove another owner */
     assert(PLAN(1,0,1,1,1,1,0,0)==PXWMVisibilityReport);
     assert(PLAN(1,0,1,0,1,1,0,0)==PXWMVisibilityKeep);
+    assert(PXWMVisibilityManagerClassAllowed(1,1,1,0)); /* base manager returned by workspace */
+    assert(PXWMVisibilityManagerClassAllowed(1,1,0,1)); /* main-display subclass */
+    assert(!PXWMVisibilityManagerClassAllowed(1,1,0,0)); /* unrelated class */
+    assert(!PXWMVisibilityManagerClassAllowed(0,0,0,0)); /* class absent */
     return 0;
 }
 '''

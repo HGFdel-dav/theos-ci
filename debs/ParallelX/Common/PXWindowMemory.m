@@ -60,6 +60,7 @@ __attribute__((objc_direct_members))
 @property(nonatomic) BOOL visibilityReleasing;
 @property(nonatomic) NSUInteger visibilityGateMask;
 @property(nonatomic) NSUInteger visibilityGateCount;
+@property(nonatomic) NSUInteger visibilityManagerFailure;
 @property(nonatomic) NSUInteger visibilityParkCheckGeneration;
 @property(nonatomic) NSUInteger visibilityEpoch;
 @property(nonatomic) NSUInteger visibilityGeneration;
@@ -416,24 +417,48 @@ static BOOL PXWMBindingIsActive(PXWMContext *context) {
  * registry is a presentation observation, NOT evidence an open will succeed.
  * Register only a verified, foreground scene whose live card is physically
  * reduced and visible; never create an app scene or replay its open request. */
-static id PXWMVisibilityManager(void) {
+/* The workspace getter is declared as SBSceneManager on supported SpringBoard
+ * SDKs. The main-display manager is a subclass, but it is not guaranteed to
+ * be the concrete runtime instance; several 15.x builds return the base class.
+ * Gate actual selector ABIs at the use sites instead of requiring one subclass. */
+static id PXWMVisibilityManager(NSUInteger *failure) {
+    if (failure) *failure = 0;
     Class workspaceClass = NSClassFromString(@"SBMainWorkspace");
-    if (!workspaceClass) return nil;
-    id workspace = nil;
+    if (!workspaceClass) { if (failure) *failure = 1; return nil; }
+    SEL managerSelector = NSSelectorFromString(@"sceneManager");
+    id manager = nil;
+    BOOL accessorFound = NO, workspaceFound = NO, getterFound = NO, wrongClass = NO;
+    // sharedInstanceIfExists can legally return a workspace whose inherited
+    // FBSceneManager ivar is still nil. Continue to sharedInstance in that
+    // case; stop only when an ABI-checked, acceptable manager is non-nil.
     for (NSString *name in @[@"sharedInstanceIfExists", @"sharedInstance"]) {
         SEL selector = NSSelectorFromString(name);
         if (!PXCloneClassMethodMatches(workspaceClass, selector, @encode(id), @[], NULL)) continue;
+        accessorFound = YES;
+        id workspace = nil;
         @try { workspace = PXCloneSendId((id)workspaceClass, selector); }
         @catch (__unused NSException *exception) { workspace = nil; }
-        if (workspace) break;
+        if (!workspace) continue;
+        workspaceFound = YES;
+        if (!PXCloneInstanceMethodMatches(workspace, managerSelector, @encode(id), @[])) continue;
+        getterFound = YES;
+        id candidate = nil;
+        @try { candidate = PXCloneSendId(workspace, managerSelector); }
+        @catch (__unused NSException *exception) { candidate = nil; }
+        if (!candidate) continue;
+        Class base = NSClassFromString(@"SBSceneManager");
+        Class expected = NSClassFromString(@"SBMainDisplaySceneManager");
+        if (!base && !expected) { if (failure) *failure = 6; return nil; }
+        BOOL compatible = PXWMVisibilityManagerClassAllowed(
+            base != Nil, expected != Nil,
+            base && [candidate isKindOfClass:base], expected && [candidate isKindOfClass:expected]);
+        if (compatible) { manager = candidate; break; }
+        wrongClass = YES;
     }
-    SEL managerSelector = NSSelectorFromString(@"sceneManager");
-    if (!PXCloneInstanceMethodMatches(workspace, managerSelector, @encode(id), @[])) return nil;
-    id manager = nil;
-    @try { manager = PXCloneSendId(workspace, managerSelector); }
-    @catch (__unused NSException *exception) { return nil; }
-    Class expected = NSClassFromString(@"SBMainDisplaySceneManager");
-    return manager && expected && [manager isKindOfClass:expected] ? manager : nil;
+    if (manager) return manager;
+    if (failure) *failure = wrongClass ? 7 : !accessorFound ? 2 : !workspaceFound ? 3 :
+                             !getterFound ? 4 : 5;
+    return nil;
 }
 
 static id PXWMVisibilityHandle(id manager, id scene) {
@@ -490,6 +515,7 @@ static void PXWMVisibilityNote(PXWMContext *context, unsigned gate, BOOL parked,
         @"diagIncident":@YES, @"visibilityGate":@(gate), @"parked":@(parked),
         @"foreground":@(foreground), @"surfaceAttached":@(attached),
         @"managerFound":@(managerFound), @"handleFound":@(handleFound),
+        @"managerFailure":@(context.visibilityManagerFailure),
         @"sceneMatched":@(sceneMatched), @"listKnown":@(listKnown), @"present":@(present)
     });
 }
@@ -499,7 +525,7 @@ static void PXWMVisibilityReconcile(PXWMContext *context);
 static void PXWMVisibilityUnreportAttempt(PXWMContext *context, NSUInteger generation, unsigned attempt) {
     if (!context || context.visibilityGeneration != generation || !context.visibilityOwned ||
         !context.visibilityHandle) return;
-    id manager = PXWMVisibilityManager();
+    id manager = PXWMVisibilityManager(NULL);
     BOOL known = NO;
     BOOL present = PXWMVisibilityContains(manager, context.visibilityHandle, &known);
     SEL remove = NSSelectorFromString(@"_removeReportedForegroundExternalApplicationSceneHandle:");
@@ -646,7 +672,9 @@ static void PXWMVisibilityReconcile(PXWMContext *context) {
                            attached, NO, NO, NO, NO, NO);
         return;
     }
-    id manager = PXWMVisibilityManager();
+    NSUInteger managerFailure = 0;
+    id manager = PXWMVisibilityManager(&managerFailure);
+    context.visibilityManagerFailure = managerFailure;
     if (!manager) {
         if (context.visibilityOwned) PXWMVisibilityUnreport(context);
         PXWMVisibilityNote(context, PXWMVisibilityGateManagerMissing, parked, foreground,

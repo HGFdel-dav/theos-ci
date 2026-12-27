@@ -28,9 +28,9 @@ class WindowContinuityReceipt(unittest.TestCase):
         decl, = [n for n in tree.body if isinstance(n, ast.Assign) and
                  getattr(n.targets[0], 'id', None) == 'CASES']
         self.assertEqual(ast.literal_eval(decl.value), gate.REQUIRED)
-        self.assertEqual(len(set(gate.REQUIRED)), 27)
+        self.assertEqual(len(set(gate.REQUIRED)), 28)
         self.assertEqual(len([k for k in gate.REQUIRED if k.startswith('canvas_')]), 8)
-        self.assertEqual(len([k for k in gate.REQUIRED if k.startswith('scene_')]), 8)
+        self.assertEqual(len([k for k in gate.REQUIRED if k.startswith('scene_')]), 9)
         self.assertEqual(len(gate.file_hashes()), 20)
 
     def test_complete_example_is_parseable(self):
@@ -59,7 +59,7 @@ class WindowContinuityReceipt(unittest.TestCase):
     def test_new_run_attempt_commit_version_or_source_cannot_reuse_result(self):
         record = dict(identity=self.binding, stdout=self.out, stderr=self.err, returncode=0,
                       checks=dict.fromkeys(gate.REQUIRED, 2))
-        self.assertEqual(len(gate.validate(record, self.binding)), 27)
+        self.assertEqual(len(gate.validate(record, self.binding)), 28)
         for field in self.binding:
             wrong = copy.deepcopy(self.binding)
             wrong[field] = 'different'

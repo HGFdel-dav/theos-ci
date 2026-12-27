@@ -46,7 +46,7 @@ CASES = ('begin', 'move_cancel', 'queue', 'content', 'reconcile_resize', 'frame_
          'canvas_repair', 'canvas_cancel', 'canvas_refuses', 'canvas_expansion',
          'canvas_two_windows', 'canvas_verifier', 'canvas_keyboard_restore', 'canvas_keyboard_revoked',
          'scene_reveal', 'scene_lost', 'scene_failure', 'scene_owner', 'scene_park_restore', 'scene_surface_guards',
-         'scene_control_level', 'scene_park_stable')
+         'scene_control_level', 'scene_park_stable', 'scene_manager_resolution')
 
 
 def extract_function(source, name):

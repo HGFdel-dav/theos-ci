@@ -23,13 +23,18 @@ static void PXCloneSendVoid1(id obj, SEL sel, id value) {
 @property(nonatomic,strong) ADVisibleScene *scene;
 @end
 @implementation ADVisibleHandle @end
-@interface SBMainDisplaySceneManager : NSObject
+@interface SBSceneManager : NSObject
 @property(nonatomic,strong) ADVisibleHandle *handle;
 @property(nonatomic,strong) id member;
 @property(nonatomic) BOOL unreadable, discard;
 @property(nonatomic) NSUInteger reads, adds, removes, deferRemove;
+- (id)existingSceneHandleForScene:(id)scene;
+- (id)externalForegroundApplicationSceneHandles;
+- (BOOL)containsObject:(id)obj;
+- (void)_addReportedForegroundExternalApplicationSceneHandle:(id)obj;
+- (void)_removeReportedForegroundExternalApplicationSceneHandle:(id)obj;
 @end
-@implementation SBMainDisplaySceneManager
+@implementation SBSceneManager
 - (id)existingSceneHandleForScene:(id)scene { return scene ? self.handle : nil; }
 - (id)externalForegroundApplicationSceneHandles { return self.unreadable ? nil : self; }
 - (BOOL)containsObject:(id)obj { self.reads++; return self.member==obj; }
@@ -41,12 +46,18 @@ static void PXCloneSendVoid1(id obj, SEL sel, id value) {
  if (self.member==obj) self.member=nil;
 }
 @end
+@interface SBMainDisplaySceneManager : SBSceneManager @end
+@implementation SBMainDisplaySceneManager @end
 @interface SBMainWorkspace : NSObject
-@property(nonatomic,strong) SBMainDisplaySceneManager *sceneManager;
+@property(nonatomic,strong) id sceneManager;
 + (instancetype)sharedInstance;
++ (instancetype)sharedInstanceIfExists;
 @end
+static SBMainWorkspace *ADExistingWorkspace;
+static SBMainWorkspace *ADCreatingWorkspace;
 @implementation SBMainWorkspace
-+ (instancetype)sharedInstance { static SBMainWorkspace *w; if(!w)w=[SBMainWorkspace new];return w; }
++ (instancetype)sharedInstance { if (!ADCreatingWorkspace) ADCreatingWorkspace=[SBMainWorkspace new];return ADCreatingWorkspace; }
++ (instancetype)sharedInstanceIfExists { return ADExistingWorkspace; }
 @end
 @interface ADPanelOwner : NSObject
 @property(nonatomic,strong) UIWindow *handleWindow;

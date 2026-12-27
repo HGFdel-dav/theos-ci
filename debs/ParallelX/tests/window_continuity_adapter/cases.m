@@ -325,6 +325,7 @@ int main(int argc,const char *argv[]) {
   else if(!strcmp(argv[1],"scene_surface_guards")) ADSceneSurfaceGuards();
   else if(!strcmp(argv[1],"scene_control_level")) ADSceneControlLevel();
   else if(!strcmp(argv[1],"scene_park_stable")) ADSceneParkStable();
+  else if(!strcmp(argv[1],"scene_manager_resolution")) ADSceneManagerResolution();
   else if(!strcmp(argv[1],"normal_settle") || !strcmp(argv[1],"dock_settle") ||
           !strcmp(argv[1],"expanded_settle") || !strcmp(argv[1],"stale_settle")) ADSettleCase(argv[1]);
   else return 2;

@@ -26,4 +26,9 @@ static inline PXWMVisibilityPlan PXWMVisibilityDecide(
     return reportedByThisAdapter ? PXWMVisibilityKeep : PXWMVisibilityReport;
 }
 
+static inline bool PXWMVisibilityManagerClassAllowed(bool baseClassFound, bool displayClassFound,
+                                                      bool instanceIsBase, bool instanceIsDisplay) {
+    return (baseClassFound && instanceIsBase) || (displayClassFound && instanceIsDisplay);
+}
+
 #endif
