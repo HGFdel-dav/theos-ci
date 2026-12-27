@@ -253,9 +253,12 @@ typedef void (*PXWorkspaceRequestIMP)(id, SEL, id, id, id, id, id);
 typedef void (*PXOpenURLCoreIMP)(id, SEL, id, BOOL, BOOL, id, id, id);
 static PXOpenRequestIMP PXOrigHandleOpenRequest;
 static PXWorkspaceRequestIMP PXOrigWorkspaceRequest;
+static PXWorkspaceRequestIMP PXOrigTrustedWorkspaceRequest;
+static SEL PXTrustedWorkspaceSelector;
 static PXOpenURLCoreIMP PXOrigOpenURLCore;
 static BOOL PXServiceRequestInstalled;
 static BOOL PXWorkspaceRequestInstalled;
+static BOOL PXTrustedWorkspaceRequestInstalled;
 static BOOL PXOpenURLCoreInstalled;
 
 // Private callback argument signatures are unknown. A confirmed @? is copied
@@ -277,6 +280,34 @@ static void PXHandleOpenRequest(id self, SEL command, id service, id request, id
     proceed();
 }
 
+static void PXHandleTrustedWorkspaceRequest(id self, SEL command, id application, id options,
+                                            id settings, id origin, id result) {
+    if (!PXOrigTrustedWorkspaceRequest) return;
+    PX_FORWARD_URL(PXOrigTrustedWorkspaceRequest(self, command, application, options,
+                                                 settings, origin, result));
+}
+
+static BOOL PXTryTrustedHostedSelfOpen(id self, id application, id options,
+                                       id settings, id origin, id result) {
+    if (!PXOrigTrustedWorkspaceRequest || !PXTrustedWorkspaceSelector ||
+        !NSThread.isMainThread || PXURLForwardDepth || !application) return NO;
+    @try {
+        SEL bundleSelector = NSSelectorFromString(@"bundleIdentifier");
+        if (!PXCloneInstanceMethodMatches(application, bundleSelector, @encode(id), @[])) return NO;
+        id bundle = PXCloneSendId(application, bundleSelector);
+        if (![bundle isKindOfClass:NSString.class] || !bundle.length) return NO;
+        if (![PXCloneLaunchController.shared hasVisibleHostedBridgeForBundle:bundle]) return NO;
+        id ownedResult = [result copy];
+        [PXCloneProbe log:@"SBREQ trusted_self bundle=%@", bundle];
+        PX_FORWARD_URL(PXOrigTrustedWorkspaceRequest(self, PXTrustedWorkspaceSelector, application,
+                                                     options, settings, origin, ownedResult));
+        return YES;
+    } @catch (NSException *exception) {
+        [PXCloneProbe log:@"SBREQ trusted_self_exception class=%@", exception.class];
+        return NO;
+    }
+}
+
 static void PXHandleWorkspaceRequest(id self, SEL command, id request, id options,
                                      id settings, id origin, id result) {
     if (!PXOrigWorkspaceRequest) return;
@@ -289,6 +320,7 @@ static void PXHandleWorkspaceRequest(id self, SEL command, id request, id option
         PX_FORWARD_URL(PXOrigWorkspaceRequest(self, command, request, options, settings, origin, result));
         return;
     }
+    if (PXTryTrustedHostedSelfOpen(self, request, options, settings, origin, result)) return;
     id ownedResult = [result copy];
     void (^proceed)(void) = ^{
         PX_FORWARD_URL(PXOrigWorkspaceRequest(self, command, request, options, settings, origin, ownedResult));
@@ -327,6 +359,17 @@ static BOOL PXInstallURLRoutingHook(void) {
             PXOrigWorkspaceRequest = (PXWorkspaceRequestIMP)original;
             PXWorkspaceRequestInstalled = YES;
             [PXCloneProbe log:@"SBHOOK installed"];
+        }
+    }
+    if (!PXTrustedWorkspaceRequestInstalled) {
+        SEL selector = NSSelectorFromString(@"_handleTrustedOpenRequestForApplication:options:activationSettings:origin:withResult:");
+        Class cls = PXClassDeclaringSelector(selector, @encode(void), @[@"@", @"@", @"@", @"@", @"@?"]);
+        IMP original = NULL;
+        if (cls && PXCloneHookMessage(cls, selector, (IMP)PXHandleTrustedWorkspaceRequest, &original)) {
+            PXOrigTrustedWorkspaceRequest = (PXWorkspaceRequestIMP)original;
+            PXTrustedWorkspaceSelector = selector;
+            PXTrustedWorkspaceRequestInstalled = YES;
+            [PXCloneProbe log:@"SBTRUSTEDHOOK installed"];
         }
     }
     if (!PXOpenURLCoreInstalled) {

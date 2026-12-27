@@ -432,6 +432,20 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     if (NSThread.isMainThread && bridge) [_bridges addObject:bridge];
 }
 
+- (BOOL)hasVisibleHostedBridgeForBundle:(NSString *)bundle {
+    if (!NSThread.isMainThread || ![bundle isKindOfClass:NSString.class] || !bundle.length) return NO;
+    for (id bridge in _bridges.allObjects) {
+        @try {
+            id owner = PXLaunchObject(bridge, @"bundleID");
+            if (![owner isKindOfClass:NSString.class] || ![owner isEqual:bundle]) continue;
+            if (PXLaunchBridgeCoversScreen(bridge)) return YES;
+        } @catch (__unused NSException *exception) {
+            // An unreadable bridge is not proof of a visible hosted app.
+        }
+    }
+    return NO;
+}
+
 - (NSArray *)currentOpeningCandidates {
     if (_openingBridge) return @[_openingBridge];
     NSMutableArray *matches = [NSMutableArray array];
@@ -1070,7 +1084,7 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     // A bounded, content-free event ring survives a missed live log capture.
     // No account display names, credentials, messages or app content.
     NSDictionary *event = @{ @"time": @(NSDate.date.timeIntervalSince1970),
-                             @"build": @"clone0.141", @"token": @(_flow.token),
+                             @"build": @"clone0.142", @"token": @(_flow.token),
                              @"stage": stage, @"code": @(code),
                              @"bundle": _bundle ?: @"", @"targetHash": @(_container.hash) };
     NSMutableDictionary *entry = [event mutableCopy];

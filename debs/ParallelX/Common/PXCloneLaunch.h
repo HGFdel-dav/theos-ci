@@ -9,6 +9,9 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)shared;
 + (BOOL)installNativeHooks;
 @property(nonatomic, readonly, getter=isBusy) BOOL busy;
+// Returns YES only when a bridge for this bundle currently has a visible canvas
+// attached to a visible window. This is a narrow same-app open gate.
+- (BOOL)hasVisibleHostedBridgeForBundle:(NSString *)bundle;
 - (void)requestBundle:(NSString *)bundle container:(NSString *)container;
 @end
 

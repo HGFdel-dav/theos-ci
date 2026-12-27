@@ -270,6 +270,17 @@ class LaunchSourceGuards(unittest.TestCase):
         self.assertNotIn('syslog(', LAUNCH + writer)
         self.assertNotIn('system(', LAUNCH + writer)
 
+    def test_trusted_self_open_is_narrow_and_uses_visible_host_gate(self):
+        self.assertIn('hasVisibleHostedBridgeForBundle:', LAUNCH)
+        self.assertIn('PXTryTrustedHostedSelfOpen', TWEAK)
+        self.assertIn('_handleTrustedOpenRequestForApplication:options:activationSettings:origin:withResult:', TWEAK)
+        self.assertIn('PXTrustedWorkspaceRequestInstalled', TWEAK)
+        self.assertIn('PXTrustedWorkspaceSelector', TWEAK)
+        self.assertIn('PXCloneLaunchController.shared hasVisibleHostedBridgeForBundle:bundle', TWEAK)
+        self.assertIn('PXOrigTrustedWorkspaceRequest(self, PXTrustedWorkspaceSelector', TWEAK)
+        self.assertNotIn('hasVisibleHostedBridgeForBundle:bundle] ||', TWEAK)
+        self.assertNotIn('openURL:', TWEAK.split('static BOOL PXTryTrustedHostedSelfOpen', 1)[1].split('static void PXHandleWorkspaceRequest', 1)[0])
+
     def test_no_unscoped_fullscreen_or_url_launch_hooks(self):
         blocked = LAUNCH.split('- (BOOL)blocksFullscreen:(NSString *)bundle {')[1].split('\n}', 1)[0]
         self.assertIn('_flow.phase == PXCloneFlowOpening', blocked)
