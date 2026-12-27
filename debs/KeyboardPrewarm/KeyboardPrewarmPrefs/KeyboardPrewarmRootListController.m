@@ -87,7 +87,7 @@ extern char **environ;
         BOOL match=kpw_two_matched(v,s);
         NSString *msg=match ? kpw_two_summary(s) : @"尚未收到桌面对当前设置的确认。";
         if (self.notice.length) msg=[NSString stringWithFormat:@"%@\n%@",self.notice,msg];
-        PSSpecifier *result=[PSSpecifier groupSpecifierWithName:@"实际预热状态 · 2.0.0"];
+        PSSpecifier *result=[PSSpecifier groupSpecifierWithName:@"实际预热状态 · " KPW_VERSION];
         [result setProperty:msg forKey:@"footerText"];[_specifiers addObject:result];
         PSSpecifier *group=[PSSpecifier groupSpecifierWithName:@"排查卡顿"];
         [group setProperty:@"只保存预热步骤、键盘标识、时间和进程状态。关闭后不再写详细记录。报告包含最近的历史，只在你点击时复制。" forKey:@"footerText"];

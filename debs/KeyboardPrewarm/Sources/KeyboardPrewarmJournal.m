@@ -73,7 +73,7 @@ void kpw_two_snapshot(NSString *bid,BOOL matches,BOOL shown,BOOL own,int pid,int
     dispatch_async(kpw_two_writer(),^{ @autoreleasepool {
         if (!atomic_load(&enabledLog)) return;
         NSString *p=[kpw_two_dir(YES) stringByAppendingPathComponent:@"last-result.txt"];
-        NSString *content=[NSString stringWithFormat:@"# KeyboardPrewarm 2.0.0 visible\ntime=%@\nbundle=%@\ninputMode=%@\nmodeSwitched=%d\nkeyboardShown=%d\nextensionRunning=%d\nsuccess=%d\nnote=%@\nsession=%d\npid=%d\nattempt=%d\nowned=%d\n",kpw_two_stamp(when),name,matches?name:@"(nil)",matches,shown,pid>0,ok,reason,getpid(),pid,attempt,own];
+        NSString *content=[NSString stringWithFormat:@"# KeyboardPrewarm " KPW_VERSION @" visible\ntime=%@\nbundle=%@\ninputMode=%@\nmodeSwitched=%d\nkeyboardShown=%d\nextensionRunning=%d\nsuccess=%d\nnote=%@\nsession=%d\npid=%d\nattempt=%d\nowned=%d\n",kpw_two_stamp(when),name,matches?name:@"(nil)",matches,shown,pid>0,ok,reason,getpid(),pid,attempt,own];
         if (!p || ![content writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:NULL] || ![[NSString stringWithContentsOfFile:p encoding:NSUTF8StringEncoding error:NULL] isEqual:content]) atomic_store(&logError,true);
     }});
 }
@@ -151,14 +151,14 @@ static NSString *kpw_two_prior(NSString *target) {
     return @"";
 }
 BOOL kpw_two_matched(NSDictionary *v, NSDictionary *s) {
-    return s.count && [v[@"Revision"] isEqual:s[@"Revision"]] && [v[@"KeyboardBundleID"] isEqual:s[@"Target"]] &&
+    return s.count && [s[@"Version"] isEqual:KPW_VERSION] && [v[@"Revision"] isEqual:s[@"Revision"]] && [v[@"KeyboardBundleID"] isEqual:s[@"Target"]] &&
         [v[@"Enabled"] isEqual:s[@"Enabled"]] && [v[@"Silent"] isEqual:s[@"Silent"]] && [v[@"Diagnostics"] isEqual:s[@"Diagnostics"]];
 }
 NSString *kpw_two_diagnose(NSDictionary *v,NSDictionary *s,BOOL detailed) {
     NSString *target=kpw_two_cleanID(v[@"KeyboardBundleID"]);
     BOOL match=kpw_two_matched(v,s);
     BOOL logging=[v[@"Diagnostics"] boolValue];
-    NSMutableString *out=[NSMutableString stringWithFormat:@"键盘预热 2.0.0 · %@\n目标 %@ · 启用 %d · 日常 %d · 日志 %d\n",kpw_two_stamp(NSDate.date),target,[v[@"Enabled"] boolValue],[v[@"Silent"] boolValue],logging];
+    NSMutableString *out=[NSMutableString stringWithFormat:@"键盘预热 " KPW_VERSION @" · %@\n目标 %@ · 启用 %d · 日常 %d · 日志 %d\n",kpw_two_stamp(NSDate.date),target,[v[@"Enabled"] boolValue],[v[@"Silent"] boolValue],logging];
     if (!kpw_two_hiddenRoot().length) [out appendString:@"尚未找到当前插件目录，无法读取设置或结果。\n"];
     if (![v[@"Enabled"] boolValue]) [out appendString:@"总开关已关。\n"];
     else if (![v[@"KeyboardBundleID"] length]) [out appendString:@"还没有选择输入法。\n"];
@@ -173,8 +173,12 @@ NSString *kpw_two_diagnose(NSDictionary *v,NSDictionary *s,BOOL detailed) {
     [out appendString:kpw_two_prior(target)];
     [out appendString:kpw_two_legacyFiles(target)];
     NSString *snap=kpw_two_readText([dir stringByAppendingPathComponent:@"last-result.txt"]);
-    if ([snap hasPrefix:@"# KeyboardPrewarm 2.0.0 visible\n"] && snap.length<1600 && ![snap containsString:@"/"])
-        [out appendFormat:@"\n\n最近一次前台记录（按时间、桌面编号和目标核对，可能是历史）\n%@",snap];
+    BOOL current=[snap hasPrefix:@"# KeyboardPrewarm " KPW_VERSION @" visible\n"];
+    BOOL prior=[snap hasPrefix:@"# KeyboardPrewarm 2.0.0 visible\n"];
+    if ((current || prior) && snap.length<1600 && ![snap containsString:@"/"]) {
+        NSString *heading=prior ? @"2.0.0 历史快照（不是当前版本的结果）" : @"最近一次前台记录（按时间、桌面编号和目标核对，可能是历史）";
+        [out appendFormat:@"\n\n%@\n%@",heading,snap];
+    }
     else [out appendString:@"\n未读到有效的前台预热快照。\n"];
     NSMutableArray *lines=[NSMutableArray array];
     for (NSString *name in @[@"kpw.log.1",@"kpw.log"]) {

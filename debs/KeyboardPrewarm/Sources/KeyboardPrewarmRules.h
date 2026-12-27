@@ -3,6 +3,14 @@
 static inline int kpw_two_mayShow(int launch, double age, int attempts, int ready, int busy) {
     return launch && age >= 3 && age <= 23 && attempts < 3 && ready && !busy;
 }
+// An active scene can open a field before any target mode is listed.
+// 0 = wait for scene, 1 = open without preselection, 2 = preselect then open.
+static inline int kpw_two_windowPlan(int scene,int found) {
+    return !scene ? 0 : (found ? 2 : 1);
+}
+static inline int kpw_two_reselect(int shown,int owned,int matched,int sent) {
+    return shown && owned && !matched && !sent;
+}
 static inline int kpw_two_ready(int own, int shown, int matches, int pid) {
     return own && shown && matches && pid > 0;
 }

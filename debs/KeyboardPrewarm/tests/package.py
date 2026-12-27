@@ -3,7 +3,7 @@ import sys,subprocess as sp,io,tarfile,plistlib,struct
 
 p=sys.argv[1]
 def deb(option,*args):return sp.check_output(['dpkg-deb',option,p,*args])
-for field,value in [('Package','com.stobhk.keyboardprewarm'),('Version','2.0.0'),('Architecture','iphoneos-arm64e')]:
+for field,value in [('Package','com.stobhk.keyboardprewarm'),('Version','2.0.1'),('Architecture','iphoneos-arm64e')]:
     assert deb('-f',field).decode().strip()==value,field
 
 def payload(part):
@@ -34,6 +34,6 @@ for path in code:
 get=lambda f:plistlib.loads(m[f][0]);info=get(dir+'Info.plist');row=get(entry)['entry']
 assert get(lib+'.plist')=={'Filter':{'Bundles':['com.apple.springboard']}}
 assert row['icon']=='icon.png' and row['detail']==info['NSPrincipalClass']=='KeyboardPrewarmRootListController'
-assert info['CFBundleShortVersionString']=='2.0.0'
+assert info['CFBundleShortVersionString']==info['CFBundleVersion']=='2.0.1'
 assert get(dir+'Root.plist')==plistlib.loads(P('KeyboardPrewarmPrefs/Resources/Root.plist').read_bytes())
 print('Expected RootHide files, versions, binary slices and signature ranges verified (page audit separate)')

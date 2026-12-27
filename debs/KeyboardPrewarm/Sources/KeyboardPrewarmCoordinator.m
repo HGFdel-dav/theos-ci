@@ -26,7 +26,7 @@ static BOOL kpw_two_stressed(void) {
     return pressure || kpw_two_time()<pauseUntil || NSProcessInfo.processInfo.thermalState>=NSProcessInfoThermalStateSerious;
 }
 static void kpw_two_publish(void) {
-    NSMutableDictionary *s=[@{@"Revision":settings[@"Revision"] ?: @"",@"Target":settings[@"KeyboardBundleID"] ?: @"",
+    NSMutableDictionary *s=[@{@"Version":KPW_VERSION,@"Revision":settings[@"Revision"] ?: @"",@"Target":settings[@"KeyboardBundleID"] ?: @"",
         @"Enabled":settings[@"Enabled"] ?: @NO,@"Silent":settings[@"Silent"] ?: @NO,
         @"Diagnostics":settings[@"Diagnostics"] ?: @NO,@"Session":@(getpid()),@"Attempts":@(attempts),@"Reads":@(reads),
         @"Daily":dailyNote ?: @"未尝试",@"Visible":visibleNote ?: @"未尝试"} mutableCopy];
@@ -134,15 +134,22 @@ static void kpw_two_schedule(void) {
 static void kpw_two_boot(unsigned key,int retry) {
     if (key!=revision || bootDone || showing) return;
     double age=kpw_two_time()-started;
-    if (!kpw_two_mayShow(1,age,attempts,kpw_two_active()&&kpw_two_desktop(),typing || kpw_two_stressed())) {
+    NSString *reason=!kpw_two_active() ? @"未启用或未选择" : typing ? @"正在输入，已让位" :
+        kpw_two_stressed() ? @"内存或温度保护" : kpw_two_desktopBlocker();
+    if (!kpw_two_mayShow(1,age,attempts,reason==nil,typing || kpw_two_stressed())) {
         if (kpw_two_active() && !typing && !kpw_two_stressed() && retry<10 && age<14) {
             kpw_two_delay(1,^{kpw_two_boot(key,retry+1);}); return;
         }
-        bootDone=YES;kpw_two_log(@"skip",@"startup enabled=%d busy=%d pressure=%d retry=%d",kpw_two_active(),typing,kpw_two_stressed(),retry);visibleNote=kpw_two_active()?@"桌面忙或已锁定，跳过":@"未启用或未选择";kpw_two_publish();return;
+        bootDone=YES;visibleNote=reason ?: @"已过启动时限";
+        kpw_two_log(@"skip",@"startup retry=%d note=%@",retry,visibleNote);kpw_two_publish();return;
     }
     showing=YES;
-    kpw_two_launch(settings[@"KeyboardBundleID"],executable,^BOOL{
-        return key==revision && showing && !typing && !kpw_two_stressed() && kpw_two_desktop() && kpw_two_time()-started<=23;
+    kpw_two_launch(settings[@"KeyboardBundleID"],executable,^NSString *(void){
+        if (key!=revision || !showing) return @"预热已取消";
+        if (typing) return @"正在输入，已让位";
+        if (kpw_two_stressed()) return @"内存或温度保护";
+        if (kpw_two_time()-started>23) return @"已过启动时限";
+        return kpw_two_desktopBlocker();
     },^(NSString *result,int n,pid_t pid){
         showing=NO;bootDone=YES;
         if (key!=revision) return;
@@ -152,7 +159,7 @@ static void kpw_two_boot(unsigned key,int retry) {
 static void kpw_two_reload(BOOL first) {
     unsigned key=++revision;
     kpw_two_interrupt();kpw_two_detach();
-    if (!first) {bootDone=YES;kpw_two_cancelVisible();}
+    if (!first) {bootDone=YES;kpw_two_cancelVisible(@"设置已变更，停止预热");}
     static NSString *lastTarget;
     settings=nil;
     dispatch_async(worker,^{
@@ -175,11 +182,14 @@ static void kpw_two_reload(BOOL first) {
 static void kpw_two_shed(void) {
     kpw_two_log(@"pause",@"pressureOrHeat cooldown=180");
     kpw_two_interrupt();pauseUntil=kpw_two_time()+180;
-    kpw_two_cancelVisible();
+    kpw_two_cancelVisible(@"内存或温度保护");
 }
 static void kpw_two_change(void) {
     kpw_two_interrupt();
-    if (showing && !kpw_two_desktop()) kpw_two_cancelVisible();
+    if (showing) {
+        NSString *blocker=kpw_two_desktopBlocker();
+        if (blocker) kpw_two_cancelVisible(blocker);
+    }
     kpw_two_schedule();
 }
 static void kpw_two_event(const char *name,dispatch_block_t handler) {
@@ -197,11 +207,14 @@ void kpw_two_start(void) {
     kpw_two_event("com.apple.springboard.lockstate",^{kpw_two_change();});
     kpw_two_event("com.apple.springboard.frontmostapplicationchanged",^{kpw_two_change();});
     kpw_two_observe(UIApplicationDidBecomeActiveNotification,^{kpw_two_change();});
-    kpw_two_observe(UIApplicationWillResignActiveNotification,^{kpw_two_interrupt();kpw_two_cancelVisible();});
+    kpw_two_observe(UIApplicationWillResignActiveNotification,^{kpw_two_interrupt();kpw_two_cancelVisible(@"桌面失去前台，已让位");});
     kpw_two_observe(NSProcessInfoPowerStateDidChangeNotification,^{kpw_two_change();});
     kpw_two_observe(NSProcessInfoThermalStateDidChangeNotification,^{if (kpw_two_stressed()) kpw_two_shed();else kpw_two_change();});
     kpw_two_observe(UIKeyboardWillShowNotification,^{
-        if (!showing) {typing=YES;kpw_two_interrupt();}
+        if (!showing || !kpw_two_expectsKeyboard()) {
+            typing=YES;kpw_two_interrupt();
+            if (showing) kpw_two_cancelVisible(@"其他输入框正在使用键盘");
+        }
     });
     kpw_two_observe(UIKeyboardDidHideNotification,^{
         typing=NO;quietAfter=kpw_two_time()+2;

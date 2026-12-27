@@ -1,7 +1,7 @@
-name: KeyboardPrewarm 2.0.0
+name: KeyboardPrewarm 2.0.1
 on:
   push:
-    branches: ['kpw/2.0.0-20261227']
+    branches: ['kpw/2.0.1-20261227']
 permissions:
   contents: read
 jobs:
@@ -19,6 +19,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B scripts/doctor.py .
+          python3 -B tests/startup.py
+          python3 -B tests/diagnostics.py
           cc -std=c11 -Wall -Wextra -Werror tests/rules.c -o "$RUNNER_TEMP/kpw-rules"
           "$RUNNER_TEMP/kpw-rules"
       - name: Setup Apple toolchain and RootHide Theos
@@ -97,6 +99,6 @@ jobs:
           (cd ci-out && shasum -a 256 ./*.deb > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: KeyboardPrewarm-2.0.0-${{ github.sha }}
+          name: KeyboardPrewarm-2.0.1-${{ github.sha }}
           path: debs/KeyboardPrewarm/ci-out/
           if-no-files-found: error

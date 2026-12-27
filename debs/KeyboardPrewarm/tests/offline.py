@@ -30,6 +30,8 @@ for a,b,c in product([0,1],repeat=3):
     for pid in [-1,0,234]:check('ready',int((a,b,c,pid)==(1,1,1,234)),a,b,c,pid)
     for age,n in product([0,2.9,3,8,23,23.1,600],[0,1,2,3]):
         check('mayShow',int((a,b,c)==(1,1,0) and age in (3,8,23) and n!=3),a,age,n,b,c)
+for a,b in product([0,1],repeat=2):check('windowPlan',0 if not a else 1+b,a,b)
+for args in product([0,1],repeat=4):check('reselect',int(args==(1,1,0,0)),*args)
 for f,t in enumerate((900,300,300,3600,3600)):check('wait',t,f)
 for start,size,n in product([-1,0,65536,99999,120000],[1,65536,100000,320000],[-1,0,1,65535,65536,65537]):check('chunk',int(start>=0 and 1<=n<=65536 and start+n<=size),start,size,n)
 print(count,'production expression cases passed (AST, not iOS runtime)')
