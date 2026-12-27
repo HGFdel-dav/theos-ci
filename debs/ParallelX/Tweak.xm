@@ -295,7 +295,7 @@ static BOOL PXTryTrustedHostedSelfOpen(id self, id application, id options,
         SEL bundleSelector = NSSelectorFromString(@"bundleIdentifier");
         if (!PXCloneInstanceMethodMatches(application, bundleSelector, @encode(id), @[])) return NO;
         id bundle = PXCloneSendId(application, bundleSelector);
-        if (![bundle isKindOfClass:NSString.class] || !bundle.length) return NO;
+        if (![bundle isKindOfClass:NSString.class] || ![(NSString *)bundle length]) return NO;
         if (![PXCloneLaunchController.shared hasVisibleHostedBridgeForBundle:bundle]) return NO;
         id ownedResult = [result copy];
         [PXCloneProbe log:@"SBREQ trusted_self bundle=%@", bundle];
