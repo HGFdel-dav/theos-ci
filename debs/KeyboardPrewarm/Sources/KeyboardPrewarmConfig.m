@@ -28,6 +28,7 @@ static NSDictionary *kpw_two_values(NSDictionary *v) {
     return @{@"Enabled":@([v[@"Enabled"] isKindOfClass:NSNumber.class] && [v[@"Enabled"] boolValue]),
              @"Diagnostics":@(!v[@"Diagnostics"] || ([v[@"Diagnostics"] isKindOfClass:NSNumber.class] && [v[@"Diagnostics"] boolValue])),
              @"Silent":@(!v[@"Silent"] || ([v[@"Silent"] isKindOfClass:NSNumber.class] && [v[@"Silent"] boolValue])),
+             @"KeyboardTrace":@([v[@"KeyboardTrace"] isKindOfClass:NSNumber.class] && [v[@"KeyboardTrace"] boolValue]),
              @"KeyboardBundleID":kpw_two_string(v[@"KeyboardBundleID"]),
              @"Revision":kpw_two_string(v[@"Revision"])};
 }
@@ -78,7 +79,7 @@ BOOL kpw_two_report(NSDictionary *d) {
 }
 NSString *kpw_two_summary(NSDictionary *d) {
     if (!d.count) return @"还没有收到桌面的运行记录。";
-    return [NSString stringWithFormat:@"桌面最近回报：%@\n注销预热：%@\n日常准备：%@\n本次桌面启动后：弹出尝试 %@ 次，预读完成 %@ 次。",
+    return [NSString stringWithFormat:@"桌面最近回报：%@\n注销后主动弹出：%@\n日常文件预读（不启动键盘进程）：%@\n本次桌面启动后：弹出尝试 %@ 次，预读完成 %@ 次。",
             d[@"Time"] ?: @"—", d[@"Visible"] ?: @"未尝试", d[@"Daily"] ?: @"未尝试", d[@"Attempts"] ?: @0, d[@"Reads"] ?: @0];
 }
 

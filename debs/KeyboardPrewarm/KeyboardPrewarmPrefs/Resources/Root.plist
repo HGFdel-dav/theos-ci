@@ -36,13 +36,13 @@
 			<key>label</key>
 			<string>日常使用</string>
 			<key>footerText</key>
-			<string>只在空闲时预读键盘启动文件，不弹出键盘，不切换输入法。关闭这项仍保留注销后的预热。</string>
+			<string>只在空闲时预读部分键盘启动文件；不启动键盘进程，所以不等于真正预热。键盘进程还在运行或内存/温度保护时会跳过。关闭这项仍保留注销后的主动弹出。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>label</key>
-			<string>日常无感准备</string>
+			<string>日常文件预读</string>
 			<key>key</key>
 			<string>Silent</string>
 			<key>defaults</key>

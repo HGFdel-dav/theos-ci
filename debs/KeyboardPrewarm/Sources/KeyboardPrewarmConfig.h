@@ -14,5 +14,7 @@ NSDictionary *kpw_two_status(void);
 BOOL kpw_two_report(NSDictionary *d);
 NSArray<NSDictionary *> *kpw_two_list(NSString *only);
 NSString *kpw_two_summary(NSDictionary *d);
+BOOL kpw_two_traceSettings(BOOL enabled);
+NSString *kpw_two_keyboardTraceSummary(BOOL enabled);
 id kpw_two_get(id object, NSString *name);
 BOOL kpw_two_supports(id object, SEL sel, char result, const char *args);

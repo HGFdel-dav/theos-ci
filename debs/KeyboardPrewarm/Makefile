@@ -6,5 +6,5 @@ KeyboardPrewarm_CFLAGS = $(KPW_FLAGS) -I./Sources -I./Headers
 KeyboardPrewarm_LDFLAGS = $(KPW_LINK)
 KeyboardPrewarm_FRAMEWORKS = UIKit Foundation CoreFoundation
 include $(THEOS_MAKE_PATH)/tweak.mk
-SUBPROJECTS += KeyboardPrewarmPrefs Diagnostic
+SUBPROJECTS += KeyboardPrewarmPrefs Diagnostic KeyboardPrewarmKeyboardTrace
 include $(THEOS_MAKE_PATH)/aggregate.mk

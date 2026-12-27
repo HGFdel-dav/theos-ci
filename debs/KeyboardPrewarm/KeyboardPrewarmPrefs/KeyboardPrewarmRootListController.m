@@ -90,10 +90,15 @@ extern char **environ;
         PSSpecifier *result=[PSSpecifier groupSpecifierWithName:@"实际预热状态 · " KPW_VERSION];
         [result setProperty:msg forKey:@"footerText"];[_specifiers addObject:result];
         PSSpecifier *group=[PSSpecifier groupSpecifierWithName:@"排查卡顿"];
-        [group setProperty:@"只保存预热步骤、键盘标识、时间和进程状态。关闭后不再写详细记录。报告包含最近的历史，只在你点击时复制。" forKey:@"footerText"];
+        [group setProperty:@"旧版日志只保存桌面预热步骤、键盘标识和进程状态。新增的微信键盘记录由单独开关控制，默认关闭；复制报告时才读取有限时点，不记录输入内容。" forKey:@"footerText"];
         [_specifiers addObject:group];
         PSSpecifier *toggle=[PSSpecifier preferenceSpecifierNamed:@"记录诊断日志" target:self set:@selector(setPreferenceValue:specifier:) get:@selector(readPreferenceValue:) detail:Nil cell:PSSwitchCell edit:Nil];
         [toggle setProperty:@"Diagnostics" forKey:@"key"];[_specifiers addObject:toggle];
+        PSSpecifier *traceGroup=[PSSpecifier groupSpecifierWithName:@"微信键盘瞬间记录（实验）"];
+        [traceGroup setProperty:@"只在 wxkb_plugin 里记录诊断库构造点、UIViewController 四个父类回调和粗略整机 CPU；若键盘子类重写回调却不调父类会漏记。不是点按到首帧计时，不能识别哪个 App 占 CPU。默认关闭，但每次键盘启动仍会加载本库；开启后才 Hook/采样。系统通知槽不是私有存储，本机其他进程理论上可读取其中的 PID/粗略时点；不含输入内容。还会漏掉系统排队与进程未运行阶段。" forKey:@"footerText"];
+        [_specifiers addObject:traceGroup];
+        PSSpecifier *trace=[PSSpecifier preferenceSpecifierNamed:@"记录微信键盘显示过程" target:self set:@selector(setPreferenceValue:specifier:) get:@selector(readPreferenceValue:) detail:Nil cell:PSSwitchCell edit:Nil];
+        [trace setProperty:@"KeyboardTrace" forKey:@"key"];[_specifiers addObject:trace];
         PSSpecifier *copyRow=[PSSpecifier preferenceSpecifierNamed:@"复制诊断报告" target:self set:NULL get:NULL detail:Nil cell:PSButtonCell edit:Nil];
         copyRow.buttonAction=@selector(kpw_two_copy:);copyRow->action=@selector(kpw_two_copy:);[_specifiers addObject:copyRow];
     }
@@ -116,7 +121,7 @@ extern char **environ;
 }
 - (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)row {
     NSString *key=[row propertyForKey:@"key"];
-    if ([key isEqual:@"Enabled"] || [key isEqual:@"Silent"] || [key isEqual:@"Diagnostics"]) [self kpw_two_write:key value:@([value boolValue])];
+    if ([key isEqual:@"Enabled"] || [key isEqual:@"Silent"] || [key isEqual:@"Diagnostics"] || [key isEqual:@"KeyboardTrace"]) [self kpw_two_write:key value:@([value boolValue])];
 }
 - (void)kpw_two_pick:(PSSpecifier *)row {
     [self kpw_two_write:@"KeyboardBundleID" value:[row propertyForKey:@"KeyboardBundleID"]];

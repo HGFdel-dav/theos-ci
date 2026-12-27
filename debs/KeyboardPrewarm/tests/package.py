@@ -3,7 +3,7 @@ import sys,subprocess as sp,io,tarfile,plistlib,struct
 
 p=sys.argv[1]
 def deb(option,*args):return sp.check_output(['dpkg-deb',option,p,*args])
-for field,value in [('Package','com.stobhk.keyboardprewarm'),('Version','2.0.1'),('Architecture','iphoneos-arm64e')]:
+for field,value in [('Package','com.stobhk.keyboardprewarm'),('Version','2.0.2'),('Architecture','iphoneos-arm64e')]:
     assert deb('-f',field).decode().strip()==value,field
 
 def payload(part):
@@ -18,8 +18,9 @@ def payload(part):
 control=payload('--ctrl-tarfile');assert set(control)<={'control','md5sums'} and 'control' in control
 m=payload('--fsys-tarfile');lib='Library/MobileSubstrate/DynamicLibraries/KeyboardPrewarm';dir='Library/PreferenceBundles/KeyboardPrewarmPrefs.bundle/'
 entry='Library/PreferenceLoader/Preferences/KeyboardPrewarmPrefs.plist'
-code={lib+'.dylib',dir+'KeyboardPrewarmPrefs','usr/bin/kpw-diagnose'}
-required=code|{entry,lib+'.plist'}|{dir+s for s in ['icon.png','icon@2x.png','icon@3x.png','Info.plist','Root.plist']}
+code={lib+'.dylib',dir+'KeyboardPrewarmPrefs','usr/bin/kpw-diagnose','Library/MobileSubstrate/DynamicLibraries/KeyboardPrewarmKeyboardTrace.dylib'}
+trace='Library/MobileSubstrate/DynamicLibraries/KeyboardPrewarmKeyboardTrace'
+required=code|{entry,lib+'.plist',trace+'.plist'}|{dir+s for s in ['icon.png','icon@2x.png','icon@3x.png','Info.plist','Root.plist']}
 assert required<=m.keys() and (m.keys()-required)<={dir+'KeyboardPrewarmRoot.plist'},(m.keys()-required,required-m.keys())
 for path in code:
     data,mode=m[path];magic,arch,sub=struct.unpack_from('<III',data)
@@ -33,7 +34,8 @@ for path in code:
     assert signed,path
 get=lambda f:plistlib.loads(m[f][0]);info=get(dir+'Info.plist');row=get(entry)['entry']
 assert get(lib+'.plist')=={'Filter':{'Bundles':['com.apple.springboard']}}
+assert get(trace+'.plist')=={'Filter':{'Bundles':['com.tencent.wetype.keyboard']}}
 assert row['icon']=='icon.png' and row['detail']==info['NSPrincipalClass']=='KeyboardPrewarmRootListController'
-assert info['CFBundleShortVersionString']==info['CFBundleVersion']=='2.0.1'
+assert info['CFBundleShortVersionString']==info['CFBundleVersion']=='2.0.2'
 assert get(dir+'Root.plist')==plistlib.loads(P('KeyboardPrewarmPrefs/Resources/Root.plist').read_bytes())
 print('Expected RootHide files, versions, binary slices and signature ranges verified (page audit separate)')

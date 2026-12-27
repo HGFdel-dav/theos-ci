@@ -28,7 +28,8 @@ static BOOL kpw_two_stressed(void) {
 static void kpw_two_publish(void) {
     NSMutableDictionary *s=[@{@"Version":KPW_VERSION,@"Revision":settings[@"Revision"] ?: @"",@"Target":settings[@"KeyboardBundleID"] ?: @"",
         @"Enabled":settings[@"Enabled"] ?: @NO,@"Silent":settings[@"Silent"] ?: @NO,
-        @"Diagnostics":settings[@"Diagnostics"] ?: @NO,@"Session":@(getpid()),@"Attempts":@(attempts),@"Reads":@(reads),
+        @"Diagnostics":settings[@"Diagnostics"] ?: @NO,@"KeyboardTrace":settings[@"KeyboardTrace"] ?: @NO,
+        @"Session":@(getpid()),@"Attempts":@(attempts),@"Reads":@(reads),
         @"Daily":dailyNote ?: @"未尝试",@"Visible":visibleNote ?: @"未尝试"} mutableCopy];
     if (exitNote) s[@"Exit"]=exitNote;
     dispatch_async(worker,^{
@@ -172,6 +173,7 @@ static void kpw_two_reload(BOOL first) {
                 exitNote=nil;dailyNote=nil;visibleNote=nil;attempts=reads=failures=0;throttle=probeAfter=0;
             }
             settings=fresh;executable=path;kpw_two_logging([fresh[@"Diagnostics"] boolValue]);
+            if (!kpw_two_traceSettings([fresh[@"KeyboardTrace"] boolValue])) kpw_two_log(@"trace-config",@"enabled=%d statePublishOrReadbackFailed=1",[fresh[@"KeyboardTrace"] boolValue]);
             kpw_two_log(first?@"ctor":@"config",@"enabled=%d selected=%@ silent=%d revision=%@",[fresh[@"Enabled"] boolValue],kpw_two_cleanID(target),[fresh[@"Silent"] boolValue],kpw_two_cleanID(fresh[@"Revision"]));
             kpw_two_publish();
             if (first) kpw_two_delay(MAX(0.0,3.0-(kpw_two_time()-started)),^{kpw_two_boot(key,0);});

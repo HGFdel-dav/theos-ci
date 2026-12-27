@@ -1,4 +1,6 @@
 #import "KeyboardPrewarmConfig.h"
+#import "KeyboardPrewarmTraceProtocol.h"
+#import <mach/mach_time.h>
 #import "KeyboardPrewarmPaths.h"
 #import <fcntl.h>
 #import <unistd.h>
@@ -152,7 +154,89 @@ static NSString *kpw_two_prior(NSString *target) {
 }
 BOOL kpw_two_matched(NSDictionary *v, NSDictionary *s) {
     return s.count && [s[@"Version"] isEqual:KPW_VERSION] && [v[@"Revision"] isEqual:s[@"Revision"]] && [v[@"KeyboardBundleID"] isEqual:s[@"Target"]] &&
-        [v[@"Enabled"] isEqual:s[@"Enabled"]] && [v[@"Silent"] isEqual:s[@"Silent"]] && [v[@"Diagnostics"] isEqual:s[@"Diagnostics"]];
+        [v[@"Enabled"] isEqual:s[@"Enabled"]] && [v[@"Silent"] isEqual:s[@"Silent"]] && [v[@"Diagnostics"] isEqual:s[@"Diagnostics"]] &&
+        [v[@"KeyboardTrace"] isEqual:s[@"KeyboardTrace"]];
+}
+static uint32_t kpw_two_traceNowTicks(void);
+BOOL kpw_two_traceSettings(BOOL enabled) {
+    static int token=NOTIFY_TOKEN_INVALID;
+    if (token==NOTIFY_TOKEN_INVALID && notify_register_check(KPW_TRACE_CONTROL,&token)!=NOTIFY_STATUS_OK) return NO;
+    uint64_t expected=enabled ? KPW_TRACE_ENABLED_MAGIC : 0,readback=UINT64_MAX;
+    if (notify_set_state(token,expected)!=NOTIFY_STATUS_OK) return NO;
+    if (notify_get_state(token,&readback)!=NOTIFY_STATUS_OK || readback!=expected) return NO;
+    return notify_post(KPW_TRACE_CONTROL)==NOTIFY_STATUS_OK;
+}
+NSString *kpw_two_keyboardTraceSummary(BOOL enabled) {
+    uint32_t now=kpw_two_traceNowTicks();uint64_t ackState=0;int ackToken=NOTIFY_TOKEN_INVALID;
+    BOOL hasAck=notify_register_check(KPW_TRACE_ACK,&ackToken)==NOTIFY_STATUS_OK;
+    if(hasAck){hasAck=notify_get_state(ackToken,&ackState)==NOTIFY_STATUS_OK;notify_cancel(ackToken);}
+    uint32_t ackCode=hasAck?kpw_two_trace_ack_code(ackState):0;
+    uint16_t activePID=hasAck?kpw_two_trace_ack_pid(ackState):0;
+    uint8_t activeSession=hasAck?kpw_two_trace_ack_session(ackState):0;
+    uint16_t hookCount=hasAck?kpw_two_trace_ack_hooks(ackState):0;
+    NSString *ackText=@"未读到键盘扩展回执";
+    if(hasAck && ackCode==KPW_TRACE_ACK_ON)ackText=enabled?[NSString stringWithFormat:@"最近一次扩展回执为开启（PID %u，Hook 原始实现读回数 %u）",activePID,hookCount]:@"最近一次扩展回执曾开启；当前设置关闭，这可能是旧进程状态";
+    else if(hasAck && ackCode==KPW_TRACE_ACK_OFF)ackText=enabled?@"最近一次扩展回执为关闭；当前开启设置可能尚未到达新进程":[NSString stringWithFormat:@"最近一次扩展回执为关闭（PID %u）",activePID];
+    else if(hasAck && ackCode==KPW_TRACE_ACK_ERROR)ackText=@"扩展报告 Hook 或通知初始化失败";
+    else if(hasAck)ackText=@"扩展回执格式未知";
+    NSMutableArray<NSDictionary *> *events=[NSMutableArray array];NSUInteger denied=0,stale=0;
+    for(uint32_t i=0;i<KPW_TRACE_SLOT_COUNT;i++){
+        NSString *name=[NSString stringWithFormat:@"%s%02u",KPW_TRACE_EVENT_PREFIX,i];int token=NOTIFY_TOKEN_INVALID;
+        if(notify_register_check(name.UTF8String,&token)!=NOTIFY_STATUS_OK){denied++;continue;}
+        uint64_t raw=0;uint32_t rc=notify_get_state(token,&raw);notify_cancel(token);
+        if(rc!=NOTIFY_STATUS_OK){denied++;continue;}
+        if(!kpw_two_trace_valid(raw))continue;
+        uint32_t stamp=kpw_two_trace_uptime_ticks(raw),age=kpw_two_trace_age_ticks(now,stamp);
+        if(!kpw_two_trace_recent(now,stamp)){stale++;continue;}
+        if(!hasAck || !activePID || kpw_two_trace_session(raw)!=activeSession)continue;
+        [events addObject:@{@"Episode":@(kpw_two_trace_episode(raw)),@"Session":@(kpw_two_trace_session(raw)),
+            @"Phase":@(kpw_two_trace_phase(raw)),@"Status":@(kpw_two_trace_status(raw)),@"Time":@(stamp),@"Age":@(age),@"CPU":@(kpw_two_trace_cpu(raw))}];
+    }
+    uint32_t startAge=UINT32_MAX;BOOL hasCurrentConstructor=NO;
+    for(NSDictionary *e in events)if([e[@"Phase"] unsignedCharValue]==KPWTraceExtensionLoad){startAge=[e[@"Age"] unsignedIntValue];hasCurrentConstructor=YES;break;}
+    for(NSInteger i=(NSInteger)events.count-1;i>=0;i--){
+        NSDictionary *e=events[(NSUInteger)i];
+        if(!hasCurrentConstructor || [e[@"Age"] unsignedIntValue]>startAge){[events removeObjectAtIndex:(NSUInteger)i];stale++;}
+    }
+    if(!events.count){
+        if(!enabled)return [NSString stringWithFormat:@"\n\n微信键盘自动记录：当前关闭。%@。最近一小时没有这次扩展会话留下的可读事件。",ackText];
+        return [NSString stringWithFormat:@"\n\n微信键盘自动记录：设置已发布；%@。暂时没有该扩展会话的事件。它可能还没重新启动、系统尚未让它运行，或状态通道不可用。",ackText];
+    }
+    [events sortUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){return [a[@"Age"] compare:b[@"Age"]];}];
+    static NSArray<NSString *> *names;static dispatch_once_t once;
+    dispatch_once(&once,^{names=@[@"viewWillAppear",@"viewDidAppear",@"viewWillDisappear",@"viewDidDisappear",@"整机CPU近似样本",@"诊断库构造时点"];});
+    NSMutableString *out=[NSMutableString stringWithFormat:@"\n\n微信键盘最近生命周期线索（%@；不是点击到屏幕首帧计时）",ackText];
+    if(denied)[out appendFormat:@"；%lu 个状态项无法读取",(unsigned long)denied];
+    if(stale)[out appendFormat:@"；忽略 %lu 个过期项",(unsigned long)stale];
+    for(NSUInteger i=0;i<events.count;i++){
+        NSDictionary *e=events[i];uint8_t phase=[e[@"Phase"] unsignedCharValue],status=[e[@"Status"] unsignedCharValue];
+        if(phase>=names.count)continue;
+        uint32_t ageTicks=[e[@"Age"] unsignedIntValue];
+        [out appendFormat:@"\n- %@：约 %u 秒前，PID %u，会话 %@，轮次 %@",names[phase],ageTicks/10,activePID,e[@"Session"],e[@"Episode"]];
+        if(phase==KPWTraceDidAppear){
+            for(NSInteger j=(NSInteger)events.count-1;j>=0;j--){
+                if(j==(NSInteger)i)continue;
+                NSDictionary *w=events[(NSUInteger)j];
+                if([w[@"Session"] isEqual:e[@"Session"]]&&[w[@"Episode"] isEqual:e[@"Episode"]]&&[w[@"Phase"] unsignedCharValue]==KPWTraceWillAppear&&[w[@"Age"] unsignedIntValue]>=[e[@"Age"] unsignedIntValue]){
+                    uint32_t gapTicks=kpw_two_trace_age_ticks([e[@"Time"] unsignedIntValue],[w[@"Time"] unsignedIntValue]);
+                    if(gapTicks<=KPW_TRACE_CPU_INTERVAL_MAX_TICKS)[out appendFormat:@"；Will/Did 两个 UIKit 回调相差约 %u 毫秒",gapTicks*KPW_TRACE_TIME_QUANTUM_MS];
+                    break;
+                }
+            }
+        }else if(phase==KPWTraceCPU){
+            if(status==KPWTraceCPUApproximate&&[e[@"CPU"] unsignedCharValue]<=100)
+                [out appendFormat:@"；整机平均忙碌度约 %@%%（不是具体 App，且可能读取到内核缓存）",e[@"CPU"]];
+            else if(status==KPWTraceCPUUnavailable)[out appendString:@"；整机 CPU 计数不可用"];
+            else [out appendString:@"；CPU 暂不可判（短区间、计数未变或可能是缓存，不当成 0%%）"];
+        }
+    }
+    [out appendString:@"\n只保存进程号和回调时点，不记输入、App 名称或文件内容；以系统有限状态项暂存，不创建共享日志文件或 SQLite 锁。即使开关关闭，目标键盘启动仍会加载诊断库；开启后 Hook/CPU 采样还会增加工作量。父类回调可能漏掉不调用父类的键盘重写。实际影响未经真机测量；超过一小时的线索会被报告忽略。"];
+    return out;
+}
+static uint32_t kpw_two_traceNowTicks(void) {
+    static mach_timebase_info_data_t scale;static dispatch_once_t once;
+    dispatch_once(&once,^{(void)mach_timebase_info(&scale);});
+    uint64_t t=mach_continuous_time();return scale.denom?(uint32_t)(((__uint128_t)t*scale.numer/scale.denom)/100000000u):(uint32_t)(t/100000000u);
 }
 NSString *kpw_two_diagnose(NSDictionary *v,NSDictionary *s,BOOL detailed) {
     NSString *target=kpw_two_cleanID(v[@"KeyboardBundleID"]);
@@ -168,7 +252,8 @@ NSString *kpw_two_diagnose(NSDictionary *v,NSDictionary *s,BOOL detailed) {
         if ([s[@"IOFailed"] boolValue]) [out appendString:@"\n曾有日志写入失败，记录可能不完整。"];
         if ([s[@"Exit"] isKindOfClass:NSString.class]) [out appendFormat:@"\n%@",s[@"Exit"]];
     }
-    if (!detailed || !logging) return out;
+    if (!detailed) return out;
+    if (!logging) { [out appendString:kpw_two_keyboardTraceSummary([v[@"KeyboardTrace"] boolValue])]; return out; }
     NSString *dir=kpw_two_dir(NO);
     [out appendString:kpw_two_prior(target)];
     [out appendString:kpw_two_legacyFiles(target)];
@@ -193,5 +278,6 @@ NSString *kpw_two_diagnose(NSDictionary *v,NSDictionary *s,BOOL detailed) {
         if (lines.count>40) [lines removeObjectsInRange:NSMakeRange(0,lines.count-40)];
         [out appendFormat:@"\n最近过程（按时间排列）\n%@",[lines componentsJoinedByString:@"\n"]];
     }
+    [out appendString:kpw_two_keyboardTraceSummary([v[@"KeyboardTrace"] boolValue])];
     return out;
 }
