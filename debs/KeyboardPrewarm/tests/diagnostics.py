@@ -22,10 +22,28 @@ check('matching receipts',all('s[@"'+k+'"]' in J for k in ['Target','Revision','
 check('trace protocol scope',all(x in P('KeyboardPrewarmKeyboardTrace/KeyboardPrewarmKeyboardTrace.plist').read_text() for x in ['com.tencent.wetype.keyboard','<key>Bundles</key>']))
 T=P('KeyboardPrewarmKeyboardTrace/KeyboardPrewarmKeyboardTrace.xm').read_text()
 check('trace only UIInputViewController base','class_getInstanceMethod(view,sels[i])' in T and 'objc_getClass("UIInputViewController")' in T and 'objc_getClassList' not in T)
-check('trace event session and ACK match','kpw_two_trace_session(raw)!=activeSession' in J and 'kpw_two_trace_ack_session(ackState)' in J)
+H=P('Sources/KeyboardPrewarmTraceProtocol.h').read_text()
+report=J.split('NSString *kpw_two_keyboardTraceSummary(BOOL enabled) {',1)[1].split('[events sortUsingComparator:',1)[0]
+check('trace event and marker match ACK',all(x in H for x in ('kpw_two_trace_session(raw)!=session','kpw_two_trace_session(load)!=session','kpw_two_trace_ack_session(ack)')))
+check('all slots before expiry',report.index('traceSlots[i]=raw;')<report.index('uint32_t now=kpw_two_traceNowTicks();')<report.index('kpw_two_trace_report_item(now,hasAck?ackState:0,traceSlots,i)')<report.index('if(decision!=KPWTraceShow)continue;')<report.index('[events addObject:'))
+check('one filter only','kpw_two_trace_recent(' not in report and 'removeObject' not in report and report.count('[events addObject:')==1)
+check('load as fixed reference','kpw_two_traceWrite(0,kpw_two_traceSession,KPWTraceExtensionLoad,kpw_two_traceConstructorTicks,KPWTraceNoCPU,KPW_TRACE_CPU_UNKNOWN)' in T and 'kpw_two_trace_slot(0,KPWTraceExtensionLoad)' in H)
 check('trace sensitive reads absent',not re.search(r'writeToFile|open[(]|sqlite|UIPasteboard|textDocumentProxy|documentContext',T,re.I))
 check('diagnostic parity',all('kpw_two_diagnose(' in s for s in [D,U]) and 'UIPasteboardOptionLocalOnly:@YES' in U and 'UIPasteboardOptionExpirationDate' in U)
 check('log targets',all('KeyboardPrewarmJournal.m' in P(p+'/Makefile').read_text() for p in ['KeyboardPrewarmPrefs','Diagnostic']))
+# These settings have to come from the project, not from a syntax-check command.
+def active_lines(path):
+    return [s for line in P(path).read_text().splitlines() if (s:=line.split('#',1)[0].strip())]
+shared=active_lines('KeyboardPrewarmBuild.mk')
+check('target and release',all(shared.count(x)==1 for x in ('ARCHS = arm64e','SDKVERSION = 15.5','TARGET = iphone:clang:15.5:15.0','FINALPACKAGE = 1')))
+check('ARC from shared flags',len([x for x in shared if x.startswith('KPW_FLAGS = ') and '-fobjc-arc' in x.split()])==1 and '-fno-objc-arc' not in ' '.join(shared))
+for folder,kind,unit in [('.','TWEAK','KeyboardPrewarm'),('Diagnostic','TOOL','kpw-diagnose'),('KeyboardPrewarmPrefs','BUNDLE','KeyboardPrewarmPrefs'),('KeyboardPrewarmKeyboardTrace','TWEAK','KeyboardPrewarmKeyboardTrace')]:
+    mk=active_lines(P(folder)/'Makefile')
+    prefix='' if folder=='.' else '../'
+    check(unit+' shared settings first',mk[:2]==['include '+prefix+'KeyboardPrewarmBuild.mk','include $(THEOS)/makefiles/common.mk'])
+    check(unit+' consumes flags',kind+'_NAME = '+unit in mk and [x.split()[:3] for x in mk if x.startswith(unit+'_CFLAGS ')]==[[unit+'_CFLAGS','=','$(KPW_FLAGS)']] and unit+'_LDFLAGS = $(KPW_LINK)' in mk)
+    check(unit+' no local override',not any(re.match(r'(ARCHS|SDKVERSION|TARGET|KPW_FLAGS|KPW_LINK)\b',x) or '-fno-objc-arc' in x for x in mk))
+check('subprojects participating','SUBPROJECTS += KeyboardPrewarmPrefs Diagnostic KeyboardPrewarmKeyboardTrace' in active_lines('Makefile'))
 for f in P('.').rglob('*.py'):ast.parse(f.read_text())
 for f in P('.').rglob('*'):
     if f.suffix not in ('.h','.m','.xm','.c'):continue

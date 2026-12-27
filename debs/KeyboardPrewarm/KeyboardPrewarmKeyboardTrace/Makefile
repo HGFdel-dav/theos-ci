@@ -1,4 +1,4 @@
-#include ../KeyboardPrewarmBuild.mk
+include ../KeyboardPrewarmBuild.mk
 include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = KeyboardPrewarmKeyboardTrace
 KeyboardPrewarmKeyboardTrace_FILES = KeyboardPrewarmKeyboardTrace.xm

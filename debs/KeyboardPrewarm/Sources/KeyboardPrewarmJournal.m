@@ -167,12 +167,12 @@ BOOL kpw_two_traceSettings(BOOL enabled) {
     return notify_post(KPW_TRACE_CONTROL)==NOTIFY_STATUS_OK;
 }
 NSString *kpw_two_keyboardTraceSummary(BOOL enabled) {
-    uint32_t now=kpw_two_traceNowTicks();uint64_t ackState=0;int ackToken=NOTIFY_TOKEN_INVALID;
+    uint64_t ackState=0;int ackToken=NOTIFY_TOKEN_INVALID;
     BOOL hasAck=notify_register_check(KPW_TRACE_ACK,&ackToken)==NOTIFY_STATUS_OK;
     if(hasAck){hasAck=notify_get_state(ackToken,&ackState)==NOTIFY_STATUS_OK;notify_cancel(ackToken);}
     uint32_t ackCode=hasAck?kpw_two_trace_ack_code(ackState):0;
     uint16_t activePID=hasAck?kpw_two_trace_ack_pid(ackState):0;
-    uint8_t activeSession=hasAck?kpw_two_trace_ack_session(ackState):0;
+    uint64_t traceSlots[KPW_TRACE_SLOT_COUNT]={0};
     uint16_t hookCount=hasAck?kpw_two_trace_ack_hooks(ackState):0;
     NSString *ackText=@"未读到键盘扩展回执";
     if(hasAck && ackCode==KPW_TRACE_ACK_ON)ackText=enabled?[NSString stringWithFormat:@"最近一次扩展回执为开启（PID %u，Hook 原始实现读回数 %u）",activePID,hookCount]:@"最近一次扩展回执曾开启；当前设置关闭，这可能是旧进程状态";
@@ -185,18 +185,19 @@ NSString *kpw_two_keyboardTraceSummary(BOOL enabled) {
         if(notify_register_check(name.UTF8String,&token)!=NOTIFY_STATUS_OK){denied++;continue;}
         uint64_t raw=0;uint32_t rc=notify_get_state(token,&raw);notify_cancel(token);
         if(rc!=NOTIFY_STATUS_OK){denied++;continue;}
-        if(!kpw_two_trace_valid(raw))continue;
+        traceSlots[i]=raw;
+    }
+    // A callback may occupy a lower slot than the session's load marker.
+    // Read each fixed slot once, then evaluate all rows against the same clock.
+    uint32_t now=kpw_two_traceNowTicks();
+    for(uint32_t i=0;i<KPW_TRACE_SLOT_COUNT;i++){
+        int decision=kpw_two_trace_report_item(now,hasAck?ackState:0,traceSlots,i);
+        if(decision==KPWTraceExpired)stale++;
+        if(decision!=KPWTraceShow)continue;
+        uint64_t raw=traceSlots[i];
         uint32_t stamp=kpw_two_trace_uptime_ticks(raw),age=kpw_two_trace_age_ticks(now,stamp);
-        if(!kpw_two_trace_recent(now,stamp)){stale++;continue;}
-        if(!hasAck || !activePID || kpw_two_trace_session(raw)!=activeSession)continue;
         [events addObject:@{@"Episode":@(kpw_two_trace_episode(raw)),@"Session":@(kpw_two_trace_session(raw)),
             @"Phase":@(kpw_two_trace_phase(raw)),@"Status":@(kpw_two_trace_status(raw)),@"Time":@(stamp),@"Age":@(age),@"CPU":@(kpw_two_trace_cpu(raw))}];
-    }
-    uint32_t startAge=UINT32_MAX;BOOL hasCurrentConstructor=NO;
-    for(NSDictionary *e in events)if([e[@"Phase"] unsignedCharValue]==KPWTraceExtensionLoad){startAge=[e[@"Age"] unsignedIntValue];hasCurrentConstructor=YES;break;}
-    for(NSInteger i=(NSInteger)events.count-1;i>=0;i--){
-        NSDictionary *e=events[(NSUInteger)i];
-        if(!hasCurrentConstructor || [e[@"Age"] unsignedIntValue]>startAge){[events removeObjectAtIndex:(NSUInteger)i];stale++;}
     }
     if(!events.count){
         if(!enabled)return [NSString stringWithFormat:@"\n\n微信键盘自动记录：当前关闭。%@。最近一小时没有这次扩展会话留下的可读事件。",ackText];

@@ -26,5 +26,41 @@ int main(void) {
     assert(kpw_two_trace_ack_is(ack,65530,255,KPW_TRACE_ACK_ON));
     assert(!kpw_two_trace_ack_is(ack,65529,255,KPW_TRACE_ACK_ON));
     assert(kpw_two_trace_ack_hooks(ack)==4 && kpw_two_trace_ack_code(ack)==KPW_TRACE_ACK_ON);
+
+    // Exercise the actual report filter. Use an event in a lower slot than
+    // the load marker, and a now value just after a 32-bit clock rollover.
+    uint64_t slots[KPW_TRACE_SLOT_COUNT]={0};
+    uint32_t now=5u,load=kpw_two_trace_slot(0,KPWTraceExtensionLoad);
+    uint32_t event=kpw_two_trace_slot(3,KPWTraceDidAppear);
+    assert(event<load);
+    slots[event]=kpw_two_trace_pack(KPWTraceDidAppear,KPWTraceNoCPU,255,3,now-10u,127);
+    assert(kpw_two_trace_report_item(now,ack,slots,event)==KPWTraceSkip);
+    slots[load]=kpw_two_trace_pack(KPWTraceExtensionLoad,KPWTraceNoCPU,255,0,now-36000u,127);
+    assert(kpw_two_trace_report_item(now,ack,slots,load)==KPWTraceShow);
+    assert(kpw_two_trace_report_item(now,ack,slots,event)==KPWTraceShow);
+    slots[load]=kpw_two_trace_pack(KPWTraceExtensionLoad,KPWTraceNoCPU,255,0,now-36001u,127);
+    assert(kpw_two_trace_report_item(now,ack,slots,load)==KPWTraceSkip);
+    assert(kpw_two_trace_report_item(now,ack,slots,event)==KPWTraceShow);
+    slots[load]=kpw_two_trace_pack(KPWTraceExtensionLoad,KPWTraceNoCPU,255,0,now-57710u,127);
+    assert(kpw_two_trace_report_item(now,ack,slots,load)==KPWTraceSkip);
+    assert(kpw_two_trace_report_item(now,ack,slots,event)==KPWTraceShow);
+    assert(kpw_two_trace_report_item(now,0,slots,event)==KPWTraceSkip);
+    assert(kpw_two_trace_report_item(now,ack,slots,KPW_TRACE_SLOT_COUNT)==KPWTraceSkip);
+    assert(kpw_two_trace_report_item(now,kpw_two_trace_ack_pack(17,255,4,KPW_TRACE_ACK_OFF),slots,event)==KPWTraceShow);
+    assert(kpw_two_trace_report_item(now,kpw_two_trace_ack_pack(17,255,4,KPW_TRACE_ACK_ERROR),slots,event)==KPWTraceSkip);
+    assert(kpw_two_trace_report_item(now,kpw_two_trace_ack_pack(0,255,4,KPW_TRACE_ACK_ON),slots,event)==KPWTraceSkip);
+    slots[event]=kpw_two_trace_pack(KPWTraceDidAppear,KPWTraceNoCPU,255,3,now-36000u,127);
+    assert(kpw_two_trace_report_item(now,ack,slots,event)==KPWTraceShow);
+    slots[event]=kpw_two_trace_pack(KPWTraceDidAppear,KPWTraceNoCPU,255,3,now-36001u,127);
+    assert(kpw_two_trace_report_item(now,ack,slots,event)==KPWTraceExpired);
+    slots[event]=kpw_two_trace_pack(KPWTraceDidAppear,KPWTraceNoCPU,254,3,now,127);
+    assert(kpw_two_trace_report_item(now,ack,slots,event)==KPWTraceSkip);
+    slots[event]=kpw_two_trace_pack(KPWTraceDidAppear,KPWTraceNoCPU,255,3,now-10u,127);
+    slots[load]=kpw_two_trace_pack(KPWTraceExtensionLoad,KPWTraceNoCPU,254,0,now-57710u,127);
+    assert(kpw_two_trace_report_item(now,ack,slots,event)==KPWTraceSkip);
+    slots[load]=kpw_two_trace_pack(KPWTraceExtensionLoad,KPWTraceNoCPU,255,0,now-9u,127);
+    assert(kpw_two_trace_report_item(now,ack,slots,event)==KPWTraceSkip);
+    slots[load]=kpw_two_trace_pack(KPWTraceExtensionLoad,KPWTraceNoCPU,255,0,now+1u,127);
+    assert(kpw_two_trace_report_item(now,ack,slots,event)==KPWTraceSkip);
     return 0;
 }

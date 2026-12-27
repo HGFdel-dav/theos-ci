@@ -81,3 +81,33 @@ static inline int kpw_two_trace_cpu_window_ok(uint32_t sampleTicks,uint32_t nowT
 static inline uint32_t kpw_two_trace_slot(uint8_t episode,uint8_t phase) {
     return ((uint32_t)(episode%3u)*6u+(uint32_t)phase);
 }
+
+// Use the same decision in the report and in the protocol tests. The load
+// marker bounds a session, even when it is too old to be a displayed row.
+enum { KPWTraceSkip=0, KPWTraceShow=1, KPWTraceExpired=2 };
+static inline int kpw_two_trace_report_item(uint32_t now,uint64_t ack,
+                                            const uint64_t slots[KPW_TRACE_SLOT_COUNT],uint32_t i) {
+    if (i>=KPW_TRACE_SLOT_COUNT) return KPWTraceSkip;
+    uint32_t code=kpw_two_trace_ack_code(ack);
+    uint8_t session=kpw_two_trace_ack_session(ack);
+    if (!kpw_two_trace_ack_pid(ack) || !session ||
+        (code!=KPW_TRACE_ACK_ON && code!=KPW_TRACE_ACK_OFF)) return KPWTraceSkip;
+    uint32_t loadSlot=kpw_two_trace_slot(0,KPWTraceExtensionLoad);
+    uint64_t load=slots[loadSlot];
+    if (!kpw_two_trace_valid(load) || kpw_two_trace_session(load)!=session ||
+        kpw_two_trace_phase(load)!=KPWTraceExtensionLoad || kpw_two_trace_episode(load)!=0 ||
+        kpw_two_trace_status(load)!=KPWTraceNoCPU || kpw_two_trace_cpu(load)!=KPW_TRACE_CPU_UNKNOWN)
+        return KPWTraceSkip;
+    uint32_t startAge=kpw_two_trace_age_ticks(now,kpw_two_trace_uptime_ticks(load));
+    // Unsigned subtraction handles wrap. Reject future/ambiguous markers.
+    if (startAge>0x7fffffffu) return KPWTraceSkip;
+    uint64_t raw=slots[i];
+    if (!kpw_two_trace_valid(raw) || kpw_two_trace_session(raw)!=session) return KPWTraceSkip;
+    uint8_t phase=kpw_two_trace_phase(raw),episode=kpw_two_trace_episode(raw);
+    if (i!=kpw_two_trace_slot(episode,phase) ||
+        (phase==KPWTraceExtensionLoad ? episode!=0 : episode==0)) return KPWTraceSkip;
+    uint32_t stamp=kpw_two_trace_uptime_ticks(raw);
+    if (kpw_two_trace_age_ticks(now,stamp)>startAge) return KPWTraceSkip;
+    if (!kpw_two_trace_recent(now,stamp)) return i==loadSlot ? KPWTraceSkip : KPWTraceExpired;
+    return KPWTraceShow;
+}
