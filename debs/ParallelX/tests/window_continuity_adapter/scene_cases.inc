@@ -45,6 +45,7 @@ static void ADSceneOwner(void) {
 static void ADSceneParkStable(void) {
  ADFixture *f=ADVisibleFixture();SBMainDisplaySceneManager *m=ADVisibleManager();
  f.context.visibilityParkPending=YES;f.context.visibilityParkSettled=NO;
+ PXWMVisibilityReconcile(f.context);
  PXWMVisibilityAfterParkWindow(f.window);
  CHECK(m.adds==0);CHECK(!f.context.visibilityOwned);
  CHECK([ADDetails.lastObject[@"visibilityGate"] unsignedIntValue]==PXWMVisibilityGateParkTransition);
