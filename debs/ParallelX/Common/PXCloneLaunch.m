@@ -446,6 +446,25 @@ static BOOL PXFullscreenOpen(id self, SEL command, id bundle) {
     return NO;
 }
 
+- (BOOL)foregroundVisibleHostedBridgeForBundle:(NSString *)bundle {
+    if (!NSThread.isMainThread || ![bundle isKindOfClass:NSString.class] || !bundle.length) return NO;
+    SEL foreground = NSSelectorFromString(@"foregroundScene:");
+    for (id bridge in _bridges.allObjects) {
+        @try {
+            id owner = PXLaunchObject(bridge, @"bundleID");
+            id scene = PXLaunchObject(bridge, @"scene");
+            if (![owner isKindOfClass:NSString.class] || ![owner isEqual:bundle] || !scene ||
+                !PXLaunchBool(bridge, @"hasHostedSurface") || !PXLaunchBridgeCoversScreen(bridge)) continue;
+            if (!PXCloneInstanceMethodMatches(bridge, foreground, @encode(BOOL), @[@"@"])) continue;
+            BOOL ok = PXCloneSendBool1(bridge, foreground, scene);
+            return ok;
+        } @catch (__unused NSException *exception) {
+            // A stale bridge is not a reason to touch SpringBoard's trusted path.
+        }
+    }
+    return NO;
+}
+
 - (NSArray *)currentOpeningCandidates {
     if (_openingBridge) return @[_openingBridge];
     NSMutableArray *matches = [NSMutableArray array];

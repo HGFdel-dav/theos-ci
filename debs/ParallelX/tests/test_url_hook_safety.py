@@ -87,58 +87,36 @@ class URLHookSourceSafety(unittest.TestCase):
         self.assertNotIn("shapes", sb)
         self.assertNotIn('@[@"@", @"@", @"@", @"@", @"@"]', sb)
 
-    def test_untrusted_activity_path_is_narrow_and_keeps_payment_on_old_router(self):
+    def test_untrusted_activity_path_never_calls_private_trusted_handler(self):
         source = body("PXHandleUntrustedWorkspaceRequest")
         self.assertIn("PXOrigUntrustedWorkspaceRequest", source)
-        self.assertIn("PXTryTrustedHostedSelfOpen", source)
         self.assertIn("paymentURLForRequest:request options:options", source)
-        gate = source.index("paymentURLForRequest:request options:options")
-        trusted = source.index("PXTryTrustedHostedSelfOpen")
         route = source.index("handleOpenRequest:request options:options proceed:proceed")
-        self.assertLess(gate, route)
-        self.assertLess(route, trusted)
-        self.assertIn("void (^proceed)(void)", source)
-        self.assertIn("PX_FORWARD_URL(PXOrigUntrustedWorkspaceRequest(self, command, request, options,", source)
-        self.assertEqual(source.count("PXOrigUntrustedWorkspaceRequest(self, command, request, options,"), 3)
-        self.assertIn("if (!NSThread.isMainThread || PXURLPaymentForwardDepth ||", source)
+        activity = source.index("foregroundVisibleHostedBridgeForBundle:bundle")
+        self.assertLess(source.index("paymentURLForRequest:request options:options"), route)
+        self.assertLess(route, activity)
+        self.assertIn("PX_FORWARD_PAYMENT(", source)
+        self.assertIn("PX_FORWARD_UNTRUSTED(", source)
         installer = body("PXInstallURLRoutingHook")
         self.assertIn("_handleUntrustedOpenRequestForApplication:options:activationSettings:origin:withResult:", installer)
-        self.assertIn("SBUNTRUSTEDHOOK installed", TWEAK)
-        self.assertIn("SBTRUSTED available", TWEAK)
+        self.assertNotIn("_handleTrustedOpenRequestForApplication:options:activationSettings:origin:withResult:", installer)
+        self.assertNotIn("PXTrustedWorkspace", TWEAK)
+        self.assertNotIn("PXTryTrustedHostedSelfOpen", TWEAK)
 
-    def test_payment_router_is_not_reentered_by_the_activity_exception(self):
-        normal = body("PXHandleWorkspaceRequest")
-        untrusted = body("PXHandleUntrustedWorkspaceRequest")
-        self.assertNotIn("PXTryTrustedHostedSelfOpen", normal)
-        self.assertLess(untrusted.index("paymentURLForRequest:request options:options"),
-                        untrusted.index("if (!NSThread.isMainThread"))
-        self.assertLess(untrusted.index("paymentURLForRequest:request options:options"),
-                        untrusted.index("handleOpenRequest:request options:options proceed:proceed"))
-        self.assertLess(untrusted.index("handleOpenRequest:request options:options proceed:proceed"),
-                        untrusted.index("PXTryTrustedHostedSelfOpen"))
-        self.assertIn("id ownedResult = [result copy];", untrusted)
-        self.assertIn("PXURLPaymentForwardDepth ||", untrusted)
-        self.assertIn("PXURLTrustedForwardDepth || PXURLUntrustedForwardDepth", untrusted)
-        self.assertIn("PX_FORWARD_PAYMENT(", untrusted)
-        self.assertIn("PX_FORWARD_TRUSTED(", TWEAK)
-        self.assertIn("PX_FORWARD_UNTRUSTED(", untrusted)
-        common_gate = normal.split("if (!NSThread.isMainThread",1)[1].split("{",1)[0]
-        self.assertIn("PXURLTrustedForwardDepth || PXURLUntrustedForwardDepth", common_gate)
-
-        helper = TWEAK.split("static BOOL PXTryTrustedHostedSelfOpen",1)[1].split("static void PXHandleUntrustedWorkspaceRequest",1)[0]
-        source = helper.index("PXTrustedOriginBundle(origin)")
-        equal = helper.index("[sourceBundle isEqualToString:bundle]")
-        visible = helper.index("hasVisibleHostedBridgeForBundle:bundle")
-        call = helper.index("PXOrigTrustedWorkspaceRequest(self, PXTrustedWorkspaceSelector")
-        self.assertLess(source,equal)
-        origin_helper = TWEAK.split("static NSString *PXTrustedOriginBundle",1)[1].split("static id PXTrustedApplicationForRequest",1)[0]
-        self.assertIn('NSClassFromString(@"SBActivityAttribution")', origin_helper)
-        self.assertIn('isKindOfClass:attributionClass', origin_helper)
-        self.assertIn('NSSelectorFromString(@"pid")', origin_helper)
-        self.assertLess(equal,visible)
-        self.assertLess(visible,call)
-        self.assertIn("return NO", helper)
-        self.assertNotIn("openURL:", helper)
+    def test_activity_foregrounds_only_the_existing_visible_same_app_bridge(self):
+        source = body("PXHandleUntrustedWorkspaceRequest")
+        self.assertIn("PXActivityBundleForRequest(request)", source)
+        self.assertIn("PXActivityOriginBundle(origin)", source)
+        self.assertIn("[bundle isEqualToString:sourceBundle]", source)
+        self.assertIn("foregroundVisibleHostedBridgeForBundle:bundle", source)
+        self.assertIn("PXOrigUntrustedWorkspaceRequest(self, command, request, options,", source)
+        launch = (Path(__file__).resolve().parents[1] / "Common/PXCloneLaunch.m").read_text()
+        helper = launch.split("- (BOOL)foregroundVisibleHostedBridgeForBundle:",1)[1].split("- (NSArray *)currentOpeningCandidates",1)[0]
+        self.assertIn('NSSelectorFromString(@"foregroundScene:")', helper)
+        self.assertIn('PXCloneInstanceMethodMatches(bridge, foreground, @encode(BOOL), @[@"@"])', helper)
+        self.assertLess(helper.index('PXLaunchBridgeCoversScreen(bridge)'), helper.index('PXCloneSendBool1(bridge, foreground, scene)'))
+        self.assertNotIn("applicationWithBundleIdentifier:", helper)
+        self.assertNotIn("_handleTrustedOpenRequestForApplication:", TWEAK)
 
     def test_core_and_optional_fb_have_full_abi_gates(self):
         source = body("PXInstallURLRoutingHook")

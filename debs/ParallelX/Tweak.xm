@@ -242,7 +242,6 @@ static void PXContainerSettingsChanged(id self, SEL command, id container, id bu
 // It expires on return (including exceptions), never on a timer or another process.
 static NSUInteger PXURLForwardDepth;
 static NSUInteger PXURLPaymentForwardDepth;
-static NSUInteger PXURLTrustedForwardDepth;
 static NSUInteger PXURLUntrustedForwardDepth;
 #define PX_FORWARD_URL(expression) do { \
     BOOL pxMainForward = NSThread.isMainThread; \
@@ -257,7 +256,6 @@ static NSUInteger PXURLUntrustedForwardDepth;
     @finally { if (pxMainTagged) --counter; } \
 } while (0)
 #define PX_FORWARD_PAYMENT(expression) PX_FORWARD_TAGGED(PXURLPaymentForwardDepth, expression)
-#define PX_FORWARD_TRUSTED(expression) PX_FORWARD_TAGGED(PXURLTrustedForwardDepth, expression)
 #define PX_FORWARD_UNTRUSTED(expression) PX_FORWARD_TAGGED(PXURLUntrustedForwardDepth, expression)
 
 typedef void (*PXOpenRequestIMP)(id, SEL, id, id, id);
@@ -266,13 +264,10 @@ typedef void (*PXOpenURLCoreIMP)(id, SEL, id, BOOL, BOOL, id, id, id);
 static PXOpenRequestIMP PXOrigHandleOpenRequest;
 static PXWorkspaceRequestIMP PXOrigWorkspaceRequest;
 static PXWorkspaceRequestIMP PXOrigUntrustedWorkspaceRequest;
-static PXWorkspaceRequestIMP PXOrigTrustedWorkspaceRequest;
-static SEL PXTrustedWorkspaceSelector;
 static PXOpenURLCoreIMP PXOrigOpenURLCore;
 static BOOL PXServiceRequestInstalled;
 static BOOL PXWorkspaceRequestInstalled;
 static BOOL PXUntrustedWorkspaceRequestInstalled;
-static BOOL PXTrustedWorkspaceRequestInstalled;
 static BOOL PXOpenURLCoreInstalled;
 
 // Private callback argument signatures are unknown. A confirmed @? is copied
@@ -296,15 +291,15 @@ static void PXHandleOpenRequest(id self, SEL command, id service, id request, id
     proceed();
 }
 
-static id PXTrustedApplicationForPID(int pid) {
+static id PXActivityApplicationForPID(int pid) {
     if (pid <= 1 || !NSThread.isMainThread) return nil;
-    Class controllerClass = NSClassFromString(@"SBApplicationController");
-    if (!controllerClass) return nil;
+    Class cls = NSClassFromString(@"SBApplicationController");
+    if (!cls) return nil;
     id controller = nil;
     for (NSString *name in @[@"sharedInstanceIfExists", @"sharedInstance"]) {
-        SEL shared = NSSelectorFromString(name);
-        if (!PXCloneClassMethodMatches(controllerClass, shared, @encode(id), @[], NULL)) continue;
-        @try { controller = PXCloneSendId((id)controllerClass, shared); }
+        SEL selector = NSSelectorFromString(name);
+        if (!PXCloneClassMethodMatches(cls, selector, @encode(id), @[], NULL)) continue;
+        @try { controller = PXCloneSendId((id)cls, selector); }
         @catch (__unused NSException *exception) { controller = nil; }
         if (controller) break;
     }
@@ -316,11 +311,11 @@ static id PXTrustedApplicationForPID(int pid) {
     @catch (__unused NSException *exception) { return nil; }
 }
 
-static NSString *PXTrustedOriginBundle(id origin) {
+static NSString *PXActivityOriginBundle(id origin) {
     if (!origin || !NSThread.isMainThread) return nil;
     SEL bundleSelector = NSSelectorFromString(@"bundleIdentifier");
-    Class attributionClass = NSClassFromString(@"SBActivityAttribution");
-    if (attributionClass && [origin isKindOfClass:attributionClass] &&
+    Class attribution = NSClassFromString(@"SBActivityAttribution");
+    if (attribution && [origin isKindOfClass:attribution] &&
         PXCloneInstanceMethodMatches(origin, bundleSelector, @encode(id), @[])) {
         @try {
             id bundle = PXCloneSendId(origin, bundleSelector);
@@ -332,72 +327,22 @@ static NSString *PXTrustedOriginBundle(id origin) {
     int pid = 0;
     @try { pid = ((int (*)(id, SEL))objc_msgSend)(origin, pidSelector); }
     @catch (__unused NSException *exception) { return nil; }
-    id sourceApplication = PXTrustedApplicationForPID(pid);
-    if (!sourceApplication) return nil;
-    if (!PXCloneInstanceMethodMatches(sourceApplication, bundleSelector, @encode(id), @[])) return nil;
+    id app = PXActivityApplicationForPID(pid);
+    if (!app || !PXCloneInstanceMethodMatches(app, bundleSelector, @encode(id), @[])) return nil;
     @try {
-        id bundle = PXCloneSendId(sourceApplication, bundleSelector);
+        id bundle = PXCloneSendId(app, bundleSelector);
         return [bundle isKindOfClass:NSString.class] && [(NSString *)bundle length] ? bundle : nil;
     } @catch (__unused NSException *exception) { return nil; }
 }
 
-static id PXTrustedApplicationForRequest(id request, NSString **bundleOut) {
-    if (!request || !NSThread.isMainThread) return nil;
-    NSString *bundle = nil;
-    if ([request isKindOfClass:NSString.class]) {
-        bundle = (NSString *)request;
-    } else {
-        SEL bundleSelector = NSSelectorFromString(@"bundleIdentifier");
-        if (!PXCloneInstanceMethodMatches(request, bundleSelector, @encode(id), @[])) return nil;
-        @try {
-            id value = PXCloneSendId(request, bundleSelector);
-            if (![value isKindOfClass:NSString.class]) return nil;
-            bundle = value;
-        } @catch (__unused NSException *exception) { return nil; }
-    }
-    if (!bundle.length) return nil;
-    Class controllerClass = NSClassFromString(@"SBApplicationController");
-    if (!controllerClass) return nil;
-    id controller = nil;
-    for (NSString *name in @[@"sharedInstanceIfExists", @"sharedInstance"]) {
-        SEL shared = NSSelectorFromString(name);
-        if (!PXCloneClassMethodMatches(controllerClass, shared, @encode(id), @[], NULL)) continue;
-        @try { controller = PXCloneSendId((id)controllerClass, shared); }
-        @catch (__unused NSException *exception) { controller = nil; }
-        if (controller) break;
-    }
-    if (!controller) return nil;
-    SEL lookup = NSSelectorFromString(@"applicationWithBundleIdentifier:");
-    if (!PXCloneInstanceMethodMatches(controller, lookup, @encode(id), @[@"@"])) return nil;
+static NSString *PXActivityBundleForRequest(id request) {
+    if ([request isKindOfClass:NSString.class] && [(NSString *)request length]) return request;
+    SEL selector = NSSelectorFromString(@"bundleIdentifier");
+    if (!PXCloneInstanceMethodMatches(request, selector, @encode(id), @[])) return nil;
     @try {
-        id application = PXCloneSendId1(controller, lookup, bundle);
-        if (!application) return nil;
-        if (bundleOut) *bundleOut = bundle;
-        return application;
+        id value = PXCloneSendId(request, selector);
+        return [value isKindOfClass:NSString.class] && [(NSString *)value length] ? value : nil;
     } @catch (__unused NSException *exception) { return nil; }
-}
-
-static BOOL PXTryTrustedHostedSelfOpen(id self, id request, id options,
-                                       id settings, id origin, id result) {
-    if (!PXOrigTrustedWorkspaceRequest || !PXTrustedWorkspaceSelector ||
-        !NSThread.isMainThread || PXURLPaymentForwardDepth || PXURLTrustedForwardDepth ||
-        PXURLUntrustedForwardDepth || !request) return NO;
-    @try {
-        NSString *bundle = nil;
-        id application = PXTrustedApplicationForRequest(request, &bundle);
-        if (!application || !bundle.length) return NO;
-        NSString *sourceBundle = PXTrustedOriginBundle(origin);
-        if (!sourceBundle || ![sourceBundle isEqualToString:bundle]) return NO;
-        if (![PXCloneLaunchController.shared hasVisibleHostedBridgeForBundle:bundle]) return NO;
-        id ownedResult = [result copy];
-        [PXCloneProbe log:@"SBREQ trusted_self source_and_target_match=1"];
-        PX_FORWARD_TRUSTED(PXOrigTrustedWorkspaceRequest(self, PXTrustedWorkspaceSelector,
-                                                        application, options, settings, origin, ownedResult));
-        return YES;
-    } @catch (NSException *exception) {
-        [PXCloneProbe log:@"SBREQ trusted_self_exception class=%@", exception.class];
-        return NO;
-    }
 }
 
 static void PXHandleUntrustedWorkspaceRequest(id self, SEL command, id request, id options,
@@ -405,16 +350,15 @@ static void PXHandleUntrustedWorkspaceRequest(id self, SEL command, id request, 
     if (!PXOrigUntrustedWorkspaceRequest) return;
     [PXCloneProbe log:@"SBUNTRUSTED hit class=%@", NSStringFromClass([request class])];
     NSURL *paymentURL = [PXCloneURLRouter paymentURLForRequest:request options:options];
-    if (!NSThread.isMainThread || PXURLPaymentForwardDepth ||
-        PXURLTrustedForwardDepth || PXURLUntrustedForwardDepth) {
+    if (!NSThread.isMainThread || PXURLPaymentForwardDepth || PXURLUntrustedForwardDepth) {
         PX_FORWARD_URL(PXOrigUntrustedWorkspaceRequest(self, command, request, options,
                                                        settings, origin, result));
         return;
     }
 
-    // When this is the outer request (rather than a reentry from another hook),
-    // keep the same verified payment chooser and pass its selected URL through
-    // this original entry exactly once.
+    // Keep the existing payment chooser untouched. Its original request is
+    // forwarded under a dedicated depth marker so nested callbacks cannot
+    // create a second chooser.
     if (paymentURL) {
         id ownedResult = [result copy];
         void (^proceed)(void) = ^{
@@ -427,12 +371,28 @@ static void PXHandleUntrustedWorkspaceRequest(id self, SEL command, id request, 
         return;
     }
 
-    // The activity exception is only for a same-app request whose source
-    // identity and currently visible hosted bridge both agree.
-    if (!PXTryTrustedHostedSelfOpen(self, request, options, settings, origin, result)) {
+    // Never call SpringBoard's private trusted handler. Instead ask the
+    // already-hosted bridge to foreground its own scene through ParallelX's
+    // verified vendor method, then let the original untrusted path continue.
+    NSString *bundle = PXActivityBundleForRequest(request);
+    NSString *sourceBundle = PXActivityOriginBundle(origin);
+    BOOL sameApplication = bundle.length && sourceBundle.length && [bundle isEqualToString:sourceBundle];
+    BOOL foregrounded = sameApplication &&
+        [PXCloneLaunchController.shared foregroundVisibleHostedBridgeForBundle:bundle];
+    [PXCloneProbe log:@"SBUNTRUSTED existing_host_foreground same=%d ok=%d", (int)sameApplication, (int)foregrounded];
+    if (!foregrounded) {
         PX_FORWARD_UNTRUSTED(PXOrigUntrustedWorkspaceRequest(self, command, request, options,
                                                              settings, origin, result));
+        return;
     }
+
+    id ownedResult = [result copy];
+    [PXCloneProbe log:@"SBUNTRUSTED existing_host_foreground=1"];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 180 * NSEC_PER_MSEC),
+                   dispatch_get_main_queue(), ^{
+        PX_FORWARD_UNTRUSTED(PXOrigUntrustedWorkspaceRequest(self, command, request, options,
+                                                             settings, origin, ownedResult));
+    });
 }
 
 
@@ -443,7 +403,7 @@ static void PXHandleWorkspaceRequest(id self, SEL command, id request, id option
         [options isKindOfClass:NSDictionary.class]
             ? [[(NSDictionary *)options allKeys] componentsJoinedByString:@","] : @"(nodict)"];
     NSURL *paymentURL = [PXCloneURLRouter paymentURLForRequest:request options:options];
-    if (!NSThread.isMainThread || PXURLTrustedForwardDepth || PXURLUntrustedForwardDepth ||
+    if (!NSThread.isMainThread || PXURLUntrustedForwardDepth ||
         (PXURLForwardDepth && (PXURLPaymentForwardDepth || !paymentURL))) {
         PX_FORWARD_URL(PXOrigWorkspaceRequest(self, command, request, options, settings, origin, result));
         return;
@@ -490,18 +450,6 @@ static BOOL PXInstallURLRoutingHook(void) {
             PXOrigWorkspaceRequest = (PXWorkspaceRequestIMP)original;
             PXWorkspaceRequestInstalled = YES;
             [PXCloneProbe log:@"SBHOOK installed"];
-        }
-    }
-    if (!PXTrustedWorkspaceRequestInstalled) {
-        SEL selector = NSSelectorFromString(@"_handleTrustedOpenRequestForApplication:options:activationSettings:origin:withResult:");
-        Class cls = PXClassDeclaringSelector(selector, @encode(void), @[@"@", @"@", @"@", @"@", @"@?"]);
-        Method method = cls ? class_getInstanceMethod(cls, selector) : NULL;
-        IMP implementation = method ? method_getImplementation(method) : NULL;
-        if (cls && implementation) {
-            PXOrigTrustedWorkspaceRequest = (PXWorkspaceRequestIMP)implementation;
-            PXTrustedWorkspaceSelector = selector;
-            PXTrustedWorkspaceRequestInstalled = YES;
-            [PXCloneProbe log:@"SBTRUSTED available"];
         }
     }
     if (!PXUntrustedWorkspaceRequestInstalled) {

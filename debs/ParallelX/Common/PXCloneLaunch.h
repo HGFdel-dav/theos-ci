@@ -10,6 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)installNativeHooks;
 @property(nonatomic, readonly, getter=isBusy) BOOL busy;
 - (BOOL)hasVisibleHostedBridgeForBundle:(NSString *)bundle;
+- (BOOL)foregroundVisibleHostedBridgeForBundle:(NSString *)bundle;
 - (void)requestBundle:(NSString *)bundle container:(NSString *)container;
 @end
 
