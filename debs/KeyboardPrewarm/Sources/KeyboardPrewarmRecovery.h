@@ -29,7 +29,7 @@ static inline int kpw_two_unsafe(const KPWRecovery *r,double now,int hot) {
 static inline double kpw_two_preflightDelay(double now,int blocked,double memoryUntil,double heatUntil,
                                              double quietUntil,double limitUntil) {
     if (blocked) return -1;
-    double due=now+0.02;
+    double due=now+0.25;
     if (due<memoryUntil) due=memoryUntil;
     if (due<heatUntil) due=heatUntil;
     if (due<quietUntil) due=quietUntil;

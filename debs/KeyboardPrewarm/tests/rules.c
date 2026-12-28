@@ -32,7 +32,7 @@ static void recoveryCases(void) {
     assert(kpw_two_due(&r,1090,0,0,1900,1150,1100)==-1);
     assert(kpw_two_due(&r,1900,1,1,0,0,0)==-1);
     assert(kpw_two_due(&r,1900,1,0,0,0,0)==1903);
-    assert(kpw_two_preflightDelay(100,0,0,0,0,0)>0.019 && kpw_two_preflightDelay(100,0,0,0,0,0)<0.021);
+    assert(kpw_two_preflightDelay(100,0,0,0,0,0)>0.249 && kpw_two_preflightDelay(100,0,0,0,0,0)<0.251);
     assert(kpw_two_preflightDelay(100,1,0,0,0,0)==-1);
     assert(kpw_two_preflightDelay(100,0,100.5,0,0,0)>0.49 && kpw_two_preflightDelay(100,0,100.5,0,0,0)<0.51);
     assert(kpw_two_preflightDelay(100,0,130,0,0,0)==30);

@@ -54,6 +54,12 @@ def routing(co,quiet):
     assert 'foregroundRunning=NO' in co[co.index('static void kpw_two_found('):co.index('static BOOL kpw_two_preflightOK(')]
     assert 'pid>0' in pre and 'pid<0' in pre and 'kpw_two_readAhead(path,stop)' in pre
     assert 'kpw_two_preflightDelay' in pre and 'kpw_two_pid(path)' in pre and 'kpw_two_finishPreflight' in pre
+    first=pre.index('pid=kpw_two_pid(path);')
+    second=pre.index('pid_t before=stop() ? -1 : kpw_two_pid(path);')
+    read=pre.index('kpw_two_readAhead(path,stop)')
+    third=pre.index('pid_t after=before>0 ? before : (stop() ? -1 : kpw_two_pid(path));')
+    assert first<second<read<third
+    assert 'double due=now+0.25;' in (S/'KeyboardPrewarmRecovery.h').read_text()
     assert 'UIKeyboardWillShowNotification' in co and 'kpw_two_interrupt(@"开始输入")' in co
     assert 'frontmostapplicationchanged' in co and 'kpw_two_foregroundPreflight();' in co
     assert 'kpw_two_stressed()' in pre and 'lowPowerModeEnabled' in pre

@@ -164,7 +164,7 @@ static void kpw_two_finishPreflight(unsigned stamp,unsigned rev,NSInteger n,doub
     if (stamp!=foregroundJob || rev!=revision) return;
     foregroundRunning=NO;
     if (path.length) executable=path;
-    if (n==0) {kpw_two_log(@"preflight-cancel",@"keyboard request, app change or protection ended cache read");return;}
+    if (n==0) {kpw_two_log(@"preflight-cancel",@"设置变更、宿主切换或保护条件结束缓存预检");return;}
     failures=n<0 ? MIN(failures+1,3):0;
     throttle=kpw_two_time()+kpw_two_wait(failures);
     if (n>0) {
@@ -207,8 +207,12 @@ static void kpw_two_foregroundPreflight(void) {
                     BOOL (^stop)(void)=^BOOL{
                         return atomic_load(&stopToken)!=token || kpw_two_time()-began>3.0;
                     };
-                    NSInteger n=stop() ? 0 : kpw_two_readAhead(path,stop);
-                    pid_t after=kpw_two_pid(path);
+                    // A foreground host may request its keyboard while the first
+                    // process scan is in flight. Query again on the worker queue
+                    // immediately before the first cache read.
+                    pid_t before=stop() ? -1 : kpw_two_pid(path);
+                    NSInteger n=stop() ? 0 : (before>0 ? 0 : (before<0 ? -1 : kpw_two_readAhead(path,stop)));
+                    pid_t after=before>0 ? before : (stop() ? -1 : kpw_two_pid(path));
                     if (after<0 && n>0) n=-1;
                     dispatch_async(dispatch_get_main_queue(),^{
                         if (after>0 && stamp==foregroundJob && rev==revision) {kpw_two_found(after);return;}
