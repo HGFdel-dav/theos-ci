@@ -412,7 +412,7 @@ static BOOL PXWMValidState(id value) {
                                     @"epoch",@"revision",@"orientation",@"hostEpoch"]) {
                 if (PXWMDiagnosticFiniteNumber(values[key])) safe[key]=values[key];
             }
-            safe[@"droppedFieldCount"]=@(values.count-(safe.count-1));
+            safe[@"droppedFieldCount"]=@(values.count-safe.count);
         }
         for (NSString *key in values) {
             if (overflow || safe.count>=128) break;
