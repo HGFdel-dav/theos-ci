@@ -30,27 +30,25 @@ def body(name):
 class URLHookSourceSafety(unittest.TestCase):
     def test_every_entry_filters_before_async_ownership(self):
         entries = {
-            "PXHandleOpenRequest": "paymentURLForRequest:request options:nil",
-            "PXHandleWorkspaceRequest": "handleOpenRequest:request options:options",
-            "PXHandleOpenURLCore": "isPaymentURL:(NSURL *)url",
-            "PXProbeOpenURL": "isPaymentURL:url",
-            "PXProbeOpenURLOptions": "isPaymentURL:url",
-            "PXRouteWorkspaceOpen": "isPaymentURL:(NSURL *)url",
+            "PXHandleOpenRequest": ("paymentURLForRequest:request options:nil", "PXURLPaymentForwardDepth || (PXURLForwardDepth && !paymentURL)", True),
+            "PXHandleWorkspaceRequest": ("paymentURLForRequest:request options:options", "(PXURLForwardDepth && (PXURLPaymentForwardDepth || !paymentURL))", True),
+            "PXHandleOpenURLCore": ("isPaymentURL:(NSURL *)url", "PXURLForwardDepth", False),
+            "PXProbeOpenURL": ("isPaymentURL:url", "PXURLForwardDepth", False),
+            "PXProbeOpenURLOptions": ("isPaymentURL:url", "PXURLForwardDepth", False),
+            "PXRouteWorkspaceOpen": ("isPaymentURL:(NSURL *)url", "PXURLForwardDepth", False),
         }
-        for name, predicate in entries.items():
+        for name, (predicate, gate, classify_first) in entries.items():
             with self.subTest(entry=name):
                 source = body(name)
-                gate = source.index("if (!NSThread.isMainThread || PXURLForwardDepth")
+                gate_at = source.index(gate)
                 payment = source.index(predicate)
                 forward = source.index("PX_FORWARD_URL(")
                 proceed = source.index("void (^proceed)(void)")
-                self.assertLess(gate, payment)
-                self.assertLess(forward, proceed)
-                if "handleOpenRequest:" in predicate:
-                    # The delegate needs the proceed block, so it is built first.
-                    self.assertLess(proceed, payment)
+                if classify_first:
+                    self.assertLess(payment, gate_at)
                 else:
-                    self.assertLess(payment, forward)
+                    self.assertLess(gate_at, payment)
+                self.assertLess(forward, proceed)
                 self.assertNotIn("dispatch_async", source)
                 self.assertNotIn("PXCloneCrane", source)
                 if " copy]" in source:
@@ -89,6 +87,59 @@ class URLHookSourceSafety(unittest.TestCase):
         self.assertNotIn("shapes", sb)
         self.assertNotIn('@[@"@", @"@", @"@", @"@", @"@"]', sb)
 
+    def test_untrusted_activity_path_is_narrow_and_keeps_payment_on_old_router(self):
+        source = body("PXHandleUntrustedWorkspaceRequest")
+        self.assertIn("PXOrigUntrustedWorkspaceRequest", source)
+        self.assertIn("PXTryTrustedHostedSelfOpen", source)
+        self.assertIn("paymentURLForRequest:request options:options", source)
+        gate = source.index("paymentURLForRequest:request options:options")
+        trusted = source.index("PXTryTrustedHostedSelfOpen")
+        route = source.index("handleOpenRequest:request options:options proceed:proceed")
+        self.assertLess(gate, route)
+        self.assertLess(route, trusted)
+        self.assertIn("void (^proceed)(void)", source)
+        self.assertIn("PX_FORWARD_URL(PXOrigUntrustedWorkspaceRequest(self, command, request, options,", source)
+        self.assertEqual(source.count("PXOrigUntrustedWorkspaceRequest(self, command, request, options,"), 3)
+        self.assertIn("if (!NSThread.isMainThread || PXURLPaymentForwardDepth ||", source)
+        installer = body("PXInstallURLRoutingHook")
+        self.assertIn("_handleUntrustedOpenRequestForApplication:options:activationSettings:origin:withResult:", installer)
+        self.assertIn("SBUNTRUSTEDHOOK installed", TWEAK)
+        self.assertIn("SBTRUSTED available", TWEAK)
+
+    def test_payment_router_is_not_reentered_by_the_activity_exception(self):
+        normal = body("PXHandleWorkspaceRequest")
+        untrusted = body("PXHandleUntrustedWorkspaceRequest")
+        self.assertNotIn("PXTryTrustedHostedSelfOpen", normal)
+        self.assertLess(untrusted.index("paymentURLForRequest:request options:options"),
+                        untrusted.index("if (!NSThread.isMainThread"))
+        self.assertLess(untrusted.index("paymentURLForRequest:request options:options"),
+                        untrusted.index("handleOpenRequest:request options:options proceed:proceed"))
+        self.assertLess(untrusted.index("handleOpenRequest:request options:options proceed:proceed"),
+                        untrusted.index("PXTryTrustedHostedSelfOpen"))
+        self.assertIn("id ownedResult = [result copy];", untrusted)
+        self.assertIn("PXURLPaymentForwardDepth ||", untrusted)
+        self.assertIn("PXURLTrustedForwardDepth || PXURLUntrustedForwardDepth", untrusted)
+        self.assertIn("PX_FORWARD_PAYMENT(", untrusted)
+        self.assertIn("PX_FORWARD_TRUSTED(", TWEAK)
+        self.assertIn("PX_FORWARD_UNTRUSTED(", untrusted)
+        common_gate = normal.split("if (!NSThread.isMainThread",1)[1].split("{",1)[0]
+        self.assertIn("PXURLTrustedForwardDepth || PXURLUntrustedForwardDepth", common_gate)
+
+        helper = TWEAK.split("static BOOL PXTryTrustedHostedSelfOpen",1)[1].split("static void PXHandleUntrustedWorkspaceRequest",1)[0]
+        source = helper.index("PXTrustedOriginBundle(origin)")
+        equal = helper.index("[sourceBundle isEqualToString:bundle]")
+        visible = helper.index("hasVisibleHostedBridgeForBundle:bundle")
+        call = helper.index("PXOrigTrustedWorkspaceRequest(self, PXTrustedWorkspaceSelector")
+        self.assertLess(source,equal)
+        origin_helper = TWEAK.split("static NSString *PXTrustedOriginBundle",1)[1].split("static id PXTrustedApplicationForRequest",1)[0]
+        self.assertIn('NSClassFromString(@"SBActivityAttribution")', origin_helper)
+        self.assertIn('isKindOfClass:attributionClass', origin_helper)
+        self.assertIn('NSSelectorFromString(@"pid")', origin_helper)
+        self.assertLess(equal,visible)
+        self.assertLess(visible,call)
+        self.assertIn("return NO", helper)
+        self.assertNotIn("openURL:", helper)
+
     def test_core_and_optional_fb_have_full_abi_gates(self):
         source = body("PXInstallURLRoutingHook")
         core = source.split("if (!PXOpenURLCoreInstalled)", 1)[1].split("if (!PXServiceRequestInstalled)", 1)[0]
@@ -100,7 +151,7 @@ class URLHookSourceSafety(unittest.TestCase):
         gate = 'PXCloneClassInstanceMethodMatches(service, selector, @encode(void), @[@"@", @"@", @"@?"])'
         self.assertIn(gate, fb)
         self.assertLess(fb.index(gate), fb.index("PXCloneHookMessage"))
-        self.assertIn("return PXWorkspaceRequestInstalled || PXOpenURLCoreInstalled;", source)
+        self.assertIn("return PXWorkspaceRequestInstalled || PXUntrustedWorkspaceRequestInstalled || PXOpenURLCoreInstalled;", source)
 
     def test_each_successful_install_has_an_independent_guard(self):
         groups = (
