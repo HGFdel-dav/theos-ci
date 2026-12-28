@@ -21,9 +21,19 @@ NSString *kpw_two_desktopBlocker(void) {
 }
 BOOL kpw_two_desktop(void) { return kpw_two_desktopBlocker()==nil; }
 BOOL kpw_two_foregroundHost(void) {
-    // Cache-only foreground preflight needs a stable, unlocked host. Never infer
-    // this from a missing private selector or an unknown frontmost state.
-    return [kpw_two_desktopBlocker() isEqualToString:@"已有应用在前台"];
+    // Prefer the proven frontmost-object path. On this iOS 15.5 SpringBoard
+    // build the accessibility selector can be present but return nil while a
+    // real app is foreground; use the existing home-screen state as a narrow
+    // fallback, never when lock/protected-data checks are uncertain.
+    NSString *blocker=kpw_two_desktopBlocker();
+    if ([blocker isEqualToString:@"已有应用在前台"]) return YES;
+    if (![blocker isEqualToString:@"未确认处于桌面"]) return NO;
+    UIApplication *app=UIApplication.sharedApplication;
+    SEL home=NSSelectorFromString(@"isShowingHomescreen");
+    if (!app.protectedDataAvailable || !kpw_two_supports(app,home,'B',"")) return NO;
+    BOOL isHome=((bool (*)(id,SEL))objc_msgSend)(app,home);
+    if (isHome) return NO;
+    return YES;
 }
 static UIWindowScene *kpw_two_scene(void) {
     UIWindowScene *backup=nil;

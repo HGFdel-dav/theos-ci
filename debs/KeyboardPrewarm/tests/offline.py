@@ -73,6 +73,10 @@ def routing(co,quiet):
     assert 'BOOL text=!strncmp(s.segname,"__TEXT",6)' in quiet and 'offsets[ranges++]=(off_t)first' in quiet
     assert '192*1024' in quiet and 'No process launch' in quiet
     assert 'kpw_two_foregroundHost' in v and '已有应用在前台' in v
+    assert '未确认处于桌面' in v and 'isShowingHomescreen' in v and 'protectedDataAvailable' in v
+    host=v[v.index('BOOL kpw_two_foregroundHost('):v.index('static UIWindowScene *kpw_two_scene(')]
+    assert 'if (![blocker isEqualToString:@"未确认处于桌面"]) return NO;' in host
+    assert 'if (isHome) return NO;' in host and 'return YES;' in host
 routing(c,q)
 mutations=[(c+'kpw_two_launch(',q),(c,q+'[field becomeFirstResponder]'),(c,q+'UIWindow'),(c.replace('kpw_two_allowRead','always'),q),(c.replace('kpw_two_allowPreflight','always'),q),(c,q.replace('1048576','2097152')),(c.replace('kpw_two_mayShow','always'),q),(c+'kpw_two_boot(',q),(c,q+'dlopen')]
 for pair in mutations:
