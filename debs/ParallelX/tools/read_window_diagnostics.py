@@ -9,6 +9,17 @@ REASONS=['none','inactive','restoring','binding','geometry','disabled','epoch','
 INPUT_RING_LIMIT=64
 INPUT_RING_BYTES=96*1024
 LANES=['arm','ready','content_measurement','queue','callback','frame_reconcile','first_frame']
+UNKNOWN='UNKNOWN'
+HOST='window_host_checkpoint'
+TRACE='edge_window_trace_summary'
+HOST_REASONS={1:'baseline',2:'change',3:'heartbeat',4:'close',5:'gesture-begin',
+ 6:'gesture-end-or-cancel',7:'park',8:'expand',9:'layout-change'}
+HOST_BITS=('surfaceKnown surface foregroundKnown foreground scenePresent hostPresent canvasWindow '
+ 'hostWindow sameWindow hostInCanvas visibleChain intersectsWindow hostPresentation canvasPresentation '
+ 'cardPresent geometryReady interacting parkedOrTransition ownershipOK readError intersectionKnown cardWindowSame').split()
+PHASES={1:'park-transition',2:'native-expansion',3:'post-native-settle',4:'post-open'}
+PROXY_LIMIT='仅为宿主侧观测，不能证明出画或未出画，不能判定白屏；真实远端帧未知。'
+
 def load(path):
  raw=Path(path).read_bytes()
  if len(raw)>2*1024*1024:raise ValueError('export exceeds 2 MiB')
@@ -71,8 +82,85 @@ def key(event):
  s=event.get('state',{})
  return (str(event.get('session','legacy-no-session')),str(event.get('build','?')),
          str(event.get('pid','?')),str(s.get('appHash','?')),str(s.get('openSerial','?')))
+def _uint(x):
+ return x if type(x) is int and 0<=x<1<<64 else UNKNOWN
+
+def _bit(x):
+ return bool(x) if type(x) in (int,bool) and x in (0,1) else UNKNOWN
+
+def _identified(e):
+ s=e['state']
+ for name in ('session','build'):
+  value=e.get(name)
+  if not isinstance(value,str) or value.strip().lower() in ('','?','legacy-no-session','unknown','null','none','0'):return False
+ return all(_uint(x) not in (UNKNOWN,0) for x in (e.get('pid'),s.get('appHash'),s.get('openSerial')))
+
+def _slot(e):
+ # Display keys remain compatible. A placeholder is never a shared window ID.
+ return key(e),None if _identified(e) else object()
+
+def _input_field(k,v):
+ if k=='windowClass':return _class_name(v)
+ if k=='touchGeometryAfter':return _input_geometry(v)
+ if k in ('windowBounds','cardRectInWindow','canvasRectInWindow','hostRectInWindow'):return _rect_record(v,'xywh',4)
+ return k=='touches' and isinstance(v,list) and len(v)<=8 and all(_input_touch(t) for t in v)
+
+def _record(e):
+ # Never echo arbitrary export payloads (e.g. text, image bytes or nested objects).
+ if not isinstance(e,dict) or not isinstance(e.get('state'),dict) or not _class_name(e.get('event')):
+  raise ValueError('invalid event')
+ out={'event':e['event']}
+ for k in ('session','build'):
+  if isinstance(e.get(k),str):out[k]=e[k]
+ for k in ('pid','time','sequence'):
+  if _finite_number(e.get(k)):out[k]=e[k]
+ s=e['state']
+ out['state']={k:v for k,v in s.items() if _class_name(k) and
+  (isinstance(v,bool) or _finite_number(v) or (s.get('inputSchema')==3 and _input_field(k,v)))}
+ return out
+
+def _host_flags(mask):
+ if _uint(mask)==UNKNOWN or mask>=1<<len(HOST_BITS):return dict.fromkeys(HOST_BITS,UNKNOWN)
+ bits={name:bool(mask&(1<<i)) for i,name in enumerate(HOST_BITS)}
+ if bits['readError']:return dict(dict.fromkeys(HOST_BITS,UNKNOWN),readError=True)
+ for known,name in [('surfaceKnown','surface'),('foregroundKnown','foreground'),('intersectionKnown','intersectsWindow')]:
+  if not bits[known]:bits[name]=UNKNOWN
+ if not (bits['canvasWindow'] and bits['hostWindow']):bits['sameWindow']=UNKNOWN
+ if not (bits['cardPresent'] and bits['canvasWindow']):bits['cardWindowSame']=UNKNOWN
+ return bits
+
+def _host(e,s):
+ valid=_uint(s.get('hostSchema'))==1
+ reason=HOST_REASONS.get(_uint(s.get('hostReason'))) if valid else None
+ current=_host_flags(s.get('hostFlags') if valid else None)
+ previous=_bit(s.get('hostPreviousKnown')) if valid else UNKNOWN
+ e.update(hostReasonName=reason or 'unknown',hostObservation=current,hostPreviousKnown=previous,
+          hostPreviousObservation=_host_flags(s.get('hostPreviousFlags')) if previous is True else UNKNOWN,
+          hostLost=_bit(s.get('hostLost')) if valid else UNKNOWN,
+          hostLossConfirmed=_bit(s.get('hostLossConfirmed')) if valid else UNKNOWN,
+          hostLossMask=_uint(s.get('hostLossMask')),
+          remoteFrame=UNKNOWN,interpretation=PROXY_LIMIT+' geometryReady 只指宿主与画布的边界非空。')
+ loss=e['hostLossMask']
+ e['hostLossHints']=UNKNOWN if loss==UNKNOWN or loss>7 else [name for mask,name in
+     ((1,'previously-attached-host-path-lost'),(2,'host-surface-reported-absent'),
+      (4,'host-path-unavailable-since-stable-open')) if loss&mask]
+ if current['readError'] is not False:
+  e['hostSignals']=['读取失败' if current['readError'] is True else '格式或标志未知']
+  return
+ notes=[]
+ for k,yes,no in [('ownershipOK','归属校验通过','归属校验未通过'),('foreground','前台','非前台'),('surface','有宿主表面','无宿主表面')]:
+  notes.append({True:yes,False:no,UNKNOWN:k+' 未知'}[current[k]])
+ for k,text in [('scenePresent','场景缺失'),('hostPresent','宿主缺失'),('canvasWindow','画布未接窗'),
+                ('hostWindow','宿主未接窗'),('sameWindow','宿主与画布不同窗'),('hostInCanvas','宿主不在画布内'),
+                ('cardPresent','卡片缺失'),('cardWindowSame','卡片不同窗'),('geometryReady','边界未就绪'),
+                ('visibleChain','可见链未通过'),('intersectsWindow','未与窗口相交')]:
+  if current[k] is False:notes.append(text)
+ if current['interacting']:notes.append('交互中')
+ if current['parkedOrTransition']:notes.append('停靠或过渡中')
+ e['hostSignals']=notes
+
 def describe(event):
- e=dict(event);s=e.get('state',{})
+ e=_record(event);s=e['state']
  if e.get('event')=='continuity_decision':
   r=s.get('reason');l=s.get('lane')
   e['reasonName']=REASONS[r] if isinstance(r,int) and 0<=r<len(REASONS) else 'unknown'
@@ -96,11 +184,19 @@ def describe(event):
  if e.get('event')=='first_frame_boundary':
   e['boundaryPath']={1:'bind',2:'prepare',3:'settle'}.get(s.get('path'),'unknown')
   e['boundaryPhase']={0:'before',1:'after'}.get(s.get('phase'),'unknown')
- if e.get('event') in ('edge_window_trace_started','edge_window_trace_sample','edge_window_trace_summary'):
-  e['tracePhase']={1:'park-transition',2:'native-expansion',3:'post-native-settle'}.get(s.get('phase'),'unknown')
-  e['interpretation']='content-free geometry sampling only; not screen pixels or proof of visual appearance'
-  if e.get('event')=='edge_window_trace_summary':
+ if e['event']==HOST:_host(e,s)
+ if e['event'] in ('edge_window_trace_started','edge_window_trace_sample','edge_window_trace_unavailable',TRACE):
+  e['tracePhase']=PHASES.get(_uint(s.get('phase')),'unknown')
+  e['interpretation']='host and geometry only; not screen pixels or proof of visual appearance'
+  e['remoteFrame']=UNKNOWN
+  pairs=[(_uint(s.get(a)),_uint(s.get(b))) for a,b in [('traceOpenSerial','openSerial'),('traceGeneration','generation')]]
+  complete=_identified(e) and all(UNKNOWN not in pair for pair in pairs)
+  e['traceIdentity']=('mismatch' if any(a!=b and UNKNOWN not in (a,b) for a,b in pairs) else 'matched' if complete else UNKNOWN)
+  if e['event']==TRACE:
    e['captureReason']='bounded transition record; persistentFault is a geometry heuristic, not a diagnosis'
+   e['persistentFault']=_bit(s.get('persistentFault')) if e['traceIdentity']=='matched' else UNKNOWN
+   if e['traceIdentity']=='matched' and _uint(s.get('proxyChecks')) not in (0,UNKNOWN):
+    e['lastHostObservation']=_host_flags(s.get('lastProxyFlags'))
  return e
 def summarize_input(events):
  groups={}
@@ -139,6 +235,36 @@ def summarize_input(events):
  return {'source':'input_ring','recordCount':len(events),'groups':result,
      'limits':'independent ring<=64 records and <=96 KiB; missing events and missing binding/hook/pre/post observations are UNKNOWN',
      'interpretation':'input ring is separate from geometry; no remote receipt or application responsiveness proof'}
+def _timeline(events,identified):
+ rows=[];last=None;unreliable=not identified; omitted=0
+ for e in events:
+  if e['event']!=HOST:continue
+  s=e['state']; epoch=_uint(s.get('hostEpoch')); elapsed=_uint(s.get('elapsedMs'))
+  usable=identified and epoch not in (0,UNKNOWN) and elapsed!=UNKNOWN and e['hostReasonName']!='unknown'
+  gap=s.get('hostGapMs'); dropped=_uint(s.get('hostDropped')); why=[]
+  if not usable:why.append('identity_or_schema_unknown')
+  if not _finite_number(gap) or gap<0 or gap>12000:why.append('sampling_gap_or_unknown')
+  if dropped==UNKNOWN or dropped:why.append('rate_limit_or_unknown')
+  if dropped!=UNKNOWN:omitted+=dropped
+  if e['hostObservation']['readError'] is not False:why.append('host_read_unknown')
+  if not e['hostObservation']['ownershipOK'] is True:why.append('unverified_owner')
+  same=usable and last is not None and last['epoch']==epoch and last['elapsedMs']<=elapsed
+  if last and not same:why.append('epoch_or_clock_changed')
+  if same and elapsed-last['elapsedMs']>90000:why.append('missing_heartbeat')
+  if not same and e['hostReasonName']!='baseline':why.append('no_prior_checkpoint')
+  if not same or why:
+   e['hostPreviousKnown']=False;e['hostPreviousObservation']=UNKNOWN
+  if why:unreliable=True
+  row={'epoch':epoch,'elapsedMs':elapsed,'time':e.get('time'), 'reason':e['hostReasonName'],
+       'generation':s.get('generation',UNKNOWN),'checks':s.get('hostChecks',UNKNOWN),'maxCheckGapMs':gap,
+       'lossCandidate':_bit(s.get('hostLost')),'lossMask':e.get('hostLossMask',UNKNOWN),
+       'lossHints':e.get('hostLossHints',UNKNOWN),'repeatedLoss':_bit(s.get('hostLossConfirmed')),
+       'signals':e['hostSignals'],'coverageWarnings':why}
+  rows.append(row); last=row if usable and row['reason']!='close' else None
+ bad=sum(e.get('traceIdentity')=='mismatch' for e in events)
+ return {'checkpoints':rows,'dropped':omitted,'mismatchedTraces':bad,'windowIdentified':identified,
+         'incompleteEvidence':unreliable or not rows or bool(bad),'remoteFrame':UNKNOWN,'interpretation':PROXY_LIMIT}
+
 def summarize(recent,archive=None,input=None):
  if not isinstance(recent,list):raise ValueError('recent export must be an event array')
  archive=archive or {'schema':1,'incidents':[]}
@@ -146,9 +272,12 @@ def summarize(recent,archive=None,input=None):
  groups={};seen=set()
  def add(e,source):
   if not isinstance(e,dict) or not isinstance(e.get('state'),dict):raise ValueError('invalid event')
-  k=key(e);identity=(k,e.get('sequence'),e.get('time'),e.get('event'))
-  if identity in seen:return
-  seen.add(identity);groups.setdefault(k,[]).append(dict(describe(e),evidenceSource=source))
+  e=_record(e);k=_slot(e);seq=_uint(e.get('sequence'))
+  identity=(key(e),seq,e.get('time'),e['event'])
+  if seq!=UNKNOWN:
+   if identity in seen:return
+   seen.add(identity)
+  groups.setdefault(k,[]).append(dict(describe(e),evidenceSource=source))
  for e in recent:add(e,'recent')
  for e in archive.get('quitEvents',[]):add(e,'quit_archive')
  for e in archive.get('quitHooks',{}).values():add(e,'quit_hook_status')
@@ -161,14 +290,21 @@ def summarize(recent,archive=None,input=None):
   trigger=item['trigger'];state=trigger.get('state',{})
   if state.get('traceCapture') and trigger.get('event')=='edge_window_trace_summary':kind='edge_window_trace_capture'
   else:kind='input_observation' if state.get('inputSchema') else 'geometry'
+  host=trigger.get('event')==HOST
+  if host:kind='host_observation'
+  def same(e):return _identified(trigger) and _identified(e) and key(e)==key(trigger)
   incidents.append({'window':key(trigger),'triggerTime':trigger.get('time'),
-   'beforeCount':len(item['before']),'afterCount':len(item['after']),
-   'kind':kind,'persistentFault':bool(state.get('persistentFault',False)),
-   'contentRecovered':bool(item.get('recovered',False)),'closed':bool(item.get('closed',False))})
+   'beforeCount':sum(same(e) for e in item['before']),'afterCount':sum(same(e) for e in item['after']),
+   'kind':kind,'persistentFault':describe(trigger).get('persistentFault',UNKNOWN),
+   'contentRecovered':UNKNOWN if host else bool(item.get('recovered',False)),
+   'remoteFrame':UNKNOWN,'closed':bool(item.get('closed',False))})
  result=[]
- for k,events in groups.items():
-  events.sort(key=lambda e:(e.get('time',0),e.get('sequence',0)))
-  result.append({'session':k[0],'build':k[1],'pid':k[2],'appHash':k[3],'openSerial':k[4],'events':events})
+ for (k,missing),events in groups.items():
+  if all('sequence' in e for e in events):events.sort(key=lambda e:e['sequence'])
+  else:events.sort(key=lambda e:(e.get('time',0),e.get('sequence',0)))
+  group={'session':k[0],'build':k[1],'pid':k[2],'appHash':k[3],'openSerial':k[4],'events':events}
+  if any(e['event'] in (HOST,TRACE) for e in events):group['hostTimeline']=_timeline(events,missing is None)
+  result.append(group)
  result={'schema':1,'groups':result,'incidents':incidents,
   'limits':'recent<=256; incidents<=4; quitEvents<=32; quitHooks<=2; each before<=12 after<=12 plus trigger/outcome; after<=120s; missing events are unknown'}
  if input is not None:result['inputRing']=summarize_input(input)

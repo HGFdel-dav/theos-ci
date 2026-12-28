@@ -172,11 +172,17 @@ static inline NSDictionary *PXWMDiagnosticMerge(NSDictionary *previous,NSArray *
     BOOL edgeTraceSummary=[event[@"event"] isEqual:@"edge_window_trace_summary"] &&
         [event[@"state"][@"traceCapture"] boolValue] &&
         [event[@"state"][@"phase"] unsignedIntegerValue]>=2;
+    BOOL hostCheckpoint=[event[@"event"] isEqual:@"window_host_checkpoint"];
     BOOL found=NO;
     for (NSUInteger cursor=incidents.count;cursor>0;cursor--) {
         NSUInteger i=cursor-1;
         NSDictionary *old=incidents[i], *trigger=old[@"trigger"];
         if (!PXWMDiagnosticSameWindow(trigger,event)) continue;
+        // A good geometry sample must never close a host path incident. A host
+        // loss must not hide behind a full geometry incident's twelve slots.
+        BOOL hostTrigger=[trigger[@"event"] isEqual:@"window_host_checkpoint"];
+        if (hostCheckpoint!=hostTrigger) continue;
+        if (hostCheckpoint && ![trigger[@"state"][@"hostEpoch"] isEqual:event[@"state"][@"hostEpoch"]]) continue;
         if (([trigger[@"state"][@"inputSchema"] unsignedIntegerValue]>0) !=
             ([event[@"state"][@"inputSchema"] unsignedIntegerValue]>0)) continue;
         BOOL newFault=edgeTraceSummary || ([event[@"state"][@"diagIncident"] boolValue] &&
@@ -199,7 +205,8 @@ static inline NSDictionary *PXWMDiagnosticMerge(NSDictionary *previous,NSArray *
             [event[@"state"][@"measured"] boolValue] && ![event[@"state"][@"diagIncident"] boolValue] &&
             [event[@"state"][@"bundleMatch"] boolValue] && [event[@"state"][@"canvasMatch"] boolValue] &&
             [event[@"state"][@"cardMatch"] boolValue];
-        BOOL closed=[name isEqual:@"native_close_no_transient_save"] ||
+        BOOL closed=(hostTrigger && [event[@"state"][@"hostReason"] unsignedIntegerValue]==PXWHClose) ||
+            [name isEqual:@"native_close_no_transient_save"] ||
             (inputIncident && ([name isEqual:@"input_closed"] || [name isEqual:@"input_superseded"]));
         BOOL outcome=closed || (inputIncident ? [name hasPrefix:@"input_"] :
             ([name isEqual:@"restore_postlayout_geometry_verified"] || contentRecovered));
@@ -217,6 +224,8 @@ static inline NSDictionary *PXWMDiagnosticMerge(NSDictionary *previous,NSArray *
         event[@"state"][@"appHash"] && event[@"state"][@"openSerial"] && event[@"session"]) {
         NSMutableArray *before=[NSMutableArray array];
         for (NSDictionary *entry in recent) {
+            if (hostCheckpoint && [entry[@"event"] isEqual:@"window_host_checkpoint"] &&
+                ![entry[@"state"][@"hostEpoch"] isEqual:event[@"state"][@"hostEpoch"]]) continue;
             if (!PXWMDiagnosticQuitName(entry[@"event"]) && PXWMDiagnosticSameWindow(entry,event) &&
                 ![entry[@"sequence"] isEqual:event[@"sequence"]]) [before addObject:entry];
         }

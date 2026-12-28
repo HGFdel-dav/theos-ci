@@ -317,7 +317,56 @@ int main(int argc,const char **argv) { @autoreleasepool {
  NSString *log=[root stringByAppendingPathComponent:@"com.niubiprass.clonex.window-memory-diagnostics.plist"];
  NSString *inc=[root stringByAppendingPathComponent:@"com.niubiprass.clonex.window-memory-incidents.plist"];
  if([action isEqual:@"archiveEncoding"])return archiveEncoding(store,log,inc);
- if([action isEqual:@"rollover"]) {
+ if([action isEqual:@"hostCheckpoint"]) {
+  uint64_t epoch=store.hostDiagnosticEpoch;CHECK(epoch!=0);
+  NSDictionary *base=@{@"hostSchema":@1,@"hostEpoch":@(epoch),@"hostReason":@1,@"hostFlags":@17,
+      @"elapsedMs":@3198992,@"generation":@21,@"openSerial":@19,@"appHash":@101,
+      @"remoteRenderReceiptKnown":@NO,@"displayedPixelsObserved":@NO,@"proxyOnlyNotRenderProof":@YES};
+  NSMutableDictionary *other=[base mutableCopy];other[@"openSerial"]=@20;
+  NSMutableDictionary *lost=[base mutableCopy];lost[@"hostReason"]=@2;lost[@"hostFlags"]=@1;
+  lost[@"hostLost"]=@YES;lost[@"hostLossConfirmed"]=@YES;lost[@"diagIncident"]=@YES;
+  NSString *checkpoint=@"window_host_checkpoint";
+  [store diagnostic:checkpoint details:base];[store diagnostic:checkpoint details:other];
+  [store diagnostic:checkpoint details:lost];
+  [store diagnostic:@"content_geometry_probe" details:@{@"openSerial":@19,@"appHash":@101,
+      @"measured":@YES,@"canvasMatch":@YES,@"bundleMatch":@YES,@"cardMatch":@YES}];
+  NSMutableDictionary *closed=[base mutableCopy];closed[@"hostReason"]=@(PXWHClose);
+  [store diagnostic:checkpoint details:closed];CHECK(barrier(store));
+  CHECK(store.hostDiagnosticEpoch==epoch);
+  NSDictionary *doc=[NSDictionary dictionaryWithContentsOfFile:inc];CHECK(PXWMDiagnosticValidArchive(doc));
+  CHECK([doc[@"incidents"] count]==1);NSDictionary *item=doc[@"incidents"][0];
+  CHECK([item[@"trigger"][@"state"] isEqual:lost]);CHECK([item[@"before"] count]==1);
+  CHECK([item[@"before"][0][@"state"] isEqual:base]);CHECK([item[@"closed"] boolValue]);
+  CHECK(![item[@"recovered"] boolValue]);CHECK([item[@"lastOutcome"][@"state"] isEqual:closed]);
+  NSMutableDictionary *wide=[base mutableCopy];wide[@"phase"]=@4;wide[@"traceCapture"]=@NO;
+  while(wide.count<128)wide[[NSString stringWithFormat:@"key%lu",(unsigned long)wide.count]]=@1;
+  NSDictionary *exact=[wide copy];[store diagnostic:@"edge_window_trace_summary" details:exact];
+  wide[@"extra"]=@1;[store diagnostic:@"edge_window_trace_summary" details:wide];CHECK(barrier(store));
+  NSArray *saved=[NSArray arrayWithContentsOfFile:log];CHECK(PXWMDiagnosticValidRecent(saved));
+  unsigned found=0;
+  for(NSDictionary *entry in saved)if([entry[@"event"] isEqual:@"edge_window_trace_summary"]) {
+   NSDictionary *state=entry[@"state"];
+   if(!found)CHECK([state isEqual:exact]);
+   else {CHECK([state[@"droppedFieldCount"] unsignedIntegerValue]==[wide count]-5);
+         CHECK([state[@"openSerial"] isEqual:@19]);}
+   found++;
+  }
+  CHECK(found==2);
+  __block BOOL off=NO;[store setDiagnosticsEnabled:NO completion:^(BOOL ok){off=ok;}];
+  spin(^BOOL{return off;});CHECK(off && !store.hostDiagnosticEpoch);
+  [store diagnostic:@"unexpected_off" details:base];CHECK(barrier(store));
+  CHECK(store.hostDiagnosticEpoch!=epoch && store.hostDiagnosticEpoch!=0);
+  [store diagnostic:@"unexpected_stale" details:base];CHECK(barrier(store));
+  for(NSDictionary *e in [NSArray arrayWithContentsOfFile:log])CHECK(![e[@"event"] hasPrefix:@"unexpected_"]);
+  for(unsigned i=0;i<260;i++) {
+   [store diagnostic:@"fixture" details:@{@"appHash":@101,@"openSerial":@20,@"index":@(i)}];
+   if(i%32==31)CHECK(barrier(store));
+  }
+  CHECK(barrier(store));NSArray *recent=[NSArray arrayWithContentsOfFile:log];CHECK(recent.count==256);
+  for(NSDictionary *e in recent)CHECK(![e[@"event"] isEqual:checkpoint]);
+  CHECK([[NSDictionary dictionaryWithContentsOfFile:inc][@"incidents"][0] isEqual:item]);
+  CHECK((store.observedHealth&255)==PXWMDiagnosticVerified);
+ } else if([action isEqual:@"rollover"]) {
   for(unsigned i=0;i<350;i++) [store diagnostic:@"fixture" details:@{@"appHash":@10,@"openSerial":@1,@"index":@(i),@"diagIncident":@(i==20)}];
   CHECK(barrier(store));
   NSArray *recent=[NSArray arrayWithContentsOfFile:log];NSDictionary *archive=[NSDictionary dictionaryWithContentsOfFile:inc];

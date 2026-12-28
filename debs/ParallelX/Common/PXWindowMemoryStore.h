@@ -20,6 +20,8 @@ FOUNDATION_EXPORT NSString *const PXWindowDiagnosticStatusNotification;
 + (instancetype)shared;
 - (NSDictionary *)snapshot;
 - (BOOL)isLoaded;
+/* Zero until an enabled snapshot has been loaded. Never persisted as a preference. */
+- (uint64_t)hostDiagnosticEpoch;
 #if !defined(PXWM_STORE_RUNTIME_ONLY)
 - (NSString *)errorText;
 /* Diagnostic health is independent: a logging failure never invalidates the

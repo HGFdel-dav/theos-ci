@@ -115,6 +115,7 @@ static BOOL PXWMValidState(id value) {
     int _diagnosticToken;
     NSString *_diagnosticSession;
     uint64_t _diagnosticSequence;
+    uint64_t _hostDiagnosticEpoch;
     uint64_t _diagnosticStatus;
     unsigned _diagnosticFailureCount;
     unsigned _diagnosticLastFailure;
@@ -258,10 +259,20 @@ static BOOL PXWMValidState(id value) {
         }
     }
 }
+- (uint64_t)hostDiagnosticEpoch {
+    [_memoryLock lock];
+    uint64_t value=(_loaded && [_snapshot[@"diagnostics"] boolValue]) ? _hostDiagnosticEpoch : 0;
+    [_memoryLock unlock];
+    return value;
+}
 - (void)publish:(NSDictionary *)snapshot error:(NSError *)error {
     [_memoryLock lock];
+    BOOL wasObserving=_loaded && [_snapshot[@"diagnostics"] boolValue];
     if (snapshot) { _snapshot = snapshot; _loaded = YES; }
     if (error) _loaded = NO;
+    if (!wasObserving && _loaded && [_snapshot[@"diagnostics"] boolValue]) {
+        if (++_hostDiagnosticEpoch==0) ++_hostDiagnosticEpoch;
+    }
 #if !defined(PXWM_STORE_RUNTIME_ONLY)
     _errorText = error.localizedDescription ?: @"";
 #endif
@@ -379,7 +390,7 @@ static BOOL PXWMValidState(id value) {
 }
 - (NSDictionary *)diagnosticEntryForEvent:(NSString *)name details:(NSDictionary *)safe
                                 observed:(NSTimeInterval)observed {
-    return @{@"time":@(observed),@"build":@"clone0.143",@"pid":@(getpid()),
+    return @{@"time":@(observed),@"build":@"clone0.145",@"pid":@(getpid()),
         @"session":_diagnosticSession,@"sequence":@(++_diagnosticSequence),
         @"event":name.length && name.length<=96 ? name : @"invalid_event",@"state":safe ?: @{}};
 }
@@ -389,9 +400,22 @@ static BOOL PXWMValidState(id value) {
     NSTimeInterval observed=NSDate.date.timeIntervalSince1970;
     dispatch_async(_worker, ^{
         if (![[self snapshot][@"diagnostics"] boolValue]) return;
+        NSNumber *hostEpoch=values[@"hostEpoch"];
+        if (hostEpoch && (![hostEpoch isKindOfClass:NSNumber.class] || !hostEpoch.unsignedLongLongValue ||
+            hostEpoch.unsignedLongLongValue!=self.hostDiagnosticEpoch)) return;
         NSMutableDictionary *safe=[NSMutableDictionary dictionary];
+        BOOL overflow=values.count>128;
+        if (overflow) {
+            // Never emit a random subset as a complete event. Preserve the
+            // window identity and clocks, then explicitly report omitted fields.
+            for (NSString *key in @[@"appHash",@"openSerial",@"generation",@"monotonicMs",@"elapsedMs",
+                                    @"epoch",@"revision",@"orientation",@"hostEpoch"]) {
+                if (PXWMDiagnosticFiniteNumber(values[key])) safe[key]=values[key];
+            }
+            safe[@"droppedFieldCount"]=@(values.count-(safe.count-1));
+        }
         for (NSString *key in values) {
-            if (safe.count>=128) break;
+            if (overflow || safe.count>=128) break;
             if ([key isKindOfClass:NSString.class] && key.length<=64 &&
                 [values[key] isKindOfClass:NSNumber.class] && isfinite([values[key] doubleValue])) safe[key]=values[key];
         }
