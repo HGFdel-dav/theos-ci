@@ -26,6 +26,16 @@ static inline void kpw_two_thermalWarning(KPWRecovery *r,double now) {
 static inline int kpw_two_unsafe(const KPWRecovery *r,double now,int hot) {
     return hot || r->elevated || now<r->memoryUntil || now<r->heatUntil;
 }
+static inline double kpw_two_preflightDelay(double now,int blocked,double memoryUntil,double heatUntil,
+                                             double quietUntil,double limitUntil) {
+    if (blocked) return -1;
+    double due=now+0.02;
+    if (due<memoryUntil) due=memoryUntil;
+    if (due<heatUntil) due=heatUntil;
+    if (due<quietUntil) due=quietUntil;
+    if (due<limitUntil) due=limitUntil;
+    return due-now>30.0 ? -1 : due-now;
+}
 // -1 waits for another external event. A pending request survives an interruption.
 // The idle settle interval runs concurrently with (not after) the other gates.
 static inline double kpw_two_due(const KPWRecovery *r,double now,int pending,int busy,

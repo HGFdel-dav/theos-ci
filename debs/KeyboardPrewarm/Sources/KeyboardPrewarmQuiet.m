@@ -47,28 +47,35 @@ static NSInteger kpw_two_pages(int fd,off_t size,BOOL (^cancelled)(void)) {
     int first=(int)MIN(65536,size);
     if (cancelled()) return 0;
     if (pread(fd,bytes,first,0)!=first) return -1;
-    off_t offsets[4]={0}; int ranges=1;
+    // Keep the Mach-O header, then touch a bounded slice of executable text and
+    // its startup metadata. File-cache reads do not map or launch the extension.
+    off_t offsets[5]={0}; int ranges=1; BOOL textAdded=NO;
     struct mach_header_64 h;
     memcpy(&h,bytes,sizeof(h));
     if (h.magic == MH_MAGIC_64 && h.sizeofcmds <= (size_t)first-sizeof(h) && h.ncmds <= 1024) {
         size_t off=sizeof(h), end=sizeof(h)+h.sizeofcmds;
-        for (unsigned i=0; i<h.ncmds && off+sizeof(struct load_command)<=end && ranges<4; i++) {
+        for (unsigned i=0; i<h.ncmds && off+sizeof(struct load_command)<=end && ranges<5; i++) {
             struct load_command c;memcpy(&c,bytes+off,sizeof(c));
             if (c.cmdsize<sizeof(c) || c.cmdsize>end-off) break;
             if (c.cmd==LC_SEGMENT_64 && c.cmdsize>=sizeof(struct segment_command_64)) {
                 struct segment_command_64 s;memcpy(&s,bytes+off,sizeof(s));
-                if ((!strncmp(s.segname,"__DATA_CONST",16) || !strncmp(s.segname,"__DATA",16) || !strncmp(s.segname,"__LINKEDIT",16)) &&
-                    s.fileoff>=256*1024 && s.fileoff<(uint64_t)size && s.filesize>0 && s.filesize<=(uint64_t)size-s.fileoff)
+                BOOL text=!strncmp(s.segname,"__TEXT",6);
+                BOOL data=(!strncmp(s.segname,"__DATA_CONST",16) || !strncmp(s.segname,"__DATA",16) || !strncmp(s.segname,"__LINKEDIT",16));
+                BOOL valid=s.fileoff<(uint64_t)size && s.filesize>0 && s.filesize<=(uint64_t)size-s.fileoff;
+                if (valid && text && s.fileoff==0 && s.filesize>(uint64_t)first && !textAdded) {
+                    offsets[ranges++]=(off_t)first;textAdded=YES;
+                } else if (valid && data && s.fileoff>=256*1024 && ranges<5) {
                     offsets[ranges++]=(off_t)s.fileoff;
+                }
             }
             off+=c.cmdsize;
         }
     }
-    // The first 256 KiB and up to 3 non-overlapping 256 KiB regions. Never pin memory.
+    // Four 192 KiB segments plus the initial 64 KiB header stay below 1 MiB.
     NSInteger total=first;
     off_t last=first;
     for (int i=0;i<ranges;i++) {
-        off_t at=MAX(last,offsets[i]), end=MIN(size,offsets[i]+262144);
+        off_t at=MAX(last,offsets[i]), end=MIN(size,offsets[i]+192*1024);
         while (at<end) {
             if (cancelled()) return 0;
             int count=(int)MIN(65536,end-at);

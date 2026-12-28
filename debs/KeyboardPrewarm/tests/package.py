@@ -3,7 +3,7 @@ import sys,subprocess as sp,io,tarfile,plistlib,struct
 
 p=sys.argv[1]
 def deb(option,*args):return sp.check_output(['dpkg-deb',option,p,*args])
-for field,value in [('Package','com.stobhk.keyboardprewarm'),('Version','2.0.3'),('Architecture','iphoneos-arm64e')]:
+for field,value in [('Package','com.stobhk.keyboardprewarm'),('Version','2.0.4'),('Architecture','iphoneos-arm64e')]:
     assert deb('-f',field).decode().strip()==value,field
 
 def payload(part):
@@ -36,6 +36,6 @@ get=lambda f:plistlib.loads(m[f][0]);info=get(dir+'Info.plist');row=get(entry)['
 assert get(lib+'.plist')=={'Filter':{'Bundles':['com.apple.springboard']}}
 assert get(trace+'.plist')=={'Filter':{'Bundles':['com.tencent.wetype.keyboard']}}
 assert row['icon']=='icon.png' and row['detail']==info['NSPrincipalClass']=='KeyboardPrewarmRootListController'
-assert info['CFBundleShortVersionString']==info['CFBundleVersion']=='2.0.3'
+assert info['CFBundleShortVersionString']==info['CFBundleVersion']=='2.0.4'
 assert get(dir+'Root.plist')==plistlib.loads(P('KeyboardPrewarmPrefs/Resources/Root.plist').read_bytes())
 print('Expected RootHide files, versions, binary slices and signature ranges verified (page audit separate)')

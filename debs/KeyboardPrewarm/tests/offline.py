@@ -26,6 +26,7 @@ for a,b,c,d,e,f in product([0,1],repeat=6):
     for pid in [-1,0,288]:
         for t in [20,21,22]:
             check('allowRead',int((a,b,c,d,e,f)==(1,1,1,1,0,0) and pid==0 and t!=20),a,b,c,d,e,f,pid,t,21)
+            check('allowPreflight',int((a,b,c,d,e,f)==(1,1,1,1,0,0) and pid==0 and t!=20),a,b,c,d,e,f,pid,t,21)
 for a,b,c in product([0,1],repeat=3):
     for pid in [-1,0,234]:check('ready',int((a,b,c,pid)==(1,1,1,234)),a,b,c,pid)
     for age,n in product([0,2.9,3,8,23,23.1,600],[0,1,2,3]):
@@ -44,12 +45,30 @@ def routing(co,quiet):
     assert co.count('kpw_two_reload(YES)')==1 and co.count('kpw_two_boot(')==3
     assert 'if (first) kpw_two_delay' in co and 'kpw_two_boot(key,0)' in co
     assert 'Silent' not in boot and 'kpw_two_readAhead(' not in boot
-    assert co.count('kpw_two_readAhead(')==1
-    assert 'kpw_two_allowRead' in co and 'stamp!=job' in co and 'atomic_load(&stopToken)' in co
+    assert co.count('kpw_two_readAhead(')==2
+    assert 'kpw_two_allowRead' in co and 'kpw_two_allowPreflight' in co and 'kpw_two_foregroundHost' in co and 'stamp!=job' in co and 'atomic_load(&stopToken)' in co
+    pre=co[co.index('static BOOL kpw_two_preflightOK('):co.index('static void kpw_two_schedule(void) {')]
+    assert 'kpw_two_foregroundHost()' in pre and 'foregroundWake || foregroundRunning' in co
+    assert 'foregroundRunning=YES' in pre and 'foregroundRunning=NO' in pre
+    assert 'foregroundRunning=NO' in co[co.index('static void kpw_two_interrupt('):co.index('static void kpw_two_detach(')]
+    assert 'foregroundRunning=NO' in co[co.index('static void kpw_two_found('):co.index('static BOOL kpw_two_preflightOK(')]
+    assert 'pid>0' in pre and 'pid<0' in pre and 'kpw_two_readAhead(path,stop)' in pre
+    assert 'kpw_two_preflightDelay' in pre and 'kpw_two_pid(path)' in pre and 'kpw_two_finishPreflight' in pre
+    assert 'UIKeyboardWillShowNotification' in co and 'kpw_two_interrupt(@"开始输入")' in co
+    assert 'frontmostapplicationchanged' in co and 'kpw_two_foregroundPreflight();' in co
+    assert 'kpw_two_stressed()' in pre and 'lowPowerModeEnabled' in pre
+    change=co[co.index('static void kpw_two_change(NSString *reason) {'):co.index('static void kpw_two_event(')]
+    assert 'kpw_two_change(reason);' not in change
+    assert 'if (foregroundWake) return;' in change and change.rstrip().endswith('kpw_two_schedule();\n}')
+    assert co.count('kpw_two_foregroundPreflight();')>=3
     assert not re.search('UIWindow|UITextField|becomeFirstResponder|makeKeyAndVisible|kpw_two_select|setKeyboardInputMode|kpw_two_launch|posix_spawn|dlopen|dispatch_source_set_timer',quiet+co.replace(boot,''))
     assert 'total+count>1048576' in quiet and 'O_RDONLY' in quiet and 'O_NOFOLLOW' in quiet
+    assert 'off_t offsets[5]' in quiet and 'ranges<5' in quiet
+    assert 'BOOL text=!strncmp(s.segname,"__TEXT",6)' in quiet and 'offsets[ranges++]=(off_t)first' in quiet
+    assert '192*1024' in quiet and 'No process launch' in quiet
+    assert 'kpw_two_foregroundHost' in v and '已有应用在前台' in v
 routing(c,q)
-mutations=[(c+'kpw_two_launch(',q),(c,q+'[field becomeFirstResponder]'),(c,q+'UIWindow'),(c.replace('kpw_two_allowRead','always'),q),(c,q.replace('1048576','2097152')),(c.replace('kpw_two_mayShow','always'),q),(c+'kpw_two_boot(',q),(c,q+'dlopen')]
+mutations=[(c+'kpw_two_launch(',q),(c,q+'[field becomeFirstResponder]'),(c,q+'UIWindow'),(c.replace('kpw_two_allowRead','always'),q),(c.replace('kpw_two_allowPreflight','always'),q),(c,q.replace('1048576','2097152')),(c.replace('kpw_two_mayShow','always'),q),(c+'kpw_two_boot(',q),(c,q+'dlopen')]
 for pair in mutations:
     try:routing(*pair)
     except AssertionError:continue
@@ -60,4 +79,4 @@ assert 'kpw_two_writablePreferencePath' in cfg and 'CFPreferencesSet' not in cfg
 assert plistlib.loads(Path('KeyboardPrewarm.plist').read_bytes())=={'Filter':{'Bundles':['com.apple.springboard']}}
 r=Path('KeyboardPrewarmPrefs/Resources');assert (r/'Root.plist').read_bytes()==(r/'KeyboardPrewarmRoot.plist').read_bytes()
 assert {x['key']:x['default'] for x in plistlib.loads((r/'Root.plist').read_bytes())['items'] if 'key' in x}=={'Enabled':False,'Silent':True}
-print('PASS routing, 8 negative mutations, settings, bounds and scope')
+print('PASS routing, 9 negative mutations, settings, bounds and scope')

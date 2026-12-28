@@ -32,12 +32,24 @@ static void recoveryCases(void) {
     assert(kpw_two_due(&r,1090,0,0,1900,1150,1100)==-1);
     assert(kpw_two_due(&r,1900,1,1,0,0,0)==-1);
     assert(kpw_two_due(&r,1900,1,0,0,0,0)==1903);
+    assert(kpw_two_preflightDelay(100,0,0,0,0,0)>0.019 && kpw_two_preflightDelay(100,0,0,0,0,0)<0.021);
+    assert(kpw_two_preflightDelay(100,1,0,0,0,0)==-1);
+    assert(kpw_two_preflightDelay(100,0,100.5,0,0,0)>0.49 && kpw_two_preflightDelay(100,0,100.5,0,0,0)<0.51);
+    assert(kpw_two_preflightDelay(100,0,130,0,0,0)==30);
+    assert(kpw_two_preflightDelay(100,0,130.01,0,0,0)==-1);
+    assert(kpw_two_preflightDelay(100,0,0,0,0,1000)==-1);
+    assert(kpw_two_preflightDelay(100,0,0,101,0,0)>0.99 && kpw_two_preflightDelay(100,0,0,101,0,0)<1.01);
 }
 int main(void) {
     recoveryCases();
     for (int i=0;i<64;i++) for (int p=-1;p<2;p++) {
         assert(kpw_two_allowRead(i&1,i&2,i&4,i&8,i&16,i&32,p,900,900)==(i==15 && !p));
         assert(!kpw_two_allowRead(i&1,i&2,i&4,i&8,i&16,i&32,p,899,900));
+    }
+    for (int i=0;i<64;i++) for (int p=-1;p<2;p++) {
+        int ok=(i==15 && p==0);
+        assert(kpw_two_allowPreflight(i&1,i&2,i&4,i&8,i&16,i&32,p,900,900)==ok);
+        assert(!kpw_two_allowPreflight(i&1,i&2,i&4,i&8,i&16,i&32,p,899,900));
     }
     assert(!kpw_two_windowPlan(0,0) && !kpw_two_windowPlan(0,1));
     assert(kpw_two_windowPlan(1,0)==1 && kpw_two_windowPlan(1,1)==2);

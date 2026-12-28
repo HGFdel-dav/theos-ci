@@ -10,7 +10,7 @@ def check(name,test):
     assert test,name;checks.append(name)
 for key in ['time','bundle','inputMode','modeSwitched','keyboardShown','extensionRunning','success','note']:
     check('legacy-field:'+key,('\\n'+key+'=') in J)
-for tag in ['ctor','begin','mode','window','keyboard','evidence','attempt','result','daily','pause','exit','skip','probe']:
+for tag in ['ctor','begin','mode','window','keyboard','evidence','attempt','result','daily','pause','exit','skip','probe','preflight','preflight-plan','preflight-skip','preflight-cancel']:
     check('stage:'+tag,('@"'+tag+'"') in C+V+J)
 check('snapshot only for visible',V.count('kpw_two_snapshot(')==1 and 'kpw_two_snapshot' not in C)
 check('read old',all(t in J for t in ['kpw_two_legacyFiles(target)','kpw_two_prior(target)','[data[@"bundle"] isEqual:target]','@"kpw.log"','@"last-result.txt"']))
@@ -19,6 +19,11 @@ check('bounded',all(t in J for t in ('lines.count>40','kpw.log.1','>65536','O_NO
 check('log off',J.count('atomic_load(&enabledLog)')>=4 and 'if (!detailed) return out;' in J)
 check('trace off independent', 'kpw_two_keyboardTraceSummary([v[@"KeyboardTrace"] boolValue])' in J)
 check('matching receipts',all('s[@"'+k+'"]' in J for k in ['Target','Revision','Enabled','Silent','Diagnostics','KeyboardTrace']))
+Q=P('Sources/KeyboardPrewarmQuiet.m').read_text()
+check('preflight reads executable text only within cap',all(x in Q for x in ['off_t offsets[5]','BOOL text=!strncmp(s.segname,"__TEXT",6)','offsets[ranges++]=(off_t)first','192*1024','total+count>1048576','O_RDONLY','O_NOFOLLOW']))
+check('preflight remains read-only',not re.search(r'posix_spawn|fork\(|dlopen|mmap\(',Q,re.I) and 'kpw_two_readAhead(path,stop)' in C)
+check('preflight cancels on input and rechecks PID',all(x in C for x in ['kpw_two_interrupt(@"开始输入")','pid=kpw_two_pid(path)','pid_t after=kpw_two_pid(path)','atomic_load(&stopToken)!=token']))
+check('preflight is opt-in and cache-only',all(x in C for x in ['kpw_two_dailyEnabled()','kpw_two_foregroundHost()','kpw_two_preflightDelay','kpw_two_allowPreflight']))
 check('trace protocol scope',all(x in P('KeyboardPrewarmKeyboardTrace/KeyboardPrewarmKeyboardTrace.plist').read_text() for x in ['com.tencent.wetype.keyboard','<key>Bundles</key>']))
 T=P('KeyboardPrewarmKeyboardTrace/KeyboardPrewarmKeyboardTrace.xm').read_text()
 check('trace only UIInputViewController base','class_getInstanceMethod(view,sels[i])' in T and 'objc_getClass("UIInputViewController")' in T and 'objc_getClassList' not in T)

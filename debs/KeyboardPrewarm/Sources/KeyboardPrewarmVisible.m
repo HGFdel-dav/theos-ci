@@ -20,6 +20,11 @@ NSString *kpw_two_desktopBlocker(void) {
     } @catch (NSException *ex) { (void)ex;return @"无法确认桌面状态"; }
 }
 BOOL kpw_two_desktop(void) { return kpw_two_desktopBlocker()==nil; }
+BOOL kpw_two_foregroundHost(void) {
+    // Cache-only foreground preflight needs a stable, unlocked host. Never infer
+    // this from a missing private selector or an unknown frontmost state.
+    return [kpw_two_desktopBlocker() isEqualToString:@"已有应用在前台"];
+}
 static UIWindowScene *kpw_two_scene(void) {
     UIWindowScene *backup=nil;
     for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {

@@ -18,6 +18,10 @@ static inline int kpw_two_allowRead(int active,int silent,int bootDone,int home,
                                    int constrained,int pid,double now,double resume) {
     return active && silent && bootDone && home && !typing && !constrained && pid == 0 && now >= resume;
 }
+static inline int kpw_two_allowPreflight(int active,int silent,int bootDone,int foreground,int typing,
+                                          int constrained,int pid,double now,double resume) {
+    return active && silent && bootDone && foreground && !typing && !constrained && pid==0 && now>=resume;
+}
 static inline int kpw_two_wait(int failed) {
     return failed == 0 ? 900 : (failed >= 3 ? 3600 : 300);
 }
