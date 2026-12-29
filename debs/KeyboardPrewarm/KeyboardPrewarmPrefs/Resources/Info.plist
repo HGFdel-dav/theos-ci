@@ -6,8 +6,8 @@
     <key>CFBundleIdentifier</key><string>com.stobhk.keyboardprewarm.preferences</string>
     <key>CFBundleName</key><string>键盘预热</string>
     <key>CFBundlePackageType</key><string>BNDL</string>
-    <key>CFBundleShortVersionString</key><string>2.0.5</string>
-    <key>CFBundleVersion</key><string>2.0.5</string>
+    <key>CFBundleShortVersionString</key><string>2.0.6</string>
+    <key>CFBundleVersion</key><string>2.0.6</string>
     <key>NSPrincipalClass</key><string>KeyboardPrewarmRootListController</string>
 </dict>
 </plist>

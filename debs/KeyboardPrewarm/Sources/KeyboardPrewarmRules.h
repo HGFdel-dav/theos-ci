@@ -22,6 +22,9 @@ static inline int kpw_two_allowPreflight(int active,int silent,int bootDone,int 
                                           int constrained,int pid,double now,double resume) {
     return active && silent && bootDone && foreground && !typing && !constrained && pid==0 && now>=resume;
 }
+static inline int kpw_two_allowForegroundFallback(int locked,int protectedData,int homeKnown,int isHome) {
+    return !locked && protectedData && homeKnown && !isHome;
+}
 static inline int kpw_two_wait(int failed) {
     return failed == 0 ? 900 : (failed >= 3 ? 3600 : 300);
 }

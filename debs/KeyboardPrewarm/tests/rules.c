@@ -52,6 +52,10 @@ int main(void) {
         assert(!kpw_two_allowPreflight(i&1,i&2,i&4,i&8,i&16,i&32,p,899,900));
     }
     assert(!kpw_two_windowPlan(0,0) && !kpw_two_windowPlan(0,1));
+    for (int mask=0;mask<16;mask++) {
+        int expected=!(mask&1) && (mask&2) && (mask&4) && !(mask&8);
+        assert(kpw_two_allowForegroundFallback(mask&1,mask&2,mask&4,mask&8)==expected);
+    }
     assert(kpw_two_windowPlan(1,0)==1 && kpw_two_windowPlan(1,1)==2);
     for (int mask=0;mask<16;mask++) {
         assert(kpw_two_reselect(mask&1,mask&2,mask&4,mask&8)==(mask==3));

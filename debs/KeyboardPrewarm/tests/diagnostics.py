@@ -10,7 +10,7 @@ def check(name,test):
     assert test,name;checks.append(name)
 for key in ['time','bundle','inputMode','modeSwitched','keyboardShown','extensionRunning','success','note']:
     check('legacy-field:'+key,('\\n'+key+'=') in J)
-for tag in ['ctor','begin','mode','window','keyboard','evidence','attempt','result','daily','pause','exit','skip','probe','preflight','preflight-plan','preflight-skip','preflight-cancel']:
+for tag in ['ctor','begin','mode','window','keyboard','evidence','attempt','result','daily','pause','exit','skip','probe','preflight','preflight-plan','preflight-gate','preflight-cancel']:
     check('stage:'+tag,('@"'+tag+'"') in C+V+J)
 check('snapshot only for visible',V.count('kpw_two_snapshot(')==1 and 'kpw_two_snapshot' not in C)
 check('read old',all(t in J for t in ['kpw_two_legacyFiles(target)','kpw_two_prior(target)','[data[@"bundle"] isEqual:target]','@"kpw.log"','@"last-result.txt"']))

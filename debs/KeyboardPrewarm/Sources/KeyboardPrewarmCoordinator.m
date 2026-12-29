@@ -151,9 +151,28 @@ static void kpw_two_found(pid_t pid) {
     dailyNote=@"键盘进程存在，已跳过";
     if (update) kpw_two_publish();
 }
+static NSString *kpw_two_preflightGateReason(void) {
+    double now=kpw_two_time();
+    if (!kpw_two_dailyEnabled()) return @"daily-disabled";
+    if (!bootDone) return @"boot-not-ready";
+    if (showing) return @"startup-visible";
+    if (foregroundWake || foregroundRunning) return @"preflight-in-flight";
+    if (typing) return @"input-active";
+    if (recovery.elevated) return @"memory-pressure-latched";
+    if (kpw_two_hot() || now<recovery.heatUntil) return @"thermal-protection";
+    if (now<recovery.memoryUntil) return recovery.unconfirmed ? @"memory-warning-unconfirmed" : @"memory-settle-window";
+    if (NSProcessInfo.processInfo.lowPowerModeEnabled) return @"low-power";
+    if (now<quietAfter) return @"keyboard-quiet-window";
+    if (now<kpw_two_limit()) return @"cache-cooldown";
+    NSString *blocker=kpw_two_desktopBlocker();
+    if ([blocker isEqualToString:@"锁屏中或无法确认解锁"]) return @"locked-or-unknown";
+    if ([blocker isEqualToString:@"尚未解锁受保护数据"]) return @"protected-data-unavailable";
+    if (![blocker isEqualToString:@"已有应用在前台"] && !kpw_two_foregroundHost()) return @"host-not-confirmed";
+    return nil;
+}
 static BOOL kpw_two_preflightOK(void) {
     double now=kpw_two_time();
-    BOOL constrained=!resigned || showing || kpw_two_stressed() ||
+    BOOL constrained=showing || kpw_two_stressed() ||
         NSProcessInfo.processInfo.lowPowerModeEnabled || now<quietAfter;
     return kpw_two_allowPreflight(kpw_two_active(),[settings[@"Silent"] boolValue],bootDone,
         kpw_two_foregroundHost(),typing,constrained,0,now,kpw_two_limit());
@@ -174,20 +193,31 @@ static void kpw_two_finishPreflight(unsigned stamp,unsigned rev,NSInteger n,doub
     kpw_two_log(@"preflight",@"job=%u bytes=%ld elapsedMs=%.0f failures=%d",stamp,(long)n,(kpw_two_time()-began)*1000,failures);
     kpw_two_publish();
 }
+static void kpw_two_preflightLogGate(NSString *reason) {
+    if (![settings[@"Diagnostics"] boolValue] || !reason.length) return;
+    static NSString *lastReason;
+    static double lastTime;
+    double now=kpw_two_time();
+    if ([lastReason isEqualToString:reason] && now-lastTime<30.0) return;
+    lastReason=[reason copy];lastTime=now;
+    kpw_two_log(@"preflight-gate",@"reason=%@",reason);
+}
 static void kpw_two_foregroundPreflight(void) {
-    if (!kpw_two_dailyEnabled() || !bootDone || !resigned || showing || !kpw_two_foregroundHost() || foregroundWake || foregroundRunning) return;
+    if (foregroundWake || foregroundRunning) return;
+    NSString *gate=kpw_two_preflightGateReason();
+    if (gate) {kpw_two_preflightLogGate(gate);return;}
     double now=kpw_two_time();
     BOOL blocked=recovery.elevated || kpw_two_hot() || NSProcessInfo.processInfo.lowPowerModeEnabled || typing;
     double delay=kpw_two_preflightDelay(now,blocked,recovery.memoryUntil,recovery.heatUntil,quietAfter,kpw_two_limit());
-    if (delay<0) return;
-    if (!foregroundWake && [settings[@"Diagnostics"] boolValue]) kpw_two_log(@"preflight-plan",@"宿主稳定后 %.2f 秒做一次有界缓存预检",delay);
+    if (delay<0) {kpw_two_preflightLogGate(@"deferred-window-over-30s");return;}
+    if ([settings[@"Diagnostics"] boolValue]) kpw_two_log(@"preflight-plan",@"宿主已解锁且离开主屏，%.2f 秒后进行一次有界缓存预检",delay);
     unsigned rev=revision;
     kpw_two_interrupt(@"稳定宿主切换后限量预读");
     unsigned stamp=foregroundJob,token=atomic_load(&stopToken);
     foregroundWake=dispatch_block_create(0,^{
         if (stamp!=foregroundJob || rev!=revision || atomic_load(&stopToken)!=token) return;
         foregroundWake=nil;
-        if (!kpw_two_preflightOK()) {kpw_two_log(@"preflight-skip",@"宿主/压力/输入/冷却条件未通过");return;}
+        if (!kpw_two_preflightOK()) {kpw_two_preflightLogGate(kpw_two_preflightGateReason() ?: @"state-changed-after-debounce");return;}
         foregroundRunning=YES;
         double began=kpw_two_time();probeAfter=began+30;
         NSString *bid=[settings[@"KeyboardBundleID"] copy],*previous=[executable copy];
@@ -197,7 +227,7 @@ static void kpw_two_foregroundPreflight(void) {
             pid_t pid=kpw_two_pid(path);
             dispatch_async(dispatch_get_main_queue(),^{
                 if (stamp!=foregroundJob || rev!=revision || atomic_load(&stopToken)!=token) return;
-                if (!kpw_two_preflightOK()) {foregroundRunning=NO;kpw_two_log(@"preflight-skip",@"安全条件在进程核查中变化");return;}
+                if (!kpw_two_preflightOK()) {foregroundRunning=NO;kpw_two_preflightLogGate(kpw_two_preflightGateReason() ?: @"state-changed-during-pid-check");return;}
                 if (pid>0) {kpw_two_found(pid);return;}
                 if (pid<0 || !path.length) {kpw_two_finishPreflight(stamp,rev,-1,began,path);return;}
                 if (!kpw_two_allowPreflight(kpw_two_active(),[settings[@"Silent"] boolValue],bootDone,
@@ -285,7 +315,8 @@ static void kpw_two_boot(unsigned key,int retry) {
         }
         bootDone=YES;visibleNote=reason ?: @"已过启动时限";
         kpw_two_log(@"skip",@"startup retry=%d note=%@",retry,visibleNote);kpw_two_publish();
-        if (pending) kpw_two_schedule();
+        kpw_two_foregroundPreflight();
+        if (pending && !foregroundWake) kpw_two_schedule();
         return;
     }
     showing=YES;
@@ -299,6 +330,8 @@ static void kpw_two_boot(unsigned key,int retry) {
         showing=NO;bootDone=YES;
         if (key!=revision) return;
         attempts=n;visibleNote=result;kpw_two_watch(pid);kpw_two_publish();
+        kpw_two_foregroundPreflight();
+        if (pending && !foregroundWake) kpw_two_schedule();
     });
 }
 static void kpw_two_reload(BOOL first) {
