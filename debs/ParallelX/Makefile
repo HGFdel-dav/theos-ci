@@ -37,6 +37,7 @@ ParallelXClone_FILES = Tweak.xm \
 	Common/PXCloneTrace.m \
 	Common/PXCloneRuntime.m \
 	Common/PXWindowMemory.m \
+	Common/PXVisibleActivity.m \
 	Common/PXQuitInventory.swift \
 	Common/PXWindowInputDiagnostics.m \
 	Common/PXWindowMemoryStore.m

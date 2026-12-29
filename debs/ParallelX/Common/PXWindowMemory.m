@@ -6,11 +6,13 @@
 #import "PXWindowDiagnosticPolicy.h"
 #import "PXWindowVisibilityPolicy.h"
 #import "PXCloneRuntime.h"
+#import "PXVisibleActivityPolicy.h"
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 #include <stdlib.h>
+#include <limits.h>
 
 typedef NS_ENUM(unsigned, PXWMGeometryGate) {
     PXWMGateUnknown = 0, PXWMGateBinding, PXWMGateView, PXWMGateScene,
@@ -791,6 +793,138 @@ static BOOL PXWMSceneVisibilitySurface(PXWMContext *context, BOOL *reducedWindow
     if (parked && !reduced) return NO;
     if (reducedWindow) *reducedWindow = reduced;
     return YES;
+}
+
+/* Integer ABI is selected from runtime encoding, never cast a scalar to id. */
+static int PXWMActivityPID(id object) {
+    @try {
+        for (NSString *name in @[@"currentPID", @"pid"]) {
+            SEL selector = NSSelectorFromString(name);
+            if (PXCloneInstanceMethodMatches(object, selector, @encode(int), @[])) {
+                int pid = ((int (*)(id,SEL))objc_msgSend)(object, selector);
+                return pid > 1 ? pid : 0;
+            }
+            if (PXCloneInstanceMethodMatches(object, selector, @encode(NSInteger), @[])) {
+                NSInteger pid = ((NSInteger (*)(id,SEL))objc_msgSend)(object, selector);
+                return pid > 1 && pid <= INT_MAX ? (int)pid : 0;
+            }
+        }
+    } @catch (__unused NSException *exception) { }
+    return 0;
+}
+static id PXWMActivityApplicationForPID(int pid) {
+    if (pid <= 1) return nil;
+    Class cls = NSClassFromString(@"SBApplicationController");
+    @try {
+        for (NSString *name in @[@"sharedInstanceIfExists", @"sharedInstance"]) {
+            SEL shared = NSSelectorFromString(name);
+            if (!PXCloneClassMethodMatches(cls, shared, @encode(id), @[], NULL)) continue;
+            id controller = PXCloneSendId((id)cls, shared);
+            if (!controller) continue;
+            SEL lookup = NSSelectorFromString(@"applicationWithPid:");
+            NSString *integer = [NSString stringWithUTF8String:@encode(int)];
+            NSString *wideInteger = [NSString stringWithUTF8String:@encode(NSInteger)];
+            if (PXCloneInstanceMethodMatches(controller, lookup, @encode(id), @[integer]))
+                return ((id (*)(id,SEL,int))objc_msgSend)(controller, lookup, pid);
+            if (PXCloneInstanceMethodMatches(controller, lookup, @encode(id), @[wideInteger]))
+                return ((id (*)(id,SEL,NSInteger))objc_msgSend)(controller, lookup, (NSInteger)pid);
+        }
+    } @catch (__unused NSException *exception) { }
+    return nil;
+}
+static BOOL PXWMActivityLocalStable(PXWMContext *context) {
+    return PXWMBindingIsActive(context) && !context->native.entering &&
+        !context.visibilityCancelled && !context.visibilityReleasing &&
+        !context.visibilityAwaitingOpen && !context.visibilityRestorePending &&
+        !context.visibilityParkPending && !context.deferredDockFrame &&
+        !context.interacting && !context.savePending && !context.continuityMove;
+}
+static BOOL PXWMActivityStable(PXWMContext *context) {
+    SEL fullscreen = NSSelectorFromString(@"fullscreenHandoff");
+    if (!PXWMActivityLocalStable(context) ||
+        !PXCloneInstanceMethodMatches(context.bridge, fullscreen, @encode(BOOL), @[]) ||
+        PXWMBool(context.bridge, @"fullscreenHandoff")) return NO;
+    return PXWMActivityLocalStable(context);
+}
+static PXVAVisibleRect PXWMActivityRect(CGRect rect) {
+    return (PXVAVisibleRect){rect.origin.x, rect.origin.y, rect.size.width, rect.size.height};
+}
+/* Extra correction-only gate: retain the old surface/parking implementation.
+ * A host wholly clipped by ANY intermediate ancestor is not visible. */
+static BOOL PXWMActivityClippedSurface(UIView *host, UIWindow *window) {
+    if (!host || !window || host.window != window) return NO;
+    PXVAVisibleRect visible = PXWMActivityRect([host convertRect:host.bounds toView:window]);
+    if (!PXVisibleActivityClip(&visible, PXWMActivityRect(window.bounds))) return NO;
+    UIView *view = host;
+    for (unsigned depth = 0; view && depth < 128; ++depth, view = view.superview) {
+        if (view.hidden || !(view.alpha > 0.1)) return NO;
+        if (view.clipsToBounds && !PXVisibleActivityClip(&visible,
+                PXWMActivityRect([view convertRect:view.bounds toView:window]))) return NO;
+        if (view == window) return YES;
+    }
+    return NO;
+}
+BOOL PXWindowMemoryHasVisibleApplication(id application, unsigned *reason) {
+    if (reason) *reason = 1;
+    if (!NSThread.isMainThread) return NO;
+    Class appClass = NSClassFromString(@"SBApplication");
+    if (!appClass || ![application isKindOfClass:appClass]) return NO;
+    @try {
+        NSString *bundle = PXWMObject(application, @"bundleIdentifier");
+        int pid = PXWMActivityPID(application);
+        if (![bundle isKindOfClass:NSString.class] || !bundle.length || pid <= 1 ||
+            PXWMActivityApplicationForPID(pid) != application) return NO;
+        PXWMContext *match = nil;
+        for (PXWMContext *context in PXWMContexts.allObjects) {
+            if (![context.bundle isEqual:bundle] || !PXWMBindingIsActive(context)) continue;
+            if (match) { if (reason) *reason = 2; return NO; }
+            match = context;
+        }
+        if (reason) *reason = 3;
+        if (!match || !PXWMActivityStable(match)) return NO;
+        id bridge = match.bridge;
+        uint64_t serial = match->native.serial;
+        NSUInteger generation = match.generation;
+        UIView *canvas = match.canvas;
+        id scene = PXWMObject(bridge, @"scene");
+        id process = PXWMObject(scene, @"clientProcess");
+        if (reason) *reason = 4;
+        if (!scene || !process || PXWMActivityPID(process) != pid ||
+            ![PXWMObject(process, @"bundleIdentifier") isEqual:bundle]) return NO;
+        id settings = PXWMObject(scene, @"settings");
+        if (reason) *reason = 5;
+        if (!PXWMBool(settings, @"isForeground")) return NO;
+        BOOL reduced = NO;
+        if (reason) *reason = 6;
+        if (!PXWMSceneVisibilitySurface(match, &reduced, NO) || !reduced) return NO;
+        UIView *host = PXWMObject(bridge, @"hostView");
+        UIWindow *window = canvas.window;
+        if (![host isKindOfClass:UIView.class] || !window ||
+            !PXWMValidRect(PXWMFromRect(canvas.bounds)) ||
+            !PXWMValidRect(PXWMFromRect(host.bounds)) ||
+            !PXWMValidRect(PXWMFromRect(window.bounds)) ||
+            !PXWMValidRect(PXWMFromRect([host convertRect:host.bounds toView:window]))) return NO;
+        if (!PXWMActivityClippedSurface(host, window)) return NO;
+        /* Complete ALL private identity queries before the final local snapshot.
+         * That snapshot calls no arbitrary bridge/scene/process getter. */
+        if (reason) *reason = 7;
+        if (!PXWMActivityStable(match) || match.generation != generation ||
+            match->native.serial != serial || match.bridge != bridge || match.canvas != canvas ||
+            PXWMObject(bridge, @"scene") != scene || PXWMObject(scene, @"clientProcess") != process ||
+            PXWMObject(scene, @"settings") != settings || !PXWMBool(settings, @"isForeground") ||
+            PXWMActivityPID(process) != pid || PXWMActivityPID(application) != pid ||
+            PXWMActivityApplicationForPID(pid) != application) return NO;
+        /* Identity getters may have reentered a close/rebind. Check geometry
+         * again, then finish with only direct context/association state. */
+        if (!PXWMActivityClippedSurface(host, window) || canvas.window != window) return NO;
+        if (!PXVisibleActivityFresh(serial, match->native.serial, generation, match.generation,
+                                     PXWMActivityLocalStable(match), match.bridge == bridge, match.canvas == canvas)) return NO;
+        if (reason) *reason = 0;
+        return YES;
+    } @catch (__unused NSException *exception) {
+        if (reason) *reason = 8;
+        return NO;
+    }
 }
 
 static void PXWMVisibilityReconcile(PXWMContext *context) {

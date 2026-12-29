@@ -14,6 +14,7 @@
 #import "Common/PXCloneURLRouter.h"
 #import "Common/PXCloneProbe.h"
 #import "Common/PXWindowMemory.h"
+#import "Common/PXVisibleActivity.h"
 #import "Common/PXWindowMemoryStore.h"
 
 #ifdef PXCLONE_STRIP_LOGS
@@ -824,6 +825,9 @@ static void PXBootstrap(NSUInteger attempt) {
     BOOL routingReady = PXInstallURLRoutingHook();
     BOOL memoryReady = PXWindowMemoryInstall(PXResolveClass(@"PXPanelEntry"),
                                             PXResolveClass(@"PXSceneBridge"), Nil);
+    /* Optional, exact-build visible-source correction. Failure never changes
+     * routing readiness or invokes any trusted/private result callback. */
+    (void)PXVisibleActivityInstall();
     PXInstallProbeHooks();
     PXInstallExternalHooks();
     if ((actionReady && refreshReady && launchReady && routingReady && memoryReady) || attempt >= PXHookAttemptLimit) return;

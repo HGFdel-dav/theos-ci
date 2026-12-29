@@ -135,7 +135,7 @@ class IndependentInputRingReader(unittest.TestCase):
    a=self.event('input_host_arrived',2*n+1,**common)
    b=self.event('input_host_dispatch',2*n+2,bindingCurrentAfter=True,
                 receiverAfterKnown=True,receiverAfterMask=2,dispatchReturned=True,**common)
-   a['build']=b['build']='clone0.145'; rows.extend((a,b))
+   a['build']=b['build']='clone0.147'; rows.extend((a,b))
   with tempfile.TemporaryDirectory() as tmp:
    p=Path(tmp)/'ring.plist'; self.write(p,list(reversed(rows)))
    ring=r.summarize_input(r.load_input(p))
@@ -173,7 +173,7 @@ class HostTimelineReader(unittest.TestCase):
              hostPreviousKnown=reason!=1,hostPreviousFlags=self.full,hostGapMs=5,
              hostChecks=2,hostDropped=0,hostLost=0)
   state.update(extra)
-  return dict(event='window_host_checkpoint',session='A',build='clone0.145',pid=33,
+  return dict(event='window_host_checkpoint',session='A',build='clone0.147',pid=33,
               time=1800000000+ms/1000,sequence=n,state=state)
  def trace(self,**extra):
   state=dict(appHash=101,openSerial=19,generation=0,elapsedMs=10,monotonicMs=9000010,
