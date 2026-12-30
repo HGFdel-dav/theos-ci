@@ -7,12 +7,13 @@ extern char **environ;
 #import "KeyboardPrewarmRootListController.h"
 #import "KeyboardPrewarmConfig.h"
 #import "KeyboardPrewarmPaths.h"
+#import "KeyboardPrewarmHostProtocol.h"
 
 @interface KeyboardPrewarmRootListController ()
 @property(nonatomic,copy) NSArray *keyboards;
 @property(nonatomic,copy) NSString *notice;
-@property(nonatomic) int receiptToken;
-@property(nonatomic) BOOL registered,discovering;
+@property(nonatomic) int receiptToken,hostToken;
+@property(nonatomic) BOOL registered,hostRegistered,discovering;
 @end
 @implementation KeyboardPrewarmRootListController
 - (void)kpw_two_copy:(PSSpecifier *)row {
@@ -65,9 +66,15 @@ extern char **environ;
             if (weak.isViewLoaded && weak.view.window) [weak kpw_two_refresh];
         })==NOTIFY_STATUS_OK) {self.receiptToken=token;self.registered=YES;}
     }
+    if (!self.hostRegistered) {
+        __weak typeof(self) weak=self;int token=0;
+        if (notify_register_dispatch(KPWH_STATE,&token,dispatch_get_main_queue(),^(int t){
+            (void)t;if (weak.isViewLoaded && weak.view.window) [weak kpw_two_refresh];
+        })==NOTIFY_STATUS_OK) {self.hostToken=token;self.hostRegistered=YES;}
+    }
     [self kpw_two_discover];
 }
-- (void)dealloc { if (_registered) notify_cancel(_receiptToken); }
+- (void)dealloc { if (_registered) notify_cancel(_receiptToken);if (_hostRegistered) notify_cancel(_hostToken); }
 - (NSMutableArray *)specifiers {
     if (!_specifiers) {
         _specifiers=[[self loadSpecifiersFromPlistName:@"Root" target:self] mutableCopy] ?: [NSMutableArray array];
@@ -89,6 +96,11 @@ extern char **environ;
         if (self.notice.length) msg=[NSString stringWithFormat:@"%@\n%@",self.notice,msg];
         PSSpecifier *result=[PSSpecifier groupSpecifierWithName:@"实际预热状态 · " KPW_VERSION];
         [result setProperty:msg forKey:@"footerText"];[_specifiers addObject:result];
+        PSSpecifier *hostGroup=[PSSpecifier groupSpecifierWithName:@"Minis 提前准备（本地试点）"];
+        NSString *hostText=[@"默认关闭，仅作用于 Minis 主程序；原桌面与日常预读功能不变。总开关开启且当前选中微信键盘时，在前台稳定约 1.5 秒后尝试一次真实键盘准备。触摸、已开始输入、后台、窗口或资源条件变化即放弃，本进程不重试；若主队列等待偏长则跳过。不是常驻或每次秒开保证，可能影响焦点、闪现或增加启动等待，需真机对照。关闭开关不能打断已经进入的 UIKit 同步调用。新增宿主库即使关闭仍会随 Minis 加载；不记录输入内容，只在本机通知里报有限 PID/状态。\n" stringByAppendingString:kpw_two_host_statusText()];
+        [hostGroup setProperty:hostText forKey:@"footerText"];[_specifiers addObject:hostGroup];
+        PSSpecifier *hostToggle=[PSSpecifier preferenceSpecifierNamed:@"Minis 内一次提前准备" target:self set:@selector(setPreferenceValue:specifier:) get:@selector(readPreferenceValue:) detail:Nil cell:PSSwitchCell edit:Nil];
+        [hostToggle setProperty:@"HostPreload" forKey:@"key"];[_specifiers addObject:hostToggle];
         PSSpecifier *group=[PSSpecifier groupSpecifierWithName:@"排查卡顿"];
         [group setProperty:@"旧版日志只保存桌面预热步骤、键盘标识和进程状态。新增的微信键盘记录由单独开关控制，默认关闭；复制报告时才读取有限时点，不记录输入内容。" forKey:@"footerText"];
         [_specifiers addObject:group];
@@ -121,7 +133,7 @@ extern char **environ;
 }
 - (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)row {
     NSString *key=[row propertyForKey:@"key"];
-    if ([key isEqual:@"Enabled"] || [key isEqual:@"Silent"] || [key isEqual:@"Diagnostics"] || [key isEqual:@"KeyboardTrace"]) [self kpw_two_write:key value:@([value boolValue])];
+    if ([key isEqual:@"Enabled"] || [key isEqual:@"Silent"] || [key isEqual:@"Diagnostics"] || [key isEqual:@"KeyboardTrace"] || [key isEqual:@"HostPreload"]) [self kpw_two_write:key value:@([value boolValue])];
 }
 - (void)kpw_two_pick:(PSSpecifier *)row {
     [self kpw_two_write:@"KeyboardBundleID" value:[row propertyForKey:@"KeyboardBundleID"]];

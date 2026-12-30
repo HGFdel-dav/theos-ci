@@ -28,6 +28,7 @@ static NSDictionary *kpw_two_values(NSDictionary *v) {
     return @{@"Enabled":@([v[@"Enabled"] isKindOfClass:NSNumber.class] && [v[@"Enabled"] boolValue]),
              @"Diagnostics":@(!v[@"Diagnostics"] || ([v[@"Diagnostics"] isKindOfClass:NSNumber.class] && [v[@"Diagnostics"] boolValue])),
              @"Silent":@(!v[@"Silent"] || ([v[@"Silent"] isKindOfClass:NSNumber.class] && [v[@"Silent"] boolValue])),
+             @"HostPreload":@([v[@"HostPreload"] isKindOfClass:NSNumber.class] && [v[@"HostPreload"] boolValue]),
              @"KeyboardTrace":@([v[@"KeyboardTrace"] isKindOfClass:NSNumber.class] && [v[@"KeyboardTrace"] boolValue]),
              @"KeyboardBundleID":kpw_two_string(v[@"KeyboardBundleID"]),
              @"Revision":kpw_two_string(v[@"Revision"])};

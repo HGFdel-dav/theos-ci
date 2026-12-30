@@ -1,3 +1,11 @@
+# KeyboardPrewarm 2.0.7 · Minis host-preload LOCAL CANDIDATE
+
+**Not built, pushed, installed or latency-verified.** Based on verified source2.0.6 commit `0c967b6a4f660db3bb0f9090d0d131ea7d7c3545` (45 files). Current authorization is independent local implementation/checks only. See root `STATUS.md` and `checks/LOCAL-TESTS.json` for current evidence; historical notes below are not current device acceptance.
+
+Adds `KeyboardPrewarmHost`, filtered only to `com.openminis.app`, and opt-in `HostPreload` default false. It requests an actual hidden field focus/resign/remove at most once per process before normal interaction, only under conservative window/resource/current-mode checks. Cannot interrupt UIKit synchronous internals; no guarantee of no flash/focus effects or faster WeChat keyboard. Existing desktop/daily/trace runtime source is preserved byte-for-byte. No keepalive, priority changes, keyboard switching, app termination or device writes were performed. Constructor installs a forwarding touch observer even when opt-out; settings are read off-main and no host prefs writes/migrations occur.
+
+## Inherited 2.0.6 documentation (historical)
+
 # KeyboardPrewarm 2.0.6 · gate-fix follow-up candidate / RootHide / arm64e
 
 Based on the verified 2.0.2 release (490b9ee). Keeps the original startup-only visible path. Daily work is a cancellable, one-shot idle check, never a request to start the keyboard. A clear dispatch NORMAL after pressure starts a 30-second awake-time guard; severe heat and repeated warnings remain independent blockers. If no clear arrives, a dispatch warning stays latched; a standalone UIKit warning retains the 180-second fallback. An observed exit leaves a pending check, not proof the process is still absent. A positive or uncertain PID check prevents pre-reading. Time limits are per SpringBoard process. Real scheduling, notifications and performance remain to be validated on device.

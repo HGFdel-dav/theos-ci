@@ -1,8 +1,8 @@
 Package: com.stobhk.keyboardprewarm
 Name: 键盘预热 · 本地增强版
-Version: 2.0.6
+Version: 2.0.7
 Architecture: iphoneos-arm64e
-Description: 注销后显示所选键盘；切入宿主后在安全时少量预读启动文件，不启动或保活键盘进程。
+Description: 保留桌面预热与日常有限预读；新增仅 Minis 的一次键盘提前准备试点，默认关闭，不保活也不保证提速。
 Maintainer: Local
 Author: Local (original concept: shm / stobhk)
 Section: Tweaks
