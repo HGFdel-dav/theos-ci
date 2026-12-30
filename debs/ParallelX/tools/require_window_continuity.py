@@ -12,7 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
 RECEIPT = ROOT / 'build-window-native.json'
-VERSION = '0.1.0~alpha511+clone0.147'
+VERSION = '0.1.0~alpha511+clone0.150'
 DRIVER = 'tests/test_window_continuity_adapter.py'
 TEST = 'WindowContinuityAdapter.test_native_foundation_behavior'
 # Independent of the driver's CASES: silently truncating its loop is not a pass.
@@ -28,6 +28,8 @@ INPUTS = ('control', 'control.in', 'Common/PXCloneLaunch.m', 'Common/PXWindowMem
           'Common/PXWindowMemory.m', 'Common/PXWindowMemory.h', 'Common/PXWindowInputDiagnostics.m',
           'Common/PXWindowCanvasPolicy.h',
           'Common/PXWindowVisibilityPolicy.h', 'Common/PXWindowContinuity.h', 'Common/PXWindowMemoryPolicy.h',
+          'Common/PXWindowSourceLayout.h', 'tests/test_window_source_layout.py',
+          'tests/window_source_layout_harness.c',
           'Common/PXWindowDiagnosticPolicy.h', DRIVER, 'tests/window_continuity_adapter/cases.m',
           'tests/window_continuity_adapter/canvas_cases.inc', 'tests/window_continuity_adapter/fake_uikit.h',
           'tests/window_continuity_adapter/scene_boundary.h', 'tests/window_continuity_adapter/scene_cases.inc',
@@ -66,7 +68,7 @@ def parse_result(rc, stdout, stderr, source_hash):
          stderr.strip().splitlines()[-1] == 'OK', 'expected one successful, unskipped native test')
     lines = stdout.splitlines()
     extraction = [s for s in lines if s.startswith('adapter extraction:')]
-    need(extraction == ['adapter extraction: functions=57 classes=3 source_sha256=' + source_hash],
+    need(extraction == ['adapter extraction: functions=60 classes=3 source_sha256=' + source_hash],
          'wrong production extraction')
     builds = [s for s in lines if s.startswith('+ ') and ' --sdk macosx clang ' in s]
     need(len(builds) == 1 and '-framework Foundation' in builds[0] and

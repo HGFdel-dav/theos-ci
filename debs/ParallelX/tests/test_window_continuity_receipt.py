@@ -15,7 +15,7 @@ class WindowContinuityReceipt(unittest.TestCase):
     def setUp(self):
         self.binding = {'commit': 'example', 'run': '1', 'attempt': '1', 'version': gate.VERSION,
                         'sha256': {'debs/ParallelX/Common/PXWindowMemory.m': 'sample'}}
-        self.trace = ['adapter extraction: functions=57 classes=3 source_sha256=sample',
+        self.trace = ['adapter extraction: functions=60 classes=3 source_sha256=sample',
                       '+ /usr/bin/xcrun --sdk macosx clang -framework Foundation '
                       '-framework CoreGraphics -o /example/adapter']
         for case in gate.REQUIRED:
@@ -31,7 +31,13 @@ class WindowContinuityReceipt(unittest.TestCase):
         self.assertEqual(len(set(gate.REQUIRED)), 28)
         self.assertEqual(len([k for k in gate.REQUIRED if k.startswith('canvas_')]), 8)
         self.assertEqual(len([k for k in gate.REQUIRED if k.startswith('scene_')]), 9)
-        self.assertEqual(len(gate.file_hashes()), 20)
+        hashes = gate.file_hashes()
+        added = {'debs/ParallelX/Common/PXWindowSourceLayout.h',
+                 'debs/ParallelX/tests/test_window_source_layout.py',
+                 'debs/ParallelX/tests/window_source_layout_harness.c'}
+        self.assertEqual(len(hashes), 23)
+        self.assertTrue(added <= hashes.keys())
+        self.assertEqual(len(hashes.keys() - added), 20)
 
     def test_complete_example_is_parseable(self):
         self.assertEqual(gate.parse_result(0, self.out, self.err, 'sample'), dict.fromkeys(gate.REQUIRED, 2))

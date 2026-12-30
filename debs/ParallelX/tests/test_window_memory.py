@@ -325,7 +325,9 @@ class WindowMemorySourceGuards(unittest.TestCase):
 
     def test_saved_frame_precedes_native_content_recalculation(self):
         source=(ROOT/'Common/PXWindowMemory.m').read_text()
-        restore=source.split('static void PXWMTryRestore(',1)[1].split('static BOOL PXWMCaptureGestureOrientation(',1)[0]
+        definition = 'static void PXWMTryRestore(PXWMContext *context) {'
+        self.assertEqual(source.count(definition), 1)
+        restore=source.split(definition,1)[1].split('static BOOL PXWMCaptureGestureOrientation(',1)[0]
         perform=restore.split('[UIView performWithoutAnimation:^{',1)[1].split('}];',1)[0]
         self.assertLess(perform.index('card.frame = requested;'),perform.index('PXCloneSendVoid(context.bridge, layout)'))
         self.assertLess(restore.index('PXCloneSendVoid(context.bridge, layout)'),restore.index('CGRect actual = card.frame'))
@@ -613,6 +615,6 @@ class WindowMemoryAppleStorage(unittest.TestCase):
         self.assertLessEqual(len(logs),256)
         self.assertGreater(len(logs),200)
         self.assertTrue(any(event['event']=='fixture' for event in logs))
-        self.assertTrue(all(event['build']=='clone0.147' for event in logs))
+        self.assertTrue(all(event['build']=='clone0.150' for event in logs))
 
 if __name__ == '__main__': unittest.main(verbosity=2)

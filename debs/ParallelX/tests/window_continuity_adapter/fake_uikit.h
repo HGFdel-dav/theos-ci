@@ -12,6 +12,7 @@
 #define BOOL bool
 #endif
 #import "PXWindowContinuity.h"
+#import "PXWindowSourceLayout.h"
 #import "PXWindowCanvasPolicy.h"
 #import "PXWindowDiagnosticPolicy.h"
 

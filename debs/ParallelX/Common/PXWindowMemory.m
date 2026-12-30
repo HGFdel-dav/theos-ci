@@ -2,6 +2,7 @@
 #import "PXWindowMemoryStore.h"
 #import "PXWindowInputDiagnostics.h"
 #import "PXWindowContinuity.h"
+#import "PXWindowSourceLayout.h"
 #import "PXWindowCanvasPolicy.h"
 #import "PXWindowDiagnosticPolicy.h"
 #import "PXWindowVisibilityPolicy.h"
@@ -35,6 +36,7 @@ __attribute__((objc_direct_members))
     PXWMHostGate hostWatch;
     BOOL hostObservationBusy;
     BOOL userQuitConsumed; // Only an explicit native user-quit invocation may set this.
+    PXWMSourceLayoutState sourceLayout;
 }
 @property(nonatomic, weak) id bridge;
 @property(nonatomic, strong) dispatch_source_t exitSource;
@@ -75,6 +77,30 @@ __attribute__((objc_direct_members))
 @property(nonatomic) BOOL diagnosticProbeKnown;
 @property(nonatomic) unsigned diagnosticProbeSuppressed;
 @property(nonatomic) BOOL sourceSizeSeen;
+@property(nonatomic) NSUInteger sourceLayoutGeneration;
+@property(nonatomic) uint64_t sourceLayoutSerial;
+@property(nonatomic) uint64_t sourceLayoutEpoch;
+@property(nonatomic, weak) id sourceLayoutBridge;
+@property(nonatomic, weak) UIView *sourceLayoutCard;
+@property(nonatomic, weak) UIView *sourceLayoutCanvas;
+@property(nonatomic, weak) UIView *sourceLayoutCarrier;
+@property(nonatomic, weak) UIWindow *sourceLayoutWindow;
+@property(nonatomic) BOOL returnArmed;
+@property(nonatomic) BOOL returnAway;
+@property(nonatomic) BOOL returnLate;
+@property(nonatomic) uint64_t returnGeneration;
+@property(nonatomic) uint64_t returnEpoch;
+@property(nonatomic) uint64_t returnSerial;
+@property(nonatomic) uint64_t returnVersion;
+@property(nonatomic) double measuredSourceW;
+@property(nonatomic) double measuredSourceH;
+@property(nonatomic) PXWMGeometry returnGeometry;
+@property(nonatomic, weak) UIView * returnCard;
+@property(nonatomic, weak) UIView * returnCarrier;
+@property(nonatomic, weak) UIView * returnCanvas;
+@property(nonatomic, weak) UIView * returnParent;
+@property(nonatomic, weak) UIWindow * returnWindow;
+@property(nonatomic, weak) id returnBridge;
 @property(nonatomic) BOOL continuityActive;
 @property(nonatomic) BOOL continuityMove;
 @property(nonatomic) BOOL continuitySyncing;
@@ -256,6 +282,8 @@ static id (*PXWMOriginalCardInit)(id, SEL, CGRect);
 static void (*PXWMOriginalSetSourceSize)(id, SEL, CGSize);
 static void PXWMScheduleRestore(PXWMContext *context);
 static void PXWMQueueContentSync(PXWMContext *context);
+static void PXWMQueueSourceLayout(PXWMContext *context);
+static void PXWMTryRestore(PXWMContext *context);
 static void PXWMProbeContentGeometry(PXWMContext *context, unsigned stage);
 static void PXWMScheduleExpansionProbe(PXWMContext *context, unsigned phase);
 static void PXWMStopExpansionProbe(PXWMContext *context, unsigned reason);
@@ -348,6 +376,7 @@ static void PXWMDockSpaceNote(PXWMContext *c, NSString *event, unsigned stage) {
 }
 static void PXWMDeferDockFrame(PXWMContext *context, unsigned stage) {
     BOOL first = !context.deferredDockFrame;
+    context.returnArmed=NO; context.returnAway=NO; context.returnLate=NO;
     context.deferredDockFrame = YES;
     context.initialTargetActive = NO;
     context.initialTargetAppliedAtBind = NO;
@@ -1218,7 +1247,8 @@ static BOOL PXWMReadGeometry(PXWMContext *context, BOOL preparingInitialLayout,
      * UIWindow stays portrait. Use the card's reference axes, not screen axes. */
     CGSize content = CGSizeZero;
     SEL source = NSSelectorFromString(@"hostedSourceSize");
-    if (PXCloneInstanceMethodMatches(context.bridge, source, @encode(CGSize), @[])) {
+    BOOL measuredSource=PXCloneInstanceMethodMatches(context.bridge, source, @encode(CGSize), @[]);
+    if (measuredSource) {
         @try { content = ((CGSize (*)(id,SEL))objc_msgSend)(context.bridge, source); }
         @catch (__unused NSException *exception) { return NO; }
     } else if (!preparingInitialLayout) {
@@ -1230,6 +1260,8 @@ static BOOL PXWMReadGeometry(PXWMContext *context, BOOL preparingInitialLayout,
     PXWMRect nativeFrame = nativeFrameOverride ? *nativeFrameOverride : PXWMFromRect(card.frame);
     PXWMGeometry geometry = {nativeFrame, PXWMFromRect(reference)};
     if (!PXWMValidGeometry(geometry)) return NO;
+    context.measuredSourceW=measuredSource ? content.width : 0;
+    context.measuredSourceH=measuredSource ? content.height : 0;
     context.geometryGate = PXWMGateReady;
     context.card = card;
     if (out) *out = geometry;
@@ -1325,6 +1357,20 @@ static void PXWMArmContinuity(PXWMContext *context, PXWMGeometry geometry,
     context.continuityGeneration = context.generation;
     context.continuityMove = moving;
     context.continuityActive = YES;
+    if (moving || key!=1 || !context.returnAway) {
+        context.returnArmed=NO; context.returnAway=NO; context.returnLate=NO;
+    }
+    if (key==0 && !moving && !context.interacting && !context.savePending &&
+        !context.deferredDockFrame && geometry.frame.height>geometry.frame.width &&
+        geometry.reference.height>geometry.reference.width && context.card.window &&
+        PXWMRectNear(geometry.frame,PXWMFromRect(context.card.frame),1)) {
+        context.returnGeometry=geometry;
+        context.returnGeneration=context.generation; context.returnSerial=context->native.serial;
+        context.returnEpoch=epoch; context.returnCard=context.card; context.returnWindow=context.card.window;
+        context.returnParent=context.card.superview; context.returnCanvas=context.canvas;
+        context.returnCarrier=context.canvas.superview; context.returnBridge=context.bridge;
+        context.returnArmed=YES;
+    }
     PXWMLog(context,@"continuity_armed",@{@"moving":@(moving),@"key":@(key),@"targetEpoch":@(epoch),
         @"x":@(geometry.frame.x),@"y":@(geometry.frame.y),@"w":@(geometry.frame.width),@"h":@(geometry.frame.height)});
 }
@@ -1338,6 +1384,63 @@ static BOOL PXWMKeyboardExpansionAuthorized(PXWMContext *context) {
         [snapshot[@"enabled"] boolValue] &&
         [snapshot[@"epoch"] unsignedLongLongValue]==context.keyboardRestoreEpoch &&
         CACurrentMediaTime()<=context.keyboardRestoreDeadline;
+}
+
+/* A portrait return belongs to one observed card, not to an app name. The
+ * anchor cannot be refreshed from a horizontal intermediate restore. */
+static BOOL PXWMReturnOwns(PXWMContext *c, PXWMRect reference) {
+    if (!c || !c.returnArmed || c.interacting || c.savePending || c.continuityMove ||
+        c.deferredDockFrame || c.keyboardRestorePending || PXWMExpansionScope.count || !PXWMBindingIsActive(c) ||
+        c.generation!=c.returnGeneration || c->native.serial!=c.returnSerial ||
+        !c.returnWindow || !c.returnCarrier || !c.returnCard || !c.returnCanvas ||
+        c.card!=c.returnCard || c.canvas!=c.returnCanvas || c.bridge!=c.returnBridge ||
+        c.card.window!=c.returnWindow || c.canvas.window!=c.returnWindow ||
+        c.canvas.superview!=c.returnCarrier || c.card.superview!=c.returnParent || !c.returnParent ||
+        !PXWMRectNear(reference,c.returnGeometry.reference,1) ||
+        !PXWMCardInNormalSpace(c.card) || PXWMFindCard(c.canvas)!=c.card ||
+        !c.canvas.userInteractionEnabled || PXWMObject(c.bridge,@"canvas")!=c.canvas ||
+        ![PXWMObject(c.bridge,@"bundleID") isEqual:c.bundle] ||
+        PXWMBool(c.bridge,@"fullscreenHandoff") || PXWMBool(c.bridge,@"isHostedKeyboardVisible")) return NO;
+    NSDictionary *snapshot=PXWindowMemoryStore.shared.snapshot;
+    return [snapshot[@"enabled"] boolValue] &&
+           [snapshot[@"epoch"] unsignedLongLongValue]==c.returnEpoch;
+}
+
+/* Called at both actual direction consumers. A coalesced 0 -> 1 -> 0
+ * can invalidate continuity at setFrame before key 1 reaches TryRestore. */
+static void PXWMReturnObserve(PXWMContext *c, PXWMGeometry current, unsigned key) {
+    if (!c.returnArmed) return;
+    if (key>1 || !PXWMReturnOwns(c,current.reference)) {
+        c.returnArmed=NO; c.returnAway=NO; c.returnLate=NO; return;
+    }
+    if (key!=1 || c.returnAway || c.restoring || c.continuitySyncing ||
+        c.measuredSourceW<=c.measuredSourceH || !c.continuityActive || c.continuityKey!=0 ||
+        c.continuityGeneration!=c.generation || c.continuityEpoch!=c.returnEpoch ||
+        !PXWMRectNear(current.frame,c.returnGeometry.frame,1)) return;
+    c.returnAway=YES; c.returnLate=NO;
+}
+
+/* A provisional fallback must not lock out a later, source-shaped native
+ * portrait. Apply the same remembered bounds as in the frame-first path.
+ * Do not accept a different source event, a size change from a gesture,
+ * or a stale frame from another card. No delay, polling or storage write. */
+static void PXWMReturnLateFrame(PXWMContext *c, PXWMRect incoming) {
+    if (!c.returnLate || c.continuityKey!=0 || c.restoring || c.continuitySyncing ||
+        incoming.height<=incoming.width) return;
+    PXWMGeometry anchor=c.returnGeometry;
+    if (c->sourceLayout.version!=c.returnVersion || !PXWMReturnOwns(c,anchor.reference)) {
+        c.returnLate=NO; return;
+    }
+    if (!PXWMValidGeometry((PXWMGeometry){incoming,anchor.reference}) ||
+        c.measuredSourceH<=c.measuredSourceW || c.measuredSourceW<=0 ||
+        fabs(incoming.width-incoming.height*c.measuredSourceW/c.measuredSourceH)>1) return;
+    c.returnLate=NO;
+    PXWMRect next;
+    if (PXWMRestore(anchor,anchor.reference,incoming,&next) && next.height>next.width) {
+        anchor.frame=next;
+        c.continuityGeometry=anchor;
+        c.returnGeometry=anchor;
+    }
 }
 
 static BOOL PXWMContinuityReady(PXWMContext *context) {
@@ -1355,6 +1458,7 @@ static BOOL PXWMContinuityReady(PXWMContext *context) {
         [PXWMObject(context.bridge,@"bundleID") isEqual:context.bundle] &&
         PXWMFindCard(context.canvas) == context.card;
     BOOL reference = normal && PXWMRectNear(current.reference,context.continuityGeometry.reference,1);
+    if (normal && context.returnArmed && key!=0) PXWMReturnObserve(context,current,key);
     BOOL transient = !normal || !context.canvas.userInteractionEnabled ||
         PXWMBool(context.bridge,@"fullscreenHandoff") ||
         PXWMBool(context.bridge,@"isHostedKeyboardVisible");
@@ -1946,6 +2050,8 @@ static void PXWMQueueContentSync(PXWMContext *context) {
 
 static void PXWMVerifyRestore(PXWMContext *context, PXWMRect restored, unsigned key, uint64_t epoch) {
     NSUInteger expectedGeneration = context.generation;
+    BOOL watchReturn=key==0 && context.returnLate && context.returnArmed;
+    uint64_t watchedVersion=context.returnVersion;
     __weak PXWMContext *weakContext = context;
     __weak UIView *verifiedCard=context.card,*verifiedCanvas=context.canvas,*verifiedCarrier=context.canvas.superview;
     __weak id verifiedBridge=context.bridge;
@@ -1969,9 +2075,18 @@ static void PXWMVerifyRestore(PXWMContext *context, PXWMRect restored, unsigned 
             PXWMBool(check.bridge,@"isHostedKeyboardVisible");
         BOOL normal = allowKeyboard ? PXWMReadGeometry(check,NO,NULL,&later,&laterKey,YES) :
             PXWMNormalGeometry(check, &later, &laterKey);
-        BOOL outerMatches = normal && laterKey == key && fabs(later.frame.x-restored.x)<1 &&
-            fabs(later.frame.y-restored.y)<1 && fabs(later.frame.width-restored.width)<1 &&
-            fabs(later.frame.height-restored.height)<1;
+        /* A single admitted late frame may replace the provisional target.
+         * Compare to the approved geometry, never to the observed later frame. */
+        PXWMRect verificationTarget=restored;
+        if (watchReturn) {
+            if (!check.returnArmed || check.returnAway || !check.continuityActive ||
+                check.returnVersion!=watchedVersion || check->sourceLayout.version!=watchedVersion ||
+                (normal && !PXWMReturnOwns(check,later.reference))) return;
+            if (!check.returnLate) verificationTarget=check.returnGeometry.frame;
+        }
+        BOOL outerMatches = normal && laterKey == key && fabs(later.frame.x-verificationTarget.x)<1 &&
+            fabs(later.frame.y-verificationTarget.y)<1 && fabs(later.frame.width-verificationTarget.width)<1 &&
+            fabs(later.frame.height-verificationTarget.height)<1;
         PXWMRect content={0},expected={0}; double scale=0;
         BOOL measured=normal && PXWMContentGeometry(check,&content,&expected,&scale);
         BOOL canvasMatches=PXWMCanvasMatchesCard(check);
@@ -2423,6 +2538,7 @@ static void PXWMCardSetFrame(id self, SEL command, CGRect frame) {
             if (PXWMContinuityReady(context) &&
                 (!context.interacting || context.continuityMove) &&
                 (!context.savePending || context.continuityMove)) {
+                if (context.returnLate) PXWMReturnLateFrame(context,PXWMFromRect(frame));
                 PXWMRect requested=PXWMFromRect(frame), target=context.continuityGeometry.frame;
                 BOOL accepted=YES;
                 if (context.continuityMove) {
@@ -2679,26 +2795,140 @@ static BOOL PXWMPrepareInitialLayout(PXWMContext *context) {
     return PXWMPrepareInitialLayoutWithNativeFrame(context, NULL, NO);
 }
 
+/* A source event grants one native-layout opportunity, not permission to
+ * invent a memory target, clear transforms, or replenish content-sync budgets. */
+static BOOL PXWMSourceLayoutOwns(PXWMContext *c) {
+    if (!c) return NO;
+    NSDictionary *snapshot=PXWindowMemoryStore.shared.snapshot;
+    UIView *card=c.sourceLayoutCard,*canvas=c.sourceLayoutCanvas;
+    UIWindow *window=c.sourceLayoutWindow;
+    if (!c || !PXWMBindingIsActive(c) || !card || !canvas || !window ||
+        c.generation!=c.sourceLayoutGeneration || c->native.serial!=c.sourceLayoutSerial ||
+        ![snapshot[@"enabled"] boolValue] ||
+        [snapshot[@"epoch"] unsignedLongLongValue]!=c.sourceLayoutEpoch ||
+        c.card!=card || c.canvas!=canvas || c.bridge!=c.sourceLayoutBridge ||
+        canvas.superview!=c.sourceLayoutCarrier || !c.sourceLayoutCarrier ||
+        card.window!=window || canvas.window!=window || PXWMFindCard(canvas)!=card ||
+        PXWMObject(c.bridge,@"canvas")!=canvas ||
+        ![PXWMObject(c.bridge,@"bundleID") isEqual:c.bundle] || c.deferredDockFrame) return NO;
+    for (PXWMContext *other in PXWMContexts.allObjects)
+        if (other!=c && other.bridge==c.bridge && PXWMBindingIsActive(other)) return NO;
+    return YES;
+}
+static void PXWMNoteSourceLayout(PXWMContext *c, CGSize size, BOOL alreadyLaidOut) {
+    if (!c || !PXWMSourceLayoutObserve(&c->sourceLayout,size.width,size.height,alreadyLaidOut)) return;
+    c.sourceLayoutGeneration=c.generation;
+    c.sourceLayoutSerial=c->native.serial;
+    c.sourceLayoutEpoch=[PXWindowMemoryStore.shared.snapshot[@"epoch"] unsignedLongLongValue];
+    c.sourceLayoutCard=c.card; c.sourceLayoutCanvas=c.canvas;
+    c.sourceLayoutBridge=c.bridge;
+    c.sourceLayoutCarrier=c.canvas.superview; c.sourceLayoutWindow=c.card.window;
+}
+static void PXWMQueueSourceLayout(PXWMContext *context) {
+    if (!context || !context->sourceLayout.pending || context->sourceLayout.busy) return;
+    uint64_t observed=context->sourceLayout.version;
+    if (!PXWMSourceLayoutOwns(context)) {
+        PXWMSourceLayoutRetire(&context->sourceLayout,observed); return;
+    }
+    if (context.interacting || context.savePending || context.restoring || context.continuitySyncing ||
+        !PXWMOriginalLayout || !PXWMCardInNormalSpace(context.card)) return;
+    uint64_t ticket=PXWMSourceLayoutReserve(&context->sourceLayout);
+    if (!ticket) return;
+    __weak PXWMContext *weakContext=context;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        PXWMContext *c=weakContext;
+        if (!c || c->sourceLayout.queued!=ticket) return;
+        if (!PXWMSourceLayoutTake(&c->sourceLayout,ticket)) {
+            /* A newer externally observed size superseded this queued event.
+             * Do not let this old ticket clear the newer one (including ABA). */
+            PXWMQueueSourceLayout(c); return;
+        }
+        if (!PXWMSourceLayoutOwns(c)) {
+            PXWMSourceLayoutRetire(&c->sourceLayout,ticket); return;
+        }
+        if (c.interacting || c.savePending || c.restoring || c.continuitySyncing ||
+            !PXWMOriginalLayout || !PXWMCardInNormalSpace(c.card)) return;
+        if (!PXWMNormalGeometry(c,NULL,NULL)) return;
+        CGSize source=CGSizeZero;
+        SEL getter=NSSelectorFromString(@"sourceSize");
+        if (!PXCloneInstanceMethodMatches(c.bridge,getter,@encode(CGSize),@[])) {
+            PXWMSourceLayoutRetire(&c->sourceLayout,ticket); return;
+        }
+        @try { source=((CGSize (*)(id,SEL))objc_msgSend)(c.bridge,getter); }
+        @catch (__unused NSException *exception) {
+            PXWMSourceLayoutRetire(&c->sourceLayout,ticket); return;
+        }
+        if (!PXWMSourceLayoutOwns(c) || c->sourceLayout.version!=ticket ||
+            !PXWMSourceSizeSame(source.width,source.height,c->sourceLayout.width,c->sourceLayout.height)) {
+            PXWMSourceLayoutRetire(&c->sourceLayout,ticket); return;
+        }
+        /* Consume before entering vendor code. An identical setter cannot
+         * create more work; one genuinely newer nested size may follow up. */
+        PXWMSourceLayoutRetire(&c->sourceLayout,ticket);
+        UIView *workCard=c.card,*workCanvas=c.canvas,*workCarrier=c.canvas.superview;
+        UIWindow *workWindow=c.card.window; id workBridge=c.bridge;
+        NSUInteger workGeneration=c.generation;
+        uint64_t workSerial=c->native.serial,workEpoch=c.sourceLayoutEpoch;
+        BOOL nativeReturned=NO;
+        c->sourceLayout.busy=true;
+        @try {
+            PXWMOriginalLayout(c.bridge,NSSelectorFromString(@"layoutHost"));
+            nativeReturned=YES;
+            if (!PXWMSourceLayoutOwns(c) || c->sourceLayout.version!=ticket ||
+                c.interacting || c.savePending || !PXWMNormalGeometry(c,NULL,NULL)) return;
+            PXWMTryRestore(c); // Exact-key restore only; never force resolved=NO.
+            if (!PXWMSourceLayoutOwns(c) || c->sourceLayout.version!=ticket ||
+                c.interacting || c.savePending) return;
+            PXWMReconcileRuntimeFrame(c);
+            PXWMQueueContentSync(c);
+            PXWMLog(c,@"source_layout_refreshed",@{@"sourceW":@(source.width),
+                @"sourceH":@(source.height),@"sourceEvent":@(ticket)});
+            PXWMProbeContentGeometry(c,7);
+        } @catch (__unused NSException *exception) {
+            PXWMLog(c,@"source_layout_failed",@{@"sourceEvent":@(ticket)});
+        } @finally {
+            c->sourceLayout.busy=false;
+            if (nativeReturned && c.generation==workGeneration && c->native.serial==workSerial &&
+                c.sourceLayoutEpoch==workEpoch && c.card==workCard && c.canvas==workCanvas &&
+                c.bridge==workBridge && c.canvas.superview==workCarrier && c.card.window==workWindow &&
+                PXWMSourceLayoutOwns(c) && PXWMSourceLayoutFollowup(&c->sourceLayout,ticket))
+                PXWMQueueSourceLayout(c);
+        }
+    });
+}
+
 /* sourceSize is the native evidence that the app's content axes are known.
  * Acting on this event is earlier than any 100ms retry and is not polling.
  * It only prepares a current opening ticket; every other call is delegated. */
 static void PXWMSetSourceSize(id self, SEL command, CGSize size) {
     if (PXWMOriginalSetSourceSize) PXWMOriginalSetSourceSize(self, command, size);
     if (!NSThread.isMainThread || !PXWMContexts) return;
-    /* The first open of a session can lay content out before this size exists
-     * (probe showed sourceW=0). Once the real size arrives, let the vendor run
-     * its own layout pass once more so the content is scaled against it. */
-    if (size.width > 0 && size.height > 0 && PXWMOriginalLayout) {
+    /* Preserve the original synchronous FIRST-source preparation. Later
+     * source changes are independent coalesced events, not a one-shot flag. */
+    if (!PXWMSourceSizeValid(size.width,size.height)) {
+        for (PXWMContext *candidate in PXWMContexts.allObjects)
+            if (candidate.bridge==self && candidate.sourceSizeSeen && PXWMBindingIsActive(candidate))
+                PXWMNoteSourceLayout(candidate,size,NO);
+    } else if (PXWMOriginalLayout) {
         for (PXWMContext *candidate in PXWMContexts.allObjects) {
             if (candidate.bridge != self || !candidate.keyKnown) continue;
-            if (!PXWMBindingIsActive(candidate) || candidate.deferredDockFrame || candidate.interacting || candidate.savePending ||
+            if (!PXWMBindingIsActive(candidate) || candidate.deferredDockFrame ||
                 !PXWMCardInNormalSpace(candidate.card)) continue;
-            if (candidate.sourceSizeSeen) continue;
+            if (candidate.sourceSizeSeen) {
+                PXWMNoteSourceLayout(candidate,size,NO);
+                PXWMQueueSourceLayout(candidate);
+                continue;
+            }
+            if (candidate.interacting || candidate.savePending) continue;
             candidate.sourceSizeSeen = YES;
-            PXWMOriginalLayout(self, NSSelectorFromString(@"layoutHost"));
+            PXWMNoteSourceLayout(candidate,size,YES);
+            candidate->sourceLayout.busy=true;
+            @try { PXWMOriginalLayout(self, NSSelectorFromString(@"layoutHost")); }
+            @finally { candidate->sourceLayout.busy=false; }
             PXWMLog(candidate, @"content_relaid_after_source_size",
                     @{@"sourceW":@(size.width), @"sourceH":@(size.height)});
             PXWMProbeContentGeometry(candidate, 5);
+            PXWMQueueSourceLayout(candidate);
             break;
         }
     }
@@ -2729,10 +2959,17 @@ static void PXWMTryRestore(PXWMContext *context) {
         context.deferredDockFrame = NO;
         PXWMDockSpaceNote(context,@"restore_frame_native_ready",4);
     }
+    if (context.returnArmed && (key!=0 || context.returnAway)) PXWMReturnObserve(context,native,key);
+    BOOL returning=key==0 && context.returnAway && context.returnArmed &&
+        context.measuredSourceW>0 && context.measuredSourceH>context.measuredSourceW &&
+        !context.continuitySyncing && PXWMReturnOwns(context,native.reference);
+    BOOL directionChange=context.resolved && context.keyKnown && context.key<=1 && key<=1 && context.key!=key;
+    unsigned previousKey=context.key;
+    uint64_t version=context->sourceLayout.version;
     BOOL shouldRestore = PXWMMayRestoreLayout(context.resolved, context.keyKnown,
                                             context.key, key, context.interacting, context.savePending);
     context.keyKnown = YES; context.key = key;
-    if (!shouldRestore) return;
+    if (!shouldRestore && !returning) return;
     NSDictionary *snapshot = PXWindowMemoryStore.shared.snapshot;
     context.resolved = YES;
     if (![snapshot[@"enabled"] boolValue]) {
@@ -2740,31 +2977,59 @@ static void PXWMTryRestore(PXWMContext *context) {
     }
     PXWMGeometry saved;
     if (!PXWindowMemoryGeometry(snapshot, context.bundle, key, &saved)) {
+        /* A missing or cleared entry is never a licence to recreate it from
+         * runtime state. Retire the trip instead of rereading every layout. */
+        if (returning) { context.returnArmed=NO; context.returnAway=NO; context.returnLate=NO; }
         PXWMLog(context, @"restore_native_default", @{}); return;
     }
+    BOOL transientShape=(native.frame.width>native.frame.height)!=(key==1);
+    BOOL portraitRecord=saved.frame.height>saved.frame.width;
+    BOOL fallback=returning && portraitRecord && transientShape;
+    /* If the source leads the outer frame, a uniform fit using the transient
+     * frame would make a wrong-shaped continuity lock. Without an anchor
+     * let the next real frame settle; never force a guessed rotation. */
+    if (!fallback && directionChange && transientShape &&
+        ((key==0 && portraitRecord) || (key==1 && saved.frame.width>saved.frame.height))) {
+        context.key=previousKey;
+        return;
+    }
+    PXWMRect shape=fallback ? context.returnGeometry.frame : native.frame;
     PXWMRect restored;
-    if (!PXWMRestore(saved, native.reference, native.frame, &restored)) {
+    if (!PXWMRestore(saved, native.reference, shape, &restored)) {
         PXWMLog(context, @"restore_rejected_geometry", @{}); return;
     }
     UIView *card = context.card;
     CGRect requested = PXWMToRect(restored);
+    if (returning) {
+        if (!PXWMReturnOwns(context,native.reference) || context->sourceLayout.version!=version) return;
+        context.returnAway=NO; context.initialTargetActive=NO;
+    }
     context.restoring = YES;
-    [UIView performWithoutAnimation:^{
+    @try { [UIView performWithoutAnimation:^{
         card.frame = requested;
         [card setNeedsLayout]; [card layoutIfNeeded];
         [card.window.rootViewController.view setNeedsLayout];
         [card.window.rootViewController.view layoutIfNeeded];
+        if (returning && (!PXWMReturnOwns(context,native.reference) || context->sourceLayout.version!=version)) return;
         SEL layout = NSSelectorFromString(@"layoutHost");
         if (PXCloneInstanceMethodMatches(context.bridge, layout, @encode(void), @[]))
             PXCloneSendVoid(context.bridge, layout);
-    }];
-    context.restoring = NO;
+    }]; } @finally { context.restoring = NO; }
+    if (returning) {
+        PXWMGeometry now; unsigned observedKey=0;
+        if (!PXWMNormalGeometry(context,&now,&observedKey) || observedKey!=key ||
+            !PXWMReturnOwns(context,now.reference) || context->sourceLayout.version!=version) return;
+    }
     CGRect actual = card.frame;
     BOOL matched = fabs(actual.origin.x-requested.origin.x)<1 && fabs(actual.origin.y-requested.origin.y)<1 &&
                    fabs(actual.size.width-requested.size.width)<1 && fabs(actual.size.height-requested.size.height)<1;
     if (matched) {
         PXWMArmContinuity(context,(PXWMGeometry){PXWMFromRect(actual),native.reference},key,
                           [snapshot[@"epoch"] unsignedLongLongValue],NO);
+        if (fallback && context.returnArmed) {
+            context.returnLate=YES; context.returnVersion=version;
+            PXWMLog(context,@"portrait_return_anchor",@{@"key":@(key)});
+        }
         PXWMQueueContentSync(context);
     }
     PXWMLog(context, matched ? @"restore_geometry_applied" : @"restore_native_layout_changed",
@@ -2937,6 +3202,7 @@ static void PXWMSettleSave(PXWMGesture *stamp, NSUInteger attempt) {
     }
     PXWMArmContinuity(context,geometry,key,stamp.epoch,NO);
     PXWMQueueContentSync(context);
+    PXWMQueueSourceLayout(context);
     PXWMLog(context,@"gesture_end_geometry",
         @{@"x":@(geometry.frame.x),@"y":@(geometry.frame.y),
           @"w":@(geometry.frame.width),@"h":@(geometry.frame.height),@"resize":@(stamp.resizing)});
@@ -2989,6 +3255,7 @@ static void PXWMGestureAction(id panel, SEL command, UIGestureRecognizer *gestur
                 canKeepSize=YES; // Retain the known target; Ready still gates every application.
             if (!canKeepSize) canKeepSize=PXWMNormalGeometry(context,&moveAnchor,&moveKey);
             context.keyboardRestorePending=NO;
+            context.returnArmed=NO; context.returnAway=NO; context.returnLate=NO;
             context.generation++; context.interacting = YES; context.resolved = YES; context.savePending = NO;
             context.continuityActive=NO; context.continuityMove=NO;
             context.pendingGesture = nil;
@@ -3088,6 +3355,7 @@ static void PXWMPrepareForNativePark(UIWindow *window) {
     if (context.pendingGesture && context.savePending && !context.interacting)
         PXWMSettleSave(context.pendingGesture,0);
     context.generation++;
+    context.returnArmed=NO; context.returnAway=NO; context.returnLate=NO;
     context.visibilityParkPending = YES;
     context.visibilityParkSettled = NO;
     context.visibilityParkCheckGeneration++;
@@ -3350,6 +3618,7 @@ static void PXWMLayout(id self,SEL command) {
             PXWMPrepareInitialLayout(context);
         PXWMTryRestore(context);
         if (context && !context.resolved) PXWMScheduleRestore(context);
+        PXWMQueueSourceLayout(context);
         PXWMVisibilityReconcile(context);
     }
 }
@@ -3379,6 +3648,7 @@ static void PXWMControllerLayout(id self,SEL command) {
             PXWMPrepareInitialLayoutWithNativeFrame(context, NULL, YES);
         PXWMTryRestore(context);
         if (!context.resolved) PXWMScheduleRestore(context);
+        PXWMQueueSourceLayout(context);
         PXWMVisibilityReconcile(context);
     }
 }

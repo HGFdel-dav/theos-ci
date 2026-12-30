@@ -48,6 +48,7 @@ class WindowMemoryContextPropertySyntax(unittest.TestCase):
         # declarations are shimmed for a host-only syntax translation unit.
         prefix = '''#include "Common/PXWindowMemoryPolicy.h"
 #include "Common/PXWindowDiagnosticPolicy.h"
+#include "Common/PXWindowSourceLayout.h"
 typedef signed char BOOL;
 typedef unsigned long NSUInteger;
 typedef double CFTimeInterval;
@@ -60,7 +61,7 @@ __attribute__((objc_root_class))
 @interface PXWMEdgeTrace : NSObject
 - (void)cancelSilently;
 @end
-@class UIView, NSString, PXWMGesture;
+@class UIView, UIWindow, NSString, PXWMGesture;
 '''
         unit = '\n'.join((prefix, interface, implementation, helper,
                           'BOOL PXWMContextPropertyProbe(PXWMContext *context) {\n'

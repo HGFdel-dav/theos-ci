@@ -32,7 +32,7 @@ FUNCTIONS = (
     'PXWMDeferDockFrame',
     'PXWMReadGeometry', 'PXWMNormalGeometry',
     'PXWMDiagnosticReasonLog', 'PXWMFirstFrameSnapshot',
-    'PXWMArmContinuity', 'PXWMKeyboardExpansionAuthorized', 'PXWMContinuityReady', 'PXWMContentGeometryDetailed', 'PXWMContentGeometry',
+    'PXWMArmContinuity', 'PXWMKeyboardExpansionAuthorized', 'PXWMReturnOwns', 'PXWMReturnObserve', 'PXWMReturnLateFrame', 'PXWMContinuityReady', 'PXWMContentGeometryDetailed', 'PXWMContentGeometry',
     'PXWMContentSyncOwns', 'PXWMCanvasCarrier', 'PXWMCanvasMatchesCard', 'PXWMRepairHostedCanvas',
     'PXWMReconcileRuntimeFrame', 'PXWMQueueContentSync', 'PXWMVerifyRestore',
     'PXWMIsParked', 'PXWMRefreshDockControlLevel', 'PXWMBeginExpansion', 'PXWMEndExpansion', 'PXWMExpansionTarget',
@@ -130,6 +130,9 @@ static BOOL PXWMPrepareInitialLayoutWithNativeFrame(PXWMContext *context,const P
 static unsigned PXWMLinkState(id a,id b) { return !a ? 0 : a==b ? 1 : 2; }
 static unsigned PXWMIdentityState(id a,id b) { return !a ? 0 : [a isEqual:b] ? 1 : 2; }
 static void PXWMQueueContentSync(PXWMContext *context);
+// Legacy 28 cases retain their old boundary. New source-event behavior is
+// exercised separately; this stub is NOT counted as a source-event pass.
+static void PXWMQueueSourceLayout(PXWMContext *context) { (void)context; }
 static void PXWMSettleSave(PXWMGesture *stamp,NSUInteger attempt);
 static void PXWMScheduleInitialSettle(PXWMContext *context);
 // Observation boundary only. Preserve production note names and their order
