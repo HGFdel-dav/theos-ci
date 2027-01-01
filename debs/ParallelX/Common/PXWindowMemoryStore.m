@@ -390,7 +390,7 @@ static BOOL PXWMValidState(id value) {
 }
 - (NSDictionary *)diagnosticEntryForEvent:(NSString *)name details:(NSDictionary *)safe
                                 observed:(NSTimeInterval)observed {
-    return @{@"time":@(observed),@"build":@"clone0.150",@"pid":@(getpid()),
+    return @{@"time":@(observed),@"build":@"clone0.156",@"pid":@(getpid()),
         @"session":_diagnosticSession,@"sequence":@(++_diagnosticSequence),
         @"event":name.length && name.length<=96 ? name : @"invalid_event",@"state":safe ?: @{}};
 }

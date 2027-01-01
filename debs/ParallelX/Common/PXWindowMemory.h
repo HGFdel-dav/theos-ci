@@ -14,4 +14,14 @@ FOUNDATION_EXPORT void PXWindowMemorySceneDidUpdate(id scene);
 /* Read-only native source-visibility correction. Requires a current unique
  * mini-window, canonical SBApplication and freshly matching scene/process PID.
  * No foregrounding, scene creation, result callback or preference writes. */
+/* First check only; zero = no result. Numeric codes only. */
+enum { PXWMDNotRun = 0, PXWMDOK, PXWMDInvalid, PXWMDUnavailable,
+       PXWMDException, PXWMDEmpty, PXWMDDifferent };
+typedef struct {
+    unsigned input, identifier, process, reverse;
+} PXWMIdentityReport;
 FOUNDATION_EXPORT BOOL PXWindowMemoryHasVisibleApplication(id application, unsigned *reason);
+/* Separate name keeps the two-argument ABI. The already-read string lives
+ * only in the synchronous caller; classification follows the final decision. */
+FOUNDATION_EXPORT BOOL PXWindowMemoryHasVisibleApplicationObserved(id application, unsigned *reason,
+    PXWMIdentityReport *initial, NSString *__strong *checkedIdentifier);

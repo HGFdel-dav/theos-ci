@@ -1,5 +1,6 @@
 #import "PXVisibleActivity.h"
 #import "PXVisibleActivityPolicy.h"
+#import "PXActivityDiagnosticPolicy.h"
 #import "PXWindowMemory.h"
 #import "PXCloneRuntime.h"
 #import "PXCloneProbe.h"
@@ -55,6 +56,35 @@ static bool PXVANativeFallback(id application) {
     }
     return false;
 }
+/* The result is already fixed. A mutable identifier or failed extraction
+ * is unknown; never fall back to another event, PID, scene or last touch. */
+static unsigned PXVADGroup(NSString *checked) {
+    @try {
+        if (!checked || [checked isKindOfClass:NSMutableString.class]) return PXVADUnknown;
+        NSUInteger n = checked.length;
+        if (!n) return PXVADUnknown;
+        unichar units[32] = {0};
+        if (n > sizeof(units) / sizeof(units[0])) return PXVADOther;
+        [checked getCharacters:units range:NSMakeRange(0, n)];
+        return PXVADClassify(units, n);
+    } @catch (__unused NSException *exception) { return PXVADUnknown; }
+}
+static void PXVADRecord(NSString *checked, PXWMIdentityReport initial, unsigned reason, bool accepted) {
+    /* Only called on the main thread. Do not recursively sample the sink. */
+    static PXVADBudget budget;
+    static bool recording;
+    if (recording) return;
+    recording = true;
+    @try {
+        unsigned group = initial.identifier == PXWMDOK ? PXVADGroup(checked) : PXVADUnknown;
+        if (PXVADTake(&budget, group, reason, accepted, CACurrentMediaTime())) {
+            [PXCloneProbe log:@"VISIBLE_ACTIVITY build=clone0.156 group=%u native=0 supplement=%d reason=%u input=%u ident=%u proc=%u reverse=%u end=1",
+                group, (int)accepted, reason, initial.input, initial.identifier, initial.process, initial.reverse];
+        }
+    } @catch (__unused NSException *exception) {
+        /* Best effort. A logging error must not affect the decision. */
+    } @finally { recording = false; }
+}
 static bool PXVAHasVisibleApplication(id application) {
     /* Save the native caller BEFORE calling the trampoline. Never extend the
      * URL forwarding depth across SpringBoard's asynchronous event queue. */
@@ -69,17 +99,13 @@ static bool PXVAHasVisibleApplication(id application) {
     BOOL unlocked = PXVAUnlocked();
     if (!unlocked) return nativeResult;
     unsigned reason = 0;
-    BOOL visible = PXWindowMemoryHasVisibleApplication(application, &reason);
+    PXWMIdentityReport initial = {0};
+    NSString *checked = nil;
+    BOOL visible = PXWindowMemoryHasVisibleApplicationObserved(application, &reason, &initial, &checked);
     unlocked = unlocked && PXVAUnlocked();
     bool accepted = PXVisibleActivityDecision(nativeResult, YES, YES, unlocked,
                                                visible ? PXVARequired : 0);
-    /* Integrated, bounded status only. No app name, URL, page or request data. */
-    static CFTimeInterval lastLog;
-    CFTimeInterval now = CACurrentMediaTime();
-    if (now - lastLog >= 1.0) {
-        lastLog = now;
-        [PXCloneProbe log:@"VISIBLE_ACTIVITY native=0 supplement=%d reason=%u", (int)accepted, reason];
-    }
+    PXVADRecord(checked, initial, reason, accepted);
     return accepted;
 }
 

@@ -825,24 +825,31 @@ static BOOL PXWMSceneVisibilitySurface(PXWMContext *context, BOOL *reducedWindow
 }
 
 /* Integer ABI is selected from runtime encoding, never cast a scalar to id. */
-static int PXWMActivityPID(id object) {
+static int PXWMActivityPIDObserved(id object, unsigned *status) {
+    if (status) *status = PXWMDUnavailable;
     @try {
         for (NSString *name in @[@"currentPID", @"pid"]) {
             SEL selector = NSSelectorFromString(name);
             if (PXCloneInstanceMethodMatches(object, selector, @encode(int), @[])) {
                 int pid = ((int (*)(id,SEL))objc_msgSend)(object, selector);
+                if (status) *status = pid > 1 ? PXWMDOK : PXWMDInvalid;
                 return pid > 1 ? pid : 0;
             }
             if (PXCloneInstanceMethodMatches(object, selector, @encode(NSInteger), @[])) {
                 NSInteger pid = ((NSInteger (*)(id,SEL))objc_msgSend)(object, selector);
+                if (status) *status = pid > 1 && pid <= INT_MAX ? PXWMDOK : PXWMDInvalid;
                 return pid > 1 && pid <= INT_MAX ? (int)pid : 0;
             }
         }
-    } @catch (__unused NSException *exception) { }
+    } @catch (__unused NSException *exception) { if (status) *status = PXWMDException; }
     return 0;
 }
-static id PXWMActivityApplicationForPID(int pid) {
+static int PXWMActivityPID(id object) {
+    return PXWMActivityPIDObserved(object, NULL);
+}
+static id PXWMActivityApplicationForPIDObserved(int pid, unsigned *status) {
     if (pid <= 1) return nil;
+    if (status) *status = PXWMDUnavailable;
     Class cls = NSClassFromString(@"SBApplicationController");
     @try {
         for (NSString *name in @[@"sharedInstanceIfExists", @"sharedInstance"]) {
@@ -853,13 +860,20 @@ static id PXWMActivityApplicationForPID(int pid) {
             SEL lookup = NSSelectorFromString(@"applicationWithPid:");
             NSString *integer = [NSString stringWithUTF8String:@encode(int)];
             NSString *wideInteger = [NSString stringWithUTF8String:@encode(NSInteger)];
-            if (PXCloneInstanceMethodMatches(controller, lookup, @encode(id), @[integer]))
+            if (PXCloneInstanceMethodMatches(controller, lookup, @encode(id), @[integer])) {
+                if (status) *status = PXWMDEmpty; /* overwritten on non-nil or exception */
                 return ((id (*)(id,SEL,int))objc_msgSend)(controller, lookup, pid);
-            if (PXCloneInstanceMethodMatches(controller, lookup, @encode(id), @[wideInteger]))
+            }
+            if (PXCloneInstanceMethodMatches(controller, lookup, @encode(id), @[wideInteger])) {
+                if (status) *status = PXWMDEmpty;
                 return ((id (*)(id,SEL,NSInteger))objc_msgSend)(controller, lookup, (NSInteger)pid);
+            }
         }
-    } @catch (__unused NSException *exception) { }
+    } @catch (__unused NSException *exception) { if (status) *status = PXWMDException; }
     return nil;
+}
+static id PXWMActivityApplicationForPID(int pid) {
+    return PXWMActivityApplicationForPIDObserved(pid, NULL);
 }
 static BOOL PXWMActivityLocalStable(PXWMContext *context) {
     return PXWMBindingIsActive(context) && !context->native.entering &&
@@ -893,16 +907,38 @@ static BOOL PXWMActivityClippedSurface(UIView *host, UIWindow *window) {
     }
     return NO;
 }
-BOOL PXWindowMemoryHasVisibleApplication(id application, unsigned *reason) {
+BOOL PXWindowMemoryHasVisibleApplicationObserved(id application, unsigned *reason,
+    PXWMIdentityReport *initial, NSString *__strong *checkedIdentifier) {
+    if (checkedIdentifier) *checkedIdentifier = nil;
+    PXWMIdentityReport unused;
+    if (!initial) initial = &unused;
+    *initial = (PXWMIdentityReport){0};
     if (reason) *reason = 1;
     if (!NSThread.isMainThread) return NO;
     Class appClass = NSClassFromString(@"SBApplication");
-    if (!appClass || ![application isKindOfClass:appClass]) return NO;
+    if (!appClass || ![application isKindOfClass:appClass]) {
+        initial->input = appClass ? PXWMDInvalid : PXWMDUnavailable;
+        return NO;
+    }
+    initial->input = PXWMDOK;
     @try {
         NSString *bundle = PXWMObject(application, @"bundleIdentifier");
-        int pid = PXWMActivityPID(application);
-        if (![bundle isKindOfClass:NSString.class] || !bundle.length || pid <= 1 ||
-            PXWMActivityApplicationForPID(pid) != application) return NO;
+        int pid = PXWMActivityPIDObserved(application, &initial->process);
+        if (![bundle isKindOfClass:NSString.class] || !bundle.length) {
+            initial->identifier = PXWMDInvalid;
+            return NO;
+        }
+        initial->identifier = PXWMDOK;
+        if (checkedIdentifier) *checkedIdentifier = bundle;
+        if (pid <= 1) return NO;
+        {
+            id found = PXWMActivityApplicationForPIDObserved(pid, &initial->reverse);
+            if (found != application) {
+                if (found) initial->reverse = PXWMDDifferent;
+                return NO;
+            }
+            initial->reverse = PXWMDOK;
+        }
         PXWMContext *match = nil;
         for (PXWMContext *context in PXWMContexts.allObjects) {
             if (![context.bundle isEqual:bundle] || !PXWMBindingIsActive(context)) continue;
@@ -954,6 +990,10 @@ BOOL PXWindowMemoryHasVisibleApplication(id application, unsigned *reason) {
         if (reason) *reason = 8;
         return NO;
     }
+}
+
+BOOL PXWindowMemoryHasVisibleApplication(id application, unsigned *reason) {
+    return PXWindowMemoryHasVisibleApplicationObserved(application, reason, NULL, NULL);
 }
 
 static void PXWMVisibilityReconcile(PXWMContext *context) {

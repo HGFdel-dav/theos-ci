@@ -56,8 +56,14 @@ class VisibleActivitySafety(unittest.TestCase):
         self.assertIn('PXVAOriginal != NULL',s)
         self.assertIn('if (attempted) return NO',s)
     def test_real_pid_uses_scalar_abi_and_canonical_lookup(self):
-        pid = function(WINDOW,'PXWMActivityPID')
-        lookup = function(WINDOW,'PXWMActivityApplicationForPID')
+        pid = function(WINDOW,'PXWMActivityPIDObserved')
+        lookup = function(WINDOW,'PXWMActivityApplicationForPIDObserved')
+        self.assertEqual(function(WINDOW,'PXWMActivityPID').strip(), 'return PXWMActivityPIDObserved(object, NULL);')
+        self.assertEqual(function(WINDOW,'PXWMActivityApplicationForPID').strip(), 'return PXWMActivityApplicationForPIDObserved(pid, NULL);')
+        initial = function(WINDOW,'PXWindowMemoryHasVisibleApplicationObserved')
+        self.assertIn('PXWMActivityPIDObserved(application, &initial->process)', initial)
+        self.assertIn('PXWMActivityApplicationForPIDObserved(pid, &initial->reverse)', initial)
+        self.assertIn('if (found != application)', initial)
         for name in ('@encode(int)','@encode(NSInteger)'): self.assertIn(name,pid)
         self.assertIn('INT_MAX',pid)
         self.assertIn('currentPID',pid)
@@ -66,7 +72,7 @@ class VisibleActivitySafety(unittest.TestCase):
         self.assertIn('id (*)(id,SEL,NSInteger)',lookup)
         self.assertNotIn('PXCloneSendId',pid)
     def test_binding_scene_and_current_process_revalidated(self):
-        s = function(WINDOW,'PXWindowMemoryHasVisibleApplication')
+        s = function(WINDOW,'PXWindowMemoryHasVisibleApplicationObserved')
         for gate in ('isMainThread','SBApplication','PXWMActivityApplicationForPID(pid) != application',
                      'if (match)', 'PXWMActivityStable(match)', 'clientProcess',
                      'PXWMActivityPID(process) != pid','isForeground','!reduced',
@@ -105,7 +111,7 @@ class VisibleActivitySafety(unittest.TestCase):
         self.assertIn('view == window',s)
         self.assertNotIn('allowParked',s)
     def test_final_snapshot_follows_last_private_identity_query(self):
-        s = function(WINDOW,'PXWindowMemoryHasVisibleApplication')
+        s = function(WINDOW,'PXWindowMemoryHasVisibleApplicationObserved')
         last_query = s.rindex('PXWMActivityApplicationForPID(pid)')
         final = s.rindex('PXVisibleActivityFresh')
         self.assertLess(last_query, final)
@@ -123,6 +129,13 @@ class VisibleActivitySafety(unittest.TestCase):
                           'dispatch_async','withResult:', 'openURL:'):
             self.assertNotIn(forbidden,MODULE)
         self.assertNotIn('PXVisibleActivity',function(TWEAK,'PXHandleUntrustedWorkspaceRequest'))
-        self.assertIn('lastLog >= 1.0',MODULE)
+        record = function(MODULE,'PXVADRecord')
+        self.assertIn('static PXVADBudget budget;',record)
+        self.assertIn('if (PXVADTake(&budget, group, reason, accepted, CACurrentMediaTime()))',record)
+        self.assertLess(record.index('PXVADTake('),record.index('[PXCloneProbe log:'))
+        policy = (ROOT/'Common/PXActivityDiagnosticPolicy.h').read_text()
+        self.assertIn('budget->next[group][lane]',policy)
+        self.assertIn('lane == PXVADInitial ? 1.0',policy)
+        self.assertNotIn('lastLog',MODULE)
 
 if __name__ == '__main__': unittest.main()
